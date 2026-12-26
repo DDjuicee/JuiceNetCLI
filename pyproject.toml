@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "juicenetcli"
+version = "0.1.0"
+description = "Bidirectional cross-vendor network CLI compatibility engine"
+readme = "README.md"
+authors = [{name = "DDjuice"}]
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Networking",
+]
+
+[project.optional-dependencies]
+terminal = ["prompt-toolkit>=3.0.43,<4"]
+dev = ["pytest>=8", "ruff>=0.9", "build>=1.2"]
+
+[project.scripts]
+jncli = "juicenetcli.main:main"
+juicenetcli = "juicenetcli.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-m 'not hardware'"
+markers = ["hardware: authorized lab equipment only"]
+
+[tool.ruff]
+line-length = 105
+target-version = "py311"

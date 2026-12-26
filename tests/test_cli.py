@@ -1,0 +1,99 @@
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from juicenetcli.audit import Journal
+from juicenetcli.errors import Error
+from juicenetcli.session import Session
+from juicenetcli.simulator import Simulator
+from juicenetcli.terminal import Workspace
+
+ROOT = Path(__file__).parents[1]
+
+
+class TerminalTests(unittest.TestCase):
+    def launch(self, *args, status=0, data=""):
+        with tempfile.TemporaryDirectory() as home:
+            result = subprocess.run([sys.executable, "-m", "juicenetcli", *args], cwd=ROOT,
+                                    env={**os.environ, "JNCLI_HOME": home,
+                                         "PYTHONPATH": str(ROOT / "src"), "PYTHONUTF8": "1"},
+                                    input=data, encoding="utf8", capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        return result.stdout + result.stderr
+
+    def test_examples(self):
+        for vendor, syntax, name, expected in [
+            ("huawei", "cisco", "cisco-to-huawei", "port default vlan 10"),
+            ("cisco", "huawei", "huawei-to-cisco", "switchport access vlan 20"),
+            ("cisco", "huawei", "routing", "203.0.113.0/24 via 198.51.100.2"),
+            ("huawei", "cisco", "compatibility", "L2"),
+        ]:
+            out = self.launch("simulate", "--vendor", vendor, "--syntax", syntax,
+                              "--file", "examples/" + name + ".jncli")
+            self.assertIn(expected, out)
+            self.assertIn("已回读验证", out)
+
+    def test_trunk(self):
+        out = self.launch("simulate", "--vendor", "huawei", "--syntax", "cisco", "--trunk", "--dry-run",
+                          "--file", "examples/trunk.jncli")
+        self.assertIn("keep = 10   + 40   − 20,30", out)
+        self.assertIn("allowed 10,20,30", out)
+
+    def test_error_script(self):
+        out = self.launch("simulate", "--vendor", "huawei", "--syntax", "cisco",
+                          "--file", "examples/diagnostic.jncli", status=1)
+        self.assertIn("E1003", out)
+        self.assertIn("vlan 5000\n     ^^^^", out)
+
+    def test_injected_connection(self):
+        for fault, code in [("connect", "E2001"), ("auth", "E2002")]:
+            self.assertIn(code, self.launch("simulate", "--vendor", "cisco", "--fault", fault, status=1))
+
+    def test_modes(self):
+        self.assertIn("JuiceNetCLI 0.1.0", self.launch("--version"))
+        self.assertIn("simulation", self.launch("capabilities"))
+        self.assertIn("∅", self.launch("devices", "list"))
+        out = self.launch("simulate", "--vendor", "huawei", "--no-banner", "--lang", "en",
+                          data="system-view\nvlan 0\n", status=1)
+        self.assertNotIn("Developed", out)
+        self.assertIn("Invalid parameter", out)
+
+    def test_manual(self):
+        out = self.launch("simulate", "--vendor", "cisco", "--manual", status=1,
+                          data="enable\nconf t\nvlan 11\n")
+        self.assertIn("pending plan discarded", out)
+        self.assertNotIn("已回读验证", out)
+
+    def test_multi_session(self):
+        w = Workspace(Session(Simulator("cisco")))
+        w.send("en")
+        w.send("conf t")
+        w.send("vlan 80")
+        w.send(":new huawei")
+        self.assertNotIn(80, w.current.device.state.vlans)
+        w.send(":use 1")
+        self.assertIn(80, w.current.device.state.vlans)
+        self.assertEqual(w.current.ctx.view, "vlan")
+        w.send(":disconnect")
+        self.assertEqual(w.current.profile.vendor, "huawei")
+
+    def test_no_credentials(self):
+        s = Session(Simulator("cisco"))
+        with self.assertRaises(Error) as e:
+            s.run("username [private-data]")
+        self.assertNotIn("private-data", e.exception.d.render("en", "debug"))
+        self.assertNotIn("private-data", s.run(":history"))
+
+    def test_inventory_persistence(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = Path(t) / "inventory.sqlite3"
+            db = Journal(path)
+            db.register("lab.example.invalid:22", "cisco")
+            db.close()
+            db = Journal(path)
+            self.assertIn("lab.example.invalid", db.devices())
+            db.close()

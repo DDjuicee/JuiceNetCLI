@@ -1,0 +1,227 @@
+"""Interactive shell with an optional prompt_toolkit frontend and script support."""
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from typing import TextIO
+
+from .errors import Error, clean
+from .session import Session
+from .simulator import Simulator
+
+
+class Workspace:
+    def __init__(self, first: Session):
+        self.sessions = {1: first}
+        self.active = 1
+        self.serial = 1
+
+    @property
+    def current(self) -> Session:
+        return self.sessions[self.active]
+
+    def send(self, line: str) -> str:
+        s = self.current
+        command = line.strip()
+        if command == ":sessions":
+            return "\n".join(f"{'*' if n == self.active else ' '} {n}  {v.mode}  {v.prompt()}"
+                             for n, v in self.sessions.items())
+        if command in (":new cisco", ":new huawei"):
+            self.serial += 1
+            new = Session(Simulator(command.split()[1]), syntax=s.ctx.syntax,
+                          dry_run=s.dry_run, manual=s.manual, lang=s.lang, journal=s.journal)
+            self.sessions[self.serial] = new
+            self.active = self.serial
+            return new.summary()
+        if command.startswith(":use "):
+            if command[5:] not in {str(n) for n in self.sessions}:
+                raise Error("E1003", hints=(":sessions",))
+            self.active = int(command[5:])
+            return self.current.summary()
+        if command == ":exit":
+            if any(item.pending for item in self.sessions.values()):
+                raise Error("E7003", "pending change", hints=(":sessions", ":discard"))
+            self.sessions.clear()
+            return ""
+        if command == ":disconnect" and s.pending:
+            raise Error("E7003", hints=(":discard",))
+        try:
+            return s.run(line)
+        finally:
+            if s.closed:
+                del self.sessions[self.active]
+                if self.sessions:
+                    self.active = next(iter(self.sessions))
+
+
+def _windows_input(s: Session, prompt: str) -> str:
+    """Minimal editable line for offline Windows installations."""
+    import msvcrt
+
+    line, pos = "", 0
+    history = list(s.history) + [""]
+    index = len(history)-1
+    print(prompt, end="", flush=True)
+    while True:
+        key = msvcrt.getwch()
+        old = line
+        if key in ("\0", "\xe0"):
+            special = msvcrt.getwch()
+            if special in ("H", "P"):
+                index = min(len(history)-1, max(0, index + (-1 if special == "H" else 1)))
+                line = history[index]
+                pos = len(line)
+            elif special == "K":
+                pos = max(0, pos-1)
+            elif special == "M":
+                pos = min(len(line), pos+1)
+            elif special == "S":
+                line = line[:pos] + line[pos+1:]
+        elif key in ("\r", "\n"):
+            print()
+            return line
+        elif key == "\x03":
+            print()
+            raise KeyboardInterrupt
+        elif key == "\x04":
+            raise EOFError
+        elif key == "\x1a":
+            print()
+            return _top(s)
+        elif key == "\b" and pos:
+            line = line[:pos-1] + line[pos:]
+            pos -= 1
+        elif key in ("?", "\t"):
+            opts = s.complete(line[:pos])
+            if key == "\t" and len(opts) == 1 and not opts[0].startswith("<"):
+                start = 0 if line.startswith(":") else line.rfind(" ", 0, pos) + 1
+                line = line[:start] + opts[0] + " " + line[pos:]
+                pos = start + len(opts[0]) + 1
+            else:
+                print("\n" + "  ".join(opts))
+        elif key.isprintable():
+            line = line[:pos] + key + line[pos:]
+            pos += 1
+        print("\r" + prompt + line + " " * max(0, len(old)-len(line)) +
+              "\r" + prompt + line[:pos], end="", flush=True)
+
+
+def _top(s: Session) -> str:
+    if s.ctx.view in ("user", "priv"):
+        return ""
+    return "end" if s.ctx.syntax == "cisco" else "return"
+
+
+def reader(workspace: Workspace):
+    try:
+        from prompt_toolkit import PromptSession
+        from prompt_toolkit.completion import Completer, Completion
+        from prompt_toolkit.history import InMemoryHistory
+        from prompt_toolkit.key_binding import KeyBindings
+    except ImportError:
+        if os.name == "nt":
+            return lambda prompt: _windows_input(workspace.current, prompt)
+        try:
+            import readline
+            readline.set_auto_history(False)
+            readline.set_completer_delims(" \t")
+            readline.parse_and_bind("tab: complete")
+
+            def complete(text, index):
+                buf = readline.get_line_buffer()[:readline.get_endidx()]
+                opts = workspace.current.complete(buf)
+                if index < len(opts) and not opts[index].startswith("<"):
+                    return opts[index].split()[-1] + " "
+                return None
+
+            readline.set_completer(complete)
+
+            def read(prompt):
+                value = input(prompt)
+                if value.strip():
+                    readline.add_history(clean(value))
+                return value
+
+            return read
+        except ImportError:
+            return input
+
+    class CompletionSource(Completer):
+        def get_completions(self, document, complete_event):
+            part = document.text_before_cursor
+            word = part if part.startswith(":") else part.split(" ")[-1]
+            for match in workspace.current.complete(part):
+                if not match.startswith("<"):
+                    yield Completion(match, start_position=-len(word))
+
+    class History(InMemoryHistory):
+        def append_string(self, string):
+            super().append_string(clean(string))
+
+    keys = KeyBindings()
+
+    @keys.add("c-z")
+    def jump(event):
+        event.app.exit(result=_top(workspace.current))
+
+    @keys.add("?")
+    def help_key(event):
+        from prompt_toolkit.application import run_in_terminal
+        values = workspace.current.complete(event.current_buffer.document.text_before_cursor)
+        run_in_terminal(lambda: print("  ".join(values) or "∅"))
+
+    session = PromptSession(completer=CompletionSource(), complete_while_typing=False,
+                            history=History(), key_bindings=keys)
+    return session.prompt
+
+
+def display(text: str, interactive: bool) -> None:
+    if not text:
+        return
+    height = max(8, shutil.get_terminal_size().lines - 3)
+    for i, line in enumerate(text.splitlines()):
+        if interactive and i and i % height == 0:
+            if input("--More-- [Enter / q] ").lower().startswith("q"):
+                break
+        print(line)
+
+
+def shell(session: Session, stream: TextIO) -> int:
+    workspace = Workspace(session)
+    interactive = stream is sys.stdin and stream.isatty()
+    read = reader(workspace) if interactive else None
+    print(session.summary())
+    print("  ?   :help   :plan   :diff   :exit\n")
+    while workspace.sessions:
+        s = workspace.current
+        try:
+            prompt = s.prompt() + " "
+            if read:
+                line = read(prompt)
+            else:
+                line = stream.readline()
+                if not line:
+                    break
+                line = line.rstrip("\r\n")
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                print(prompt + clean(line))
+            display(workspace.send(line), interactive)
+        except Error as exc:
+            if not exc.d.source_syntax:
+                exc.bind("", s.ctx, s.profile)
+            sys.stdout.flush()
+            print(exc.d.render(s.lang, s.errors), file=sys.stderr, flush=True)
+            if not interactive or not workspace.sessions:
+                return 1
+        except EOFError:
+            break
+        except KeyboardInterrupt:
+            print("^C")
+            if not interactive:
+                return 130
+    if any(s.pending for s in workspace.sessions.values()):
+        print("W7001 · pending plan discarded / 未确认的计划已丢弃", file=sys.stderr)
+        return 1
+    return 0

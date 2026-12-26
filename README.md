@@ -1,0 +1,194 @@
+# JuiceNetCLI
+
+**Different Vendors. One Language.**  
+打破厂商边界，统一网络操作。
+
+DDjuice · JuiceNet · 0.1.0 · Python 3.11+
+
+JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
+
+**当前发布范围**　模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。作者尚未选择开源许可证，本版本未对外发布。
+
+[兼容矩阵](docs/compatibility.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
+
+## 1　安装
+
+在项目根目录运行。推荐使用虚拟环境。Windows 的 Python 启动器也可以使用 `py -3.12`。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+.\.venv\Scripts\jncli.exe --version
+.\.venv\Scripts\juicenetcli.exe --version
+```
+
+macOS / Linux 使用以下命令。
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+jncli --version
+```
+
+安装源码时 pip 需要 setuptools 构建环境。离线机器可使用构建好的通用 wheel，核心无第三方运行时依赖。
+
+```sh
+python -m pip install --no-index --no-deps dist/juicenetcli-0.1.0-py3-none-any.whl
+```
+
+下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
+
+## 2　马上试一遍
+
+Windows 可以双击项目中的 `JuiceNetCLI.cmd` 打开模拟器菜单。已有 Python 3.11+ 时也能从源码直接启动，菜单会优先使用项目虚拟环境。输入 `:exit` 退出程序，`:help` 查看命令，`:device info` 查看当前设备与视图。
+
+### 用 Cisco 命令配置华为
+
+```sh
+jncli simulate --vendor huawei --syntax cisco
+```
+
+在出现的 `Huawei>` 提示符下逐行输入。
+
+```text
+enable
+configure terminal
+vlan 10
+name Students
+exit
+interface GigabitEthernet0/0/1
+switchport mode access
+switchport access vlan 10
+end
+show vlan
+:verify
+```
+
+`show vlan` 应显示 VLAN 10 下的 GigabitEthernet0/0/1。重新执行等价配置会得到无需变更的结果。设备名来自目标设备，提示符样式来自输入语法。
+
+### 用华为命令配置 Cisco
+
+```sh
+jncli simulate --vendor cisco --syntax huawei
+```
+
+```text
+system-view
+vlan 20
+name Campus
+quit
+interface GigabitEthernet0/1
+port link-type access
+port default vlan 20
+return
+display vlan
+:verify
+```
+
+VLAN 20 应包含 GigabitEthernet0/1。接口编号绑定目标清单。两台模拟设备各有 4 个端口，1、2 为二层 Access，3 为可配置 IPv4 的三层口，4 为受保护的管理接口。Cisco 接口可缩写为 Gi0/1，华为为 GE0/0/1。程序不会自行推断两个编号之间的映射。
+
+### 用脚本演示和复测
+
+```sh
+jncli simulate --vendor huawei --syntax cisco --file examples/cisco-to-huawei.jncli
+jncli simulate --vendor cisco --syntax huawei --file examples/huawei-to-cisco.jncli
+jncli simulate --vendor cisco --syntax huawei --file examples/routing.jncli
+jncli simulate --vendor huawei --syntax cisco --file examples/compatibility.jncli
+jncli simulate --vendor huawei --syntax cisco --trunk --dry-run --file examples/trunk.jncli
+jncli simulate --vendor huawei --syntax cisco --file examples/diagnostic.jncli
+```
+
+最后一条故意输入 `vlan 5000`，预期显示 E1003、范围 1–4094 和指向 5000 的四个标记，退出码为 1。脚本采用 UTF-8，忽略空行和以 # 开头的行，遇错即停。模拟会话之间不共享配置。
+
+## 3　亲手检查 Trunk 差异
+
+```sh
+jncli simulate --vendor huawei --syntax cisco --trunk
+```
+
+```text
+enable
+configure terminal
+interface GE0/0/2
+switchport trunk allowed vlan 10,40
+:diff
+:plan
+```
+
+初始允许 10、20、30，VLAN 40 已存在。Cisco 的替换操作保留 10，增加 40，删除 20 和 30。引擎会展示两条关键的华为命令。
+
+```text
+port trunk allow-pass vlan 40
+undo port trunk allow-pass vlan 20 30
+```
+
+先增后删能保留原通路，期间放行范围暂时增大。此示例的 PVID 为 1，原允许列表已排除 VLAN 1。移除 VLAN 会触发高风险确认。按本次提示输入 `:apply` 和随机确认码，随后使用 `:verify` 检查、`:rollback` 撤回。也可用 `:discard` 取消并返回用户视图。确认码仅对当前会话的当前计划有效。
+
+如需演练故障，在确认前输入 `:fault partial`。第二步会失败，引擎仅撤销已验证的第一步，并回读原始状态。用 `:fault disconnect` 可以验证丢失回执后显示未知且停止发送。其他选项见 `:fault`。
+
+## 4　工作方式
+
+```mermaid
+flowchart TD
+  A["Cisco IOS / Huawei VRP"] --> B["语法解析和虚拟视图"]
+  B --> C["统一 IR"]
+  C --> D{"操作类型"}
+  D -->|查询| E["原生查询白名单"]
+  D -->|配置| F["能力、依赖和风险检查"]
+  F --> G["差异、预览和确认"]
+  G --> H["模拟器执行原生命令"]
+  H --> I{"回读符合预期"}
+  I -->|是| J["记录验证结果"]
+  I -->|否| K["检查状态后补偿或停止"]
+  E --> L["模拟器或只读 SSH"]
+```
+
+| 级别 | 引擎行为 | 示例 |
+| --- | --- | --- |
+| L1 | 直接表达语义 | 设备版本、接口描述 |
+| L2 | 拆分为有序步骤 | 批量创建 VLAN |
+| L3 | 先读状态再计算 | Trunk、PVID、静态路由 |
+| L4 | 明确拒绝原操作，单独查看替代评估 | 华为模拟器收到 HSRP，输入 `:alternative` 查看 VRRP 差异 |
+| L5 | 目标清单或能力明确不支持 | 不存在的模拟端口、二层口配置 IP |
+
+能力 UNKNOWN 或缺少条件证据时会阻止写入。风险与兼容等级分开。即使 L1 的 shutdown 也需要确认。模拟器普通变更默认即时执行并回读，`--manual` 对每次变更都要求确认。`--dry-run` 只对独立候选快照做推演，后续查询仍显示模拟设备的实际状态。它不会把预览当作已验证结果。
+
+| 会话命令 | 作用 |
+| --- | --- |
+| `:syntax cisco` / `:syntax huawei` / `:syntax native` | 切换后重置到用户视图，保留设备状态。待确认计划或预览需先丢弃 |
+| `:new cisco` / `:new huawei` / `:sessions` / `:use 1` | 新建独立模拟器、列出和切换会话 |
+| `:plan` / `:diff` / `:verify` | 查看最近计划、差异和最后一次回读基线 |
+| `:capabilities` / `:compatibility` / `:raw` | 能力、等级、上次查询的脱敏原生结果 |
+| `:history` / `:audit` | 会话历史和最近的审计事件 |
+| `:lang en` / `:lang zh` / `:errors brief` / `:errors standard` / `:errors debug` | 诊断语言和显示级别，默认为中文标准模式 |
+| `:disconnect` / `:exit` | 关闭当前设备或结束整个工作区 |
+
+错误码按阶段分组。E1 表示输入，E2 表示连接，E3 表示能力和冲突，E4 表示引擎限制，E5 表示执行，E6 表示验证与回滚，E7 表示策略，E9 表示内部异常。详见[错误码](docs/error-codes.md)。
+
+## 5　授权设备的只读 SSH
+
+仅在已获授权的隔离实验环境中使用。先通过独立可信渠道核对主机指纹并准备 known_hosts。使用 OpenSSH 支持的密钥或 agent 身份，项目不接收或保存密码。
+
+```sh
+jncli connect 192.0.2.10 --user operator --syntax cisco --dry-run
+jncli connect 192.0.2.10 --syntax native --known-hosts ./known_hosts
+jncli devices list
+jncli capabilities --vendor huawei
+```
+
+地址是文档示例，替换为你的实验设备。命令行 `capabilities` 展示模拟能力，真实查询证据见会话内的 `:capabilities`。客户端要求目标支持 SSH exec。每次查询独立建立连接，启动时先探测版本，再读取 IP 接口摘要。对只提供交互式 shell 或需要分页应答的设备暂不保证可用。
+
+真实设备不开放写入，即使没有指定 `--dry-run`。能从配置白名单识别唯一现有设备名时可预览改名，其余配置会保守拒绝。未实现在线提权、真实回滚、配置保存、许可证和硬件资源全量发现。配置回显仅保留有限白名单字段。不要把模拟验证状态当作设备选型建议。
+
+数据目录默认是用户主目录下的 `.juicenetcli`，可通过 `JNCLI_HOME` 调整。`--ephemeral` 使用内存日志。审计范围和保留策略见 [SECURITY.md](SECURITY.md)。
+
+## 6　参与开发
+
+```sh
+python -m pip install -e ".[dev,terminal]"
+python -m pytest -q
+python -m build
+```
+
+只安装核心后也可执行 `python -m unittest discover -s tests`。测试使用标准库用例并由 pytest 兼容收集。默认不连接网络设备。请阅读[贡献指南](CONTRIBUTING.md)。未支持的路由协议、ACL、AAA、NETCONF、Console 和代理部署列在[路线图](docs/roadmap.md)中。

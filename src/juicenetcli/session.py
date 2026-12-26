@@ -1,0 +1,299 @@
+"""User-facing virtual session. Planning, approval and execution are distinct operations."""
+from __future__ import annotations
+
+from collections import deque
+import re
+from secrets import token_hex
+from uuid import uuid4
+
+from .audit import Journal
+from .drivers import Driver
+from .errors import Error, clean
+from .executor import Device, execute, rollback, verify
+from .model import Context, Intent, Plan, SYNTAX, State
+from .output import simulated, parse_brief, brief
+from .parser import offers, parse
+from .planner import commands, diff, plan_change
+from .views import navigate
+
+MANAGEMENT = (
+    ":help", ":syntax cisco", ":syntax huawei", ":syntax native", ":device info", ":capabilities",
+    ":compatibility", ":history", ":plan", ":diff", ":verify", ":rollback", ":alternative",
+    ":discard", ":raw", ":audit", ":lang zh", ":lang en", ":errors brief", ":errors standard",
+    ":errors debug", ":fault", ":sessions", ":new cisco", ":new huawei", ":use", ":disconnect", ":exit",
+)
+
+
+def info(plan: Plan, driver: Driver) -> str:
+    header = f"{plan.level} · {plan.risk} · {plan.intent.action} {plan.intent.resource}"
+    body = [header, diff(plan), *plan.notes, *("  " + cmd for cmd in commands(plan, driver))]
+    return "\n".join(body)
+
+
+class Session:
+    def __init__(self, device: Device, syntax: str = "native", *, dry_run=False, manual=False,
+                 lang="zh", journal: Journal | None = None):
+        self.device = device
+        self.profile = device.profile
+        self.driver = Driver(self.profile.vendor)
+        self.ctx = Context(self.profile.vendor if syntax == "native" else syntax)
+        self.lang, self.errors = lang, "standard"
+        self.dry_run, self.manual = dry_run or not device.simulation, manual
+        self.mode = ("SIM DRY-RUN" if self.dry_run else "SIMULATION") if device.simulation else "SSH READ-ONLY"
+        self.id = uuid4().hex
+        self.journal = journal or Journal()
+        self.history: deque[str] = deque(maxlen=100)
+        self.undos: deque[Plan] = deque(maxlen=32)
+        self.preview: State | None = None
+        self.pending: Plan | None = None
+        self.last: Plan | None = None
+        self.expected: State | None = None
+        self.code = ""
+        self.alternative = ""
+        self.raw = ""
+        self.closed = False
+        self.blocked = False
+        self.ssh_preview = ""
+        self.event("open")
+
+    def tr(self, zh: str, en: str) -> str:
+        return zh if self.lang == "zh" else en
+
+    def effective(self) -> State:
+        return self.preview if self.preview is not None else self.device.snapshot()
+
+    def prompt(self) -> str:
+        return self.ctx.prompt(self.effective().hostname)
+
+    def summary(self) -> str:
+        p = self.profile
+        return (f"JuiceNetCLI Session · {self.mode}\n"
+                f"Target Device   {self.device.snapshot().hostname}  /  {p.model}\n"
+                f"Target OS       {p.vendor.title()}  /  {p.os_version}\n"
+                f"Input Syntax    {SYNTAX[self.ctx.syntax]}  /  {self.ctx.view}\n"
+                f"Transport       {'Memory' if self.device.simulation else 'SSH'}  /  {self.device.view}\n"
+                f"Write access    {p.writable and not self.dry_run and not self.blocked}  /  {p.mechanism}" +
+                ("\n" + self.device.inventory_warning if getattr(self.device, "inventory_warning", "") else ""))
+
+    def event(self, event: str, plan: Plan | None = None, result="", correlation="") -> None:
+        try:
+            self.journal.record(self.id, self.profile.vendor, self.mode, event,
+                                plan.intent.resource if plan else "", plan.risk if plan else "",
+                                result, correlation)
+        except Error:
+            self.blocked = True
+            raise
+
+    def complete(self, prefix: str) -> list[str]:
+        if prefix.lstrip().startswith(":"):
+            opts = list(MANAGEMENT)
+            if self.pending:
+                opts.append(":apply " + self.code)
+            return [s for s in opts if s.startswith(prefix.lstrip())]
+        return offers(self.ctx, prefix, self.profile, list(self.effective().ports))
+
+    def run(self, line: str) -> str:
+        if not line.strip():
+            return ""
+        op = None
+        try:
+            if self.closed:
+                raise Error("E2003")
+            if len(line) > 1024:
+                raise Error("E1003", "≤ 1024")
+            if line.strip().endswith("?"):
+                return "  ".join(self.complete(line.rstrip()[:-1])) or "∅"
+            self.history.append(clean(line))
+            if line.strip().startswith(":"):
+                return clean(self.manage(line.strip()))
+            if self.pending:
+                raise Error("E7003", hints=(":plan", ":apply " + self.code, ":discard"))
+            op = parse(line, self.ctx)
+            return clean(self.dispatch(op))
+        except Error as exc:
+            if exc.d.error_code == "E6002":
+                self.blocked = True
+                self.expected = None
+            if op and exc.d.source_span == (0, 0):
+                exc.d.source_span = op.span
+                exc.d.ir = clean(f"{op.action} {op.resource} {op.target} {op.prop}")
+            if exc.d.compatibility_level == "L4" and op:
+                self.alternative = (
+                    f"HSRP {op.target} → VRRP ?  VIP {op.value}\n" +
+                    self.tr("仅供评估。协议不能互通，需协调对端、组号、定时器和抢占策略。"
+                            "切换可能导致网关中断。VRRP 能力未验证，禁止执行。",
+                            "Review only. Different protocols. Coordinate peers, group, timers and preemption. "
+                            "Gateway outage possible. VRRP unverified, execution blocked."))
+            if exc.d.error_code.startswith("E2") and not self.device.connected:
+                self.closed = True
+            exc.bind(line[:1024], self.ctx, self.profile)
+            if exc.d.error_code != "E7004":
+                try:
+                    self.event("error", result=exc.d.error_code, correlation=exc.d.correlation_id)
+                except Error:
+                    exc.d.suggestions += ("E7004 / audit unavailable",)
+            raise
+
+    def dispatch(self, op: Intent) -> str:
+        if op.action in ("enter", "leave"):
+            next_ctx = navigate(self.ctx, op, self.profile, self.effective())
+            if next_ctx is None:
+                self.closed = True
+            else:
+                self.ctx = next_ctx
+            return ""
+        if op.action == "query":
+            return self.query(op.resource)
+        if not self.device.simulation:
+            self.ssh_preview = ""
+            self.event("preview." + op.resource)
+            self.ssh_preview = self.device.preview(op)
+            return self.ssh_preview
+        if not self.profile.writable or self.blocked:
+            raise Error("E7001")
+        self.last = None
+        plan = plan_change(self.profile, self.effective(), op)
+        self.last = plan
+        self.event("plan", plan)
+        if self.dry_run:
+            self.preview = plan.after
+            self.enter_vlan(op)
+            return "DRY-RUN · " + self.tr("仅预览，未修改", "preview only, unchanged") + "\n" + info(plan, self.driver)
+        if not plan.steps:
+            verify(self.device, plan.before)
+            self.expected = plan.before
+            self.enter_vlan(op)
+            return self.tr("已回读，无需变更", "Read back, no change")
+        if self.manual or plan.risk == "high":
+            self.pending, self.code = plan, token_hex(3)
+            return info(plan, self.driver) + "\n" + self.tr("未执行，确认请键入 ", "Pending, type ") + (
+                f":apply {self.code}   /   :discard")
+        return self.apply(plan)
+
+    def enter_vlan(self, op: Intent) -> None:
+        if op.resource == "vlan" and op.action == "create" and op.target:
+            self.ctx = Context(self.ctx.syntax, "vlan", op.target)
+
+    def apply(self, plan: Plan) -> str:
+        if self.dry_run or self.blocked or not self.device.simulation:
+            raise Error("E7001")
+        self.event("execute", plan)
+        try:
+            execute(self.device, plan)
+        except Error as exc:
+            exc.d.compatibility_level, exc.d.risk_level = plan.level, plan.risk
+            if exc.d.configuration_state in ("unknown", "partial"):
+                self.blocked = True
+            raise
+        self.undos.append(plan)
+        self.expected = plan.after
+        self.enter_vlan(plan.intent)
+        try:
+            self.event("verified", plan)
+        except Error as exc:
+            exc.d.configuration_state, exc.d.rollback_state = "changed", "pending"
+            raise
+        return info(plan, self.driver) + "\n" + self.tr("SIM · 已回读验证", "SIM · verified by readback")
+
+    def query(self, key: str) -> str:
+        cmd = self.driver.query(key)
+        self.event("query." + key)
+        self.raw = ""
+        if self.device.simulation:
+            state = self.device.snapshot()
+            self.raw = simulated(key, state, self.profile, self.profile.vendor)
+            output = simulated(key, state, self.profile, self.ctx.syntax)
+            label = "SIM · native" if key == "config" else "SIM"
+        else:
+            self.raw = clean(self.device.read(key))
+            output, label = self.raw, self.tr("原生输出，未转换", "native output, untranslated")
+            if key == "brief" and (rows := parse_brief(self.raw, self.profile.vendor)):
+                output = brief(rows, self.ctx.syntax)
+                label = self.tr("已解析行，缺失字段为 ?，:raw 查看原文", "parsed rows, ? unknown, :raw for original")
+        return f"[{label}] {cmd}\n{output}"
+
+    def manage(self, line: str) -> str:
+        if line in (":exit", ":disconnect"):
+            self.closed = True
+            return ""
+        if line == ":help":
+            return "\n".join(MANAGEMENT) + "\n:apply <code>   ·   ? / Tab"
+        if line == ":device info":
+            return self.summary()
+        if line == ":capabilities":
+            return self.profile.evidence + "\n" + "\n".join(
+                f"{k:<20} {v}" for k, v in sorted(self.profile.features.items()))
+        if line == ":compatibility":
+            return self.tr("L1 等价 · L2 组合 · L3 条件 · L4 仅供评估 · L5 拒绝 · UNKNOWN 阻止写入",
+                           "L1 direct · L2 composed · L3 conditional · L4 review only · L5 blocked · UNKNOWN no write")
+        if line == ":history":
+            return "\n".join(self.history)
+        if line == ":audit":
+            return self.journal.recent(self.id)
+        if line == ":raw":
+            return self.raw or "∅"
+        if line == ":alternative":
+            return self.alternative or "∅"
+        if line in (":plan", ":diff"):
+            if not self.device.simulation:
+                return self.ssh_preview or "∅"
+            if not self.last:
+                return "∅"
+            if line == ":diff":
+                return diff(self.last)
+            header = ("PENDING · :apply " + self.code if self.pending else
+                      "DRY-RUN" if self.dry_run else self.tr("最近计划 · 用 :verify 检查状态",
+                                                            "Last plan · check state with :verify"))
+            return header + "\n" + info(self.last, self.driver)
+        if line == ":discard" or re.fullmatch(":syntax [a-z]+", line):
+            arg = line.split()[-1]
+            if line != ":discard" and arg not in ("cisco", "huawei", "native"):
+                raise Error("E1003", hints=(":syntax native",))
+            if line != ":discard" and (self.pending or self.preview):
+                raise Error("E7003", hints=(":discard",))
+            syntax = self.ctx.syntax if line == ":discard" else arg
+            self.ctx = Context(self.profile.vendor if syntax == "native" else syntax)
+            self.pending = self.preview = self.last = None
+            self.code = self.raw = self.alternative = self.ssh_preview = ""
+            return SYNTAX[self.ctx.syntax] + " · user"
+        if line.startswith(":apply"):
+            if not self.pending or line != ":apply " + self.code:
+                raise Error("E7003", hints=(":plan",))
+            plan, self.pending, self.code = self.pending, None, ""
+            return self.apply(plan)
+        if line == ":verify":
+            if not self.expected or self.preview or self.pending:
+                raise Error("E6004")
+            verify(self.device, self.expected)
+            return self.tr("SIM · 已回读验证", "SIM · verified by readback")
+        if line == ":rollback":
+            if self.dry_run or self.pending or self.blocked or not self.device.simulation:
+                raise Error("E7001")
+            if not self.undos:
+                raise Error("E6004")
+            plan = self.undos[-1]
+            self.event("rollback", plan)
+            rollback(self.device, plan)
+            self.expected = self.undos.pop().before
+            self.ctx = Context(self.ctx.syntax)
+            self.last = None
+            try:
+                self.event("restored", plan)
+            except Error as exc:
+                exc.d.configuration_state, exc.d.rollback_state = "restored", "verified"
+                raise
+            return self.tr("SIM · 回滚成功，已验证 · user", "SIM · rollback verified · user")
+        if line in (":lang zh", ":lang en"):
+            self.lang = line.split()[1]
+            return self.lang
+        if line in (":errors brief", ":errors standard", ":errors debug"):
+            self.errors = line.split()[1]
+            return self.errors
+        if line == ":fault" and self.device.simulation:
+            return "SIM · :fault verify | partial | fail:<n> | disconnect | rollback"
+        if re.fullmatch(r":fault (verify|partial|disconnect|rollback|fail:[1-9]\d*)", line):
+            if not self.device.simulation:
+                raise Error("E7001")
+            self.device.fault = line.split()[1]
+            return "SIM · " + self.device.fault
+        raise Error("E1001", hints=(":help",))

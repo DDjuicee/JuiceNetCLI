@@ -1,0 +1,15 @@
+# Cisco IOS → Huawei VRP · default simulator
+enable
+configure terminal
+vlan 10
+name Students
+exit
+interface GigabitEthernet0/0/1
+switchport mode access
+switchport access vlan 10
+description Classroom
+end
+show vlan
+show interfaces
+:verify
+:exit

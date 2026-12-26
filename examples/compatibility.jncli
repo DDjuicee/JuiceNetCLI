@@ -1,0 +1,11 @@
+# --vendor huawei --syntax cisco
+:compatibility
+enable
+configure terminal
+vlan 50,60,70
+interface GE0/0/2
+switchport mode trunk
+switchport trunk allowed vlan add 50,60
+:verify
+:rollback
+:exit

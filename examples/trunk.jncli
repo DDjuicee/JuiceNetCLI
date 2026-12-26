@@ -1,0 +1,10 @@
+# --vendor huawei --syntax cisco --trunk --dry-run
+enable
+configure terminal
+interface GE0/0/2
+switchport trunk allowed vlan 10,40
+:plan
+:diff
+end
+show interfaces
+:exit

@@ -1,0 +1,4 @@
+# Expected E1003 and exit status 1
+enable
+configure terminal
+vlan 5000

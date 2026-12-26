@@ -1,0 +1,142 @@
+"""Structured diagnostics. Never persist arbitrary input or device transcripts."""
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import asdict, dataclass, field
+from uuid import uuid4
+
+from .model import Context, Profile, SYNTAX
+
+CODES = {
+    "E1001": ("无法识别该命令或参数", "Unknown command or argument"),
+    "E1002": ("当前视图不允许该命令", "Wrong view"),
+    "E1003": ("参数无效或超出范围", "Invalid parameter or range"),
+    "E1004": ("缩写有歧义", "Ambiguous abbreviation"),
+    "E2001": ("SSH 连接超时，请检查地址、端口和网络", "SSH timed out, check host, port and network"),
+    "E2002": ("SSH 身份认证失败，请检查账号与密钥", "SSH authentication failed, check account and key"),
+    "E2003": ("连接中断或无法建立，请检查网络和 SSH 服务", "Connection failed or lost, check network and SSH"),
+    "E2004": ("主机密钥未通过验证，请通过可信渠道核验", "Host key verification failed, verify out of band"),
+    "E3001": ("协议不兼容，替代方案仅供评估", "Incompatible protocol, alternative for review only"),
+    "E3002": ("目标设备或接口不支持此操作", "Unsupported on this device or port"),
+    "E3003": ("缺少可靠能力或状态证据，禁止写入", "Unknown capability or state, write blocked"),
+    "E3004": ("配置依赖或现有状态冲突", "Configuration dependency or state conflict"),
+    "E4001": ("NOT_IMPLEMENTED · 兼容层尚未实现此转换", "NOT_IMPLEMENTED · engine rule unavailable"),
+    "E4002": ("无法可靠解析设备输出", "Cannot reliably parse device output"),
+    "E5002": ("设备执行失败，请核对下方命令及状态", "Device command failed, inspect command and state"),
+    "E6001": ("回读与预期不一致，请检查实际配置", "Readback mismatch, inspect actual configuration"),
+    "E6002": ("回滚未通过验证，请人工检查", "Rollback not verified, inspect manually"),
+    "E6003": ("快照已过期，请重新读取并规划", "Stale snapshot, read and plan again"),
+    "E6004": ("没有可验证或可回滚的记录", "No eligible verification or undo record"),
+    "E7001": ("权限不足或会话只读", "Insufficient permission or read-only session"),
+    "E7002": ("安全策略拒绝操作", "Operation blocked by safety policy"),
+    "E7003": ("确认码无效或计划已失效", "Invalid confirmation or expired plan"),
+    "E7004": ("本地审计不可用，停止后续写入", "Local audit unavailable, writes suspended"),
+    "E9000": ("兼容层内部异常，请保留事件 ID", "Internal engine error, retain the event ID"),
+}
+STAGES = {
+    "1": "parse", "2": "transport", "3": "capability", "4": "translation",
+    "5": "execution", "6": "verification", "7": "policy", "9": "internal",
+}
+SENSITIVE = re.compile(
+    r"(?i)\b(?:pass(?:word|phrase|wd)|(?<!-)pass|secret|community|username|token|private[- ]key|"
+    r"key-string|cipher|authentication-key|pre-shared-key|shared-key|snmp-server|"
+    r"local-user|radius-server|tacacs-server|key-chain|public-key|credential|"
+    r"enable\s+sec\w*|user\s+pass\w*|api[-_]key)\b"
+)
+
+
+def clean(text: str) -> str:
+    text = re.sub(r"(?is)-----BEGIN [^-]*KEY-----.*?(?:-----END [^-]*KEY-----|$)", "[redacted]", text)
+    text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c)[0] != "C")
+    return "\n".join("[redacted]" if SENSITIVE.search(line) else line for line in text.split("\n"))
+
+
+@dataclass
+class Diagnostic:
+    error_code: str
+    severity: str = "error"
+    category: str = ""
+    message: str = ""
+    original_command: str = ""
+    source_span: tuple[int, int] = (0, 0)
+    source_syntax: str = ""
+    current_view: str = ""
+    required_view: str = ""
+    target_vendor: str = ""
+    target_model: str = ""
+    target_os_version: str = ""
+    processing_stage: str = ""
+    root_cause: str = ""
+    possible_causes: tuple[str, ...] = ()
+    responsibility: str = ""
+    compatibility_level: str = ""
+    risk_level: str = ""
+    suggestions: tuple[str, ...] = ()
+    generated_commands: tuple[str, ...] = ()
+    executed_commands: tuple[str, ...] = ()
+    failed_command: str = ""
+    device_raw_response: str = ""
+    configuration_state: str = "unchanged"
+    rollback_state: str = "not needed"
+    correlation_id: str = field(default_factory=lambda: uuid4().hex)
+    ir: str = ""
+
+    def render(self, lang: str = "zh", mode: str = "standard") -> str:
+        zh = lang == "zh"
+        msg = CODES[self.error_code][0 if zh else 1]
+        lines = []
+        if self.original_command and mode != "brief":
+            a, b = self.source_span
+            cmd = self.original_command
+            if "[redacted]" in cmd:
+                a, b = 0, len(cmd)
+            def width(s):
+                return sum(2 if unicodedata.east_asian_width(c) in "FW" else 1 for c in s)
+            lines.extend([cmd.expandtabs(), " " * width(cmd[:a].expandtabs()) +
+                          "^" * max(1, width(cmd[:b].expandtabs()) - width(cmd[:a].expandtabs()))])
+        lines.append(f"[JuiceNetCLI {self.error_code}] {msg} {self.compatibility_level} {self.root_cause}".strip())
+        if self.required_view:
+            lines.append(("所需视图 " if zh else "Required view ") + self.required_view)
+        lines.extend(("建议 " if zh else "Try ") + s for s in self.suggestions)
+        if mode != "brief":
+            lines.append(f"{self.source_syntax} · {self.current_view} → {self.target_vendor} "
+                         f"{self.target_model} {self.target_os_version} · {self.processing_stage} "
+                         f"({self.responsibility}) {self.risk_level}")
+            if self.failed_command:
+                lines.append(f"[{len(self.executed_commands)}/{len(self.generated_commands)}] "
+                             f"{self.failed_command} {self.device_raw_response}")
+            lines.append("ID " + self.correlation_id)
+        if mode == "debug":
+            lines.append(str(asdict(self)))
+        states = {"unchanged": "未修改", "unknown": "未知，请重新连接并检查实际配置",
+                  "partial": "部分修改", "changed": "已修改", "restored": "已恢复",
+                  "verified": "成功，已验证", "not needed": "无需回滚", "unconfirmed": "无法确认",
+                  "failed": "失败", "pending": "待处理"}
+        if zh:
+            lines.append(f"配置状态 {states[self.configuration_state]} · 回滚状态 {states[self.rollback_state]}")
+        else:
+            lines.append(f"Configuration {self.configuration_state} · rollback {self.rollback_state}")
+        return clean("\n".join(lines))
+
+
+class Error(Exception):
+    def __init__(self, code: str, detail: str = "", *, span=(0, 0), hints=(), level="", required=""):
+        super().__init__(code)
+        stage = STAGES[code[1]]
+        owner = {"1": "input", "2": "transport", "3": "target", "4": "engine",
+                 "5": "device", "6": "undetermined", "7": "policy", "9": "engine"}[code[1]]
+        self.d = Diagnostic(code, category=stage, message=CODES[code][1], source_span=span,
+                            processing_stage=stage, root_cause=clean(detail), responsibility=owner,
+                            compatibility_level=level, suggestions=tuple(map(clean, hints)), required_view=required)
+
+    def bind(self, source: str, ctx: Context, profile: Profile) -> Error:
+        d = self.d
+        d.original_command = clean(source)
+        if "[redacted]" in d.original_command:
+            d.suggestions = ("?",)
+            d.ir = d.root_cause = d.device_raw_response = "[redacted]"
+        d.source_syntax, d.current_view = SYNTAX[ctx.syntax], ctx.view
+        d.target_vendor, d.target_model = profile.vendor, profile.model
+        d.target_os_version = profile.os_version
+        return self

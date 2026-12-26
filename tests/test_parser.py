@@ -1,0 +1,62 @@
+import unittest
+
+from juicenetcli.errors import Error, clean
+from juicenetcli.model import Context
+from juicenetcli.parser import parse, vlan_set, offers
+from juicenetcli.views import navigate
+from juicenetcli.model import Profile, State, Port
+
+
+class ParserTests(unittest.TestCase):
+    def setUp(self):
+        self.c = Context("cisco", "interface", "p1")
+        self.h = Context("huawei", "interface", "p1")
+        self.profile = Profile("cisco", "mock", "mock", {}, {"gi2": "GigabitEthernet2"})
+
+    def test_semantics(self):
+        for a, b in [("sw acc vlan 10", "p d v 10"), ("no shut", "undo shu"),
+                     ("ip add 192.0.2.1 255.255.255.0", "ip add 192.0.2.1 24")]:
+            x, y = parse(a, self.c), parse(b, self.h)
+            self.assertEqual((x.prop, x.value, x.target), (y.prop, y.value, y.target))
+
+    def test_replace(self):
+        self.assertEqual(parse("sw tr al vl 10,40", self.c).action, "replace")
+        self.assertEqual(parse("p t a v 10 40", self.h).action, "add")
+        self.assertEqual(vlan_set("10,20-23", True), vlan_set("10 20 to 23", False))
+
+    def test_errors(self):
+        for line, view, code, where in [
+            ("  interfce Gi0/1", "global", "E1001", "interfce"),
+            ("vlan 5000", "global", "E1003", "5000"),
+            ("switchport mode trunk", "priv", "E1002", "switchport mode"),
+            ("s", "interface", "E1004", "s"), ("router ospf 1", "global", "E4001", "router"),
+        ]:
+            with self.assertRaisesRegex(Error, code) as e:
+                parse(line, Context("cisco", view))
+            d = e.exception.d
+            self.assertEqual(line[slice(*d.source_span)], where)
+            self.assertIn("配置状态", d.render())
+            self.assertIn("Configuration", d.render("en"))
+            if code == "E1001":
+                self.assertIn("  interface Gi0/1", d.suggestions)
+
+    def test_bad_arguments(self):
+        for line in ("ip address 192.0.2.0 255.255.255.0", "ip address 1.2.3.4 0.0.0.255",
+                     "shutdown now", "switchport trunk allowed vlan 10-2", "description bad\nreboot",
+                     "switchport access vlan 1,2", "switchport mode other", "shutdown;reload"):
+            with self.assertRaises(Error, msg=line):
+                parse(line, self.c)
+
+    def test_help_and_views(self):
+        self.assertIn("trunk", offers(self.c, "sw m ", self.profile, []))
+        self.assertNotIn("configure", offers(self.c, "", self.profile, []))
+        state = State("SW", {"GigabitEthernet2": Port(2)})
+        ctx = Context("cisco")
+        for line, prompt in [("en", "SW#"), ("conf t", "SW(config)#"), ("int gi2", "SW(config-if)#"),
+                             ("exit", "SW(config)#"), ("end", "SW#")]:
+            ctx = navigate(ctx, parse(line, ctx), self.profile, state)
+            self.assertEqual(ctx.prompt("SW"), prompt)
+
+    def test_redaction(self):
+        self.assertEqual(clean("username <sensitive>"), "[redacted]")
+        self.assertEqual(clean("port trunk allow-pass vlan 10"), "port trunk allow-pass vlan 10")

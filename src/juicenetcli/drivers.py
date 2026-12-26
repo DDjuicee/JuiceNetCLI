@@ -1,0 +1,63 @@
+"""Native configuration writers. Never interpolate arbitrary user commands."""
+from dataclasses import dataclass
+from ipaddress import IPv4Network
+
+from .model import Vendor, address_text, vlan_text
+from .parser import QUERIES
+
+
+@dataclass(frozen=True)
+class Driver:
+    vendor: Vendor
+
+    @property
+    def cisco(self) -> bool:
+        return self.vendor == "cisco"
+
+    @property
+    def undo(self) -> str:
+        return "no " if self.cisco else "undo "
+
+    def query(self, key: str) -> str:
+        return QUERIES[self.vendor][key]
+
+    def wrap(self, scope: str, commands: list[str]) -> list[str]:
+        if not commands:
+            return []
+        return [("configure terminal" if self.cisco else "system-view"),
+                *([scope] if scope else []), *commands, ("end" if self.cisco else "return")]
+
+    def hostname(self, name: str) -> str:
+        return ("hostname " if self.cisco else "sysname ") + name
+
+    def vlan(self, vid: int, create: bool) -> str:
+        return ("" if create else self.undo) + f"vlan {vid}"
+
+    def name(self, text: str) -> str:
+        return "name " + text if text else self.undo + "name"
+
+    def port(self, prop: str, val: str | int | bool) -> str:
+        if prop == "description":
+            return f"description {val}" if val else self.undo + "description"
+        if prop == "enabled":
+            return (self.undo if val else "") + "shutdown"
+        if prop == "address":
+            return "ip address " + address_text(str(val)) if val else self.undo + "ip address"
+        prefix = {
+            "mode": ("switchport mode ", "port link-type "),
+            "access_vlan": ("switchport access vlan ", "port default vlan "),
+            "native": ("switchport trunk native vlan ", "port trunk pvid vlan "),
+        }[prop]
+        return prefix[0 if self.cisco else 1] + str(val)
+
+    def allowed(self, add: bool, ids: frozenset[int]) -> str:
+        if self.cisco:
+            cmd = "switchport trunk allowed vlan " + ("add " if add else "remove ")
+        else:
+            cmd = ("" if add else "undo ") + "port trunk allow-pass vlan "
+        return cmd + vlan_text(ids, self.vendor)
+
+    def route(self, network: str, hop: str, add: bool) -> str:
+        net = IPv4Network(network)
+        prefix = "ip route" if self.cisco else "ip route-static"
+        return ("" if add else self.undo) + f"{prefix} {net.network_address} {net.netmask} {hop}"

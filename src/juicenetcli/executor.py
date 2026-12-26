@@ -1,0 +1,118 @@
+"""Verified in-memory transactions and guarded compensation, never blind restore."""
+from __future__ import annotations
+
+from threading import RLock
+from typing import Protocol
+
+from .errors import Error, clean
+from .model import Plan, Profile, State
+from .planner import plan_change
+
+
+class Device(Protocol):
+    profile: Profile
+    view: str
+    simulation: bool
+    connected: bool
+
+    def snapshot(self) -> State: ...
+
+
+class Writable(Device, Protocol):
+    lock: RLock
+
+    def begin(self) -> None: ...
+    def start(self, scope: str) -> None: ...
+    def execute(self, cmd: str, *, compensating: bool = False) -> None: ...
+    def finish(self) -> None: ...
+
+
+def verify(device: Device, expected: State) -> None:
+    if device.snapshot() != expected:
+        raise Error("E6001")
+
+
+def _uncertain(exc: Error) -> Error:
+    exc.d.configuration_state = "unknown"
+    exc.d.rollback_state = "unconfirmed"
+    return exc
+
+
+def _undo(device: Writable, plan: Plan, count: int) -> None:
+    for i in reversed(range(count)):
+        step = plan.steps[i]
+        if device.snapshot() != step.expected:
+            raise Error("E6003")
+        device.start(plan.scope)
+        try:
+            for cmd in step.inverse:
+                device.execute(cmd, compensating=True)
+        finally:
+            device.finish()
+        verify(device, plan.steps[i-1].expected if i else plan.before)
+    verify(device, plan.before)
+
+
+def rollback(device: Writable, plan: Plan) -> None:
+    if not device.simulation or not device.profile.writable:
+        raise Error("E7001")
+    with device.lock:
+        if device.snapshot() != plan.after:
+            raise Error("E6003")
+        try:
+            _undo(device, plan, len(plan.steps))
+        except Error as exc:
+            if exc.d.error_code.startswith("E2"):
+                raise _uncertain(exc)
+            err = Error("E6002", exc.d.error_code)
+            err.d.configuration_state = "changed" if device.snapshot() == plan.after else "partial"
+            err.d.rollback_state = "failed"
+            raise err from exc
+
+
+def execute(device: Writable, plan: Plan) -> None:
+    if not device.simulation or not device.profile.writable:
+        raise Error("E7001")
+    with device.lock:
+        if device.snapshot() != plan.before or plan_change(device.profile, plan.before, plan.intent) != plan:
+            raise Error("E6003")
+        device.begin()
+        done = 0
+        for step in plan.steps:
+            try:
+                expected = plan.steps[done-1].expected if done else plan.before
+                if device.snapshot() != expected:
+                    raise Error("E6003")
+                device.start(plan.scope)
+                try:
+                    device.execute(step.command)
+                finally:
+                    device.finish()
+                verify(device, step.expected)
+                done += 1
+            except (Error, KeyboardInterrupt) as cause:
+                err = cause if isinstance(cause, Error) else Error("E5002", "interrupted")
+                d = err.d
+                d.generated_commands = tuple(clean(s.command) for s in plan.steps)
+                d.executed_commands = d.generated_commands[:done]
+                d.failed_command = clean(step.command)
+                d.device_raw_response = clean(d.root_cause)
+                if d.error_code.startswith("E2"):
+                    raise _uncertain(err)
+                try:
+                    observed = device.snapshot()
+                    if observed == step.expected:
+                        done += 1
+                    elif observed != expected:
+                        raise _uncertain(err)
+                    if done:
+                        _undo(device, plan, done)
+                        d.configuration_state, d.rollback_state = "restored", "verified"
+                except Error as recovery:
+                    if recovery is err:
+                        raise
+                    if recovery.d.error_code.startswith("E2") or recovery.d.error_code == "E6003":
+                        raise _uncertain(err) from recovery
+                    d.configuration_state, d.rollback_state = "partial", "failed"
+                    d.root_cause += " / compensation " + recovery.d.error_code
+                raise err

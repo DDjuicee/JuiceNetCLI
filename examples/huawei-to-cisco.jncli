@@ -1,0 +1,14 @@
+# Huawei VRP → Cisco IOS · default simulator
+system-view
+vlan 20
+name Campus
+quit
+interface GigabitEthernet0/1
+port link-type access
+port default vlan 20
+description Classroom
+return
+display vlan
+display interface
+:verify
+:exit

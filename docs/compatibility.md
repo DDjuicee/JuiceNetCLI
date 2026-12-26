@@ -1,0 +1,38 @@
+# JuiceNetCLI 0.1.0 兼容性矩阵
+
+下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
+
+| Cisco IOS | Huawei VRP | 统一语义 | 等级 / 风险 | 条件与验证方法 | 模拟 | 实机 | 边界 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| show version | display version | query version | L1 / 读 | 核对设备版本标识 | 通过 | 未测 | SSH 依赖回显格式 |
+| show running-config | display current-configuration | query config | L1 / 敏感读 | Cisco 特权视图，核对原生回显 | 通过 | 未测 | SSH 仅保留白名单字段 |
+| show vlan | display vlan | query vlans | L1 / 读 | 核对端口归属 | 通过 | 未测 | SSH 原生输出 |
+| show interfaces | display interface | query ports | L1 / 读 | 核对端口层级及配置 | 通过 | 未测 | 无实时物理链路仿真 |
+| show ip interface brief | display ip interface brief | query brief | L1 / 读 | 验证接口、地址和缺失字段 | 通过 | 未测 | SSH 只转换可识别行，:raw 查看原文 |
+| show ip route | display ip routing-table | query routes | L1 / 读 | 核对静态路由 | 通过 | 未测 | 不保证路由已安装到转发表 |
+| hostname Lab | sysname Lab | device.hostname | L1 / 中 | 全局视图，回读设备名和提示符 | 通过 | 未测 | SSH 仅支持部分预览 |
+| vlan 10 | vlan 10 | create vlan | L1 / 中 | 1–4094，回读 VLAN 库 | 通过 | 未测 | 实际可用 ID 受平台限制 |
+| vlan 50,60 | vlan batch 50 60 | create vlan set | L2 / 中 | 分别下发 vlan 50 和 vlan 60，逐步回读 | 通过 | 未测 | 批量最多 128 项 |
+| no vlan 10 | undo vlan 10 | delete vlan | L1 / 高 | 无端口引用，回读并测试恢复名称 | 通过 | 未测 | 禁止删除 VLAN 1 |
+| name Campus | name Campus | vlan.name | L1 / 中 | VLAN 视图，检查重名、回读 | 通过 | 未测 | 仅模型内名称，不映射描述 |
+| interface Gi0/1 | interface GE0/0/1 | select interface | L3 / 读 | 必须在各自目标清单中存在 | 通过 | 未测 | 两个示例互不构成映射 |
+| switchport mode access / trunk | port link-type access / trunk | set mode | L3 / 中 | 二层口，回读模式与默认列表 | 通过 | 未测 | 已配置 Trunk 切回 Access 会拒绝 |
+| switchport access vlan 10 | port default vlan 10 | set access_vlan | L1 / 中 | VLAN 已存在且端口是 Access，回读端口 | 通过 | 未测 | 不自动创建引用资源 |
+| switchport trunk allowed vlan add 40 | port trunk allow-pass vlan 40 | add allowed | L3 / 中 | Trunk，比较完整集合 | 通过 | 未测 | 需核对厂商默认放行集合 |
+| switchport trunk allowed vlan remove 20,30 | undo port trunk allow-pass vlan 20 30 | remove allowed | L3 / 高 | Trunk，回读并支持反向补偿 | 通过 | 未测 | 影响业务流量 |
+| switchport trunk allowed vlan 10,40 | 先 add 40，后 undo 20 30，具体取决于原列表 | replace allowed | L3 / 高或中 | 单向，原列表 10、20、30，验证精确集合 | 通过 | 未测 | 有移除时高风险，临时扩大集合 |
+| switchport trunk native vlan 10 | port trunk pvid vlan 10 | set native | L3 / 高 | VLAN 已创建且放行，回读 PVID | 通过 | 未测 | 未验证标签策略及对端 |
+| description Lab | description Lab | set description | L1 / 中 | 接口视图，回读内容 | 通过 | 未测 | 可打印文本最多 80 字符 |
+| shutdown / no shutdown | shutdown / undo shutdown | set enabled | L1 / 高或中 | 关闭需确认，核对管理状态 | 通过 | 未测 | 保护管理接口 |
+| ip address 198.51.100.1 255.255.255.0 | ip address 198.51.100.1 24 | set address | L1 / 中或高 | 三层口，掩码和网段检查 | 通过 | 未测 | 单一主地址，替换或删除高风险 |
+| ip route 203.0.113.0 255.255.255.0 198.51.100.2 | ip route-static 203.0.113.0 24 198.51.100.2 | create route | L3 / 中 | 下一跳直连，回读前缀与下一跳 | 通过 | 未测 | 不仿真 AD、优先级或 ECMP |
+| no ip route 0.0.0.0 0.0.0.0 198.51.100.2 | undo ip route-static 0.0.0.0 0 198.51.100.2 | delete route | L3 / 高 | 核对默认路由新增、删除和回滚 | 通过 | 未测 | 默认路由新增也需确认 |
+| standby 1 ip 198.51.100.254 | 拒绝，仅查看 VRRP 技术差异 | HSRP request | L4 / 禁止 | 单向，确认无设备命令 | 拒绝通过 | 未测 | 未实现替代配置生成或执行 |
+| 不存在的接口 | 不存在的接口 | inventory lookup | L5 / 禁止 | 完整清单确认不存在 | 拒绝通过 | 未测 | 不完整清单返回 UNKNOWN |
+
+## 证据和限制
+
+- Cisco 官方 [VLAN Trunks](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst3650/software/release/16-8/configuration_guide/vlan/b_168_vlan_3650_cg/b_168_vlan_3650_cg_chapter_010.html) 和 [Catalyst 9200 配置指南](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9200/software/release/17-5/configuration_guide/vlan/b_175_vlan_9200_cg.pdf) 用于核对 Trunk 列表语法、默认值及增删行为。
+- 华为官方 [AP 与 AC 网络排查](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_wlan/cn/content/wlan/11_edesk_ap_online_fail/edesk_ap_online_fail_edesk003.html)、[交换机 Trunk 示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_s/en/content/s/44_edesk_l3_multicast_Pixelation_occurs_edesk002.html) 和 [静态路由示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_access/cn/content/access/07_one-Way_audio_during_communication/trouble_51232.html) 等公开资料供参考。不同设备系列命令拼写和提交行为可能不同，引用示例不能替代型号验收。
+- 真实回显解析用合成数据做回归测试。SSH 仅声明实际观察到的查询能力，接口清单来自 IP 摘要，可能缺少二层接口。
+- 启用 --trunk 后端口 2 的初始集合固定为 {10,20,30}。普通模拟器从 Access 切换 Trunk 时，Cisco 模型默认全部放行，华为模型默认仅 VLAN 1。直接输入 all 仍受 VLAN 存在检查约束。

@@ -1,0 +1,87 @@
+import unittest
+
+from juicenetcli.errors import Error
+from juicenetcli.session import Session
+from juicenetcli.simulator import Simulator
+
+
+def run(session, *lines):
+    return [session.run(line) for line in lines]
+
+
+class SessionTests(unittest.TestCase):
+    def test_bidirectional(self):
+        a, b = Session(Simulator("huawei"), "cisco"), Session(Simulator("cisco"), "huawei")
+        run(a, "en", "conf t", "vlan 55", "name Students", "exit", "int GE0/0/1",
+            "sw mode access", "sw acc vlan 55", "description Lab", "end")
+        run(b, "sys", "vlan 55", "name Students", "quit", "int Gi0/1",
+            "port link-type access", "port default vlan 55", "description Lab", "return")
+        for s in a, b:
+            state = s.device.snapshot()
+            self.assertEqual(state.vlans[55], "Students")
+            p = next(iter(state.ports.values()))
+            self.assertEqual((p.mode, p.access_vlan, p.description), ("access", 55, "Lab"))
+            self.assertIn("SIM", s.run(":verify"))
+        self.assertIn("GigabitEthernet0/0/1", a.run("show vlan"))
+        self.assertIn("GigabitEthernet0/1", b.run("display vlan"))
+
+    def test_switch_context(self):
+        s = Session(Simulator("cisco"))
+        run(s, "en", "conf t", "int gi0/1", ":syntax huawei")
+        self.assertEqual(s.prompt(), "<Switch>")
+        self.assertFalse(s.ctx.target)
+        self.assertEqual(s.device.view, "priv")
+        with self.assertRaisesRegex(Error, "E1002"):
+            s.run("shutdown")
+
+    def test_confirm(self):
+        s = Session(Simulator("huawei", trunk=True), "cisco")
+        run(s, "en", "conf t", "int ge0/0/2", "sw tr al vlan 10,40")
+        self.assertIn("20,30", s.run(":diff"))
+        self.assertFalse(s.device.trace)
+        with self.assertRaisesRegex(Error, "E7003"):
+            s.run(":apply wrong")
+        with self.assertRaisesRegex(Error, "E7003"):
+            s.run(":syntax native")
+        s.run(":apply " + s.code)
+        self.assertEqual(s.device.snapshot().ports[s.ctx.target].allowed, {10, 40})
+        s.run(":rollback")
+        self.assertEqual(s.device.snapshot().ports["GigabitEthernet0/0/2"].allowed, {10, 20, 30})
+
+    def test_dry_run(self):
+        s = Session(Simulator("huawei"), "cisco", dry_run=True)
+        before = s.device.snapshot()
+        run(s, "en", "conf t", "vlan 45", "name Foo", "exit", "int ge0/0/1", "sw acc vlan 45")
+        self.assertEqual(s.preview.ports[s.ctx.target].access_vlan, 45)
+        self.assertEqual(s.device.snapshot(), before)
+        self.assertFalse(s.device.trace)
+        with self.assertRaisesRegex(Error, "E7001"):
+            s.run(":rollback")
+
+    def test_privilege(self):
+        s = Session(Simulator("huawei", writable=False), "cisco")
+        run(s, "en", "conf t")
+        with self.assertRaisesRegex(Error, "E7001"):
+            s.run("vlan 123")
+
+    def test_no_silent_replacement(self):
+        s = Session(Simulator("huawei"), "cisco")
+        run(s, "en", "conf t", "int ge0/0/3")
+        with self.assertRaisesRegex(Error, "E3001"):
+            s.run("standby 1 ip 198.51.100.1")
+        self.assertIn("VRRP", s.run(":alternative"))
+        self.assertFalse(s.device.trace)
+        self.assertIsNone(s.pending)
+
+    def test_ip_route(self):
+        for vendor in "cisco", "huawei":
+            s = Session(Simulator(vendor), "huawei" if vendor == "cisco" else "cisco")
+            if vendor == "cisco":
+                run(s, "sys", "int gi0/3", "ip add 10.0.0.1 24", "quit",
+                    "ip route-static 10.20.0.0 16 10.0.0.2")
+            else:
+                run(s, "en", "conf t", "int ge0/0/3", "ip add 10.0.0.1 255.255.255.0", "exit",
+                    "ip route 10.20.0.0 255.255.0.0 10.0.0.2")
+            self.assertEqual(s.device.state.routes, {("10.20.0.0/16", "10.0.0.2")})
+            s.run(":rollback")
+            self.assertFalse(s.device.state.routes)

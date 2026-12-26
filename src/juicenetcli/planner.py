@@ -151,7 +151,9 @@ def _interface(plan: Plan, driver: Driver, profile: Profile) -> None:
     if prop == "mode":
         plan.level = "L3"
         if p.mode == "trunk" or p.access_vlan != 1:
-            raise Error("E3004", "non-default port mode", hints=("review VLAN dependencies",))
+            raise Error("E3004", "non-default port mode",
+                        hints=("restore access VLAN 1 before changing mode",
+                               "trunk-to-access migration is not supported"))
         plan.notes.append(f"target trunk default = {vlan_text(p.allowed)}")
     if prop == "address":
         _check_ip(plan, old, str(value))

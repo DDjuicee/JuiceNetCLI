@@ -85,3 +85,4 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(s.device.state.routes, {("10.20.0.0/16", "10.0.0.2")})
             s.run(":rollback")
             self.assertFalse(s.device.state.routes)
+        self.assertIn("最近一次", Session(Simulator("cisco")).run(":help"))

@@ -13,6 +13,7 @@ CODES = {
     "E1002": ("当前视图不允许该命令", "Wrong view"),
     "E1003": ("参数无效或超出范围", "Invalid parameter or range"),
     "E1004": ("缩写有歧义", "Ambiguous abbreviation"),
+    "E1005": ("本地文件或输入输出失败", "Local file or I/O failure"),
     "E2001": ("SSH 连接超时，请检查地址、端口和网络", "SSH timed out, check host, port and network"),
     "E2002": ("SSH 身份认证失败，请检查账号与密钥", "SSH authentication failed, check account and key"),
     "E2003": ("连接中断或无法建立，请检查网络和 SSH 服务", "Connection failed or lost, check network and SSH"),
@@ -44,12 +45,17 @@ SENSITIVE = re.compile(
     r"local-user|radius-server|tacacs-server|key-chain|public-key|credential|"
     r"enable\s+sec\w*|user\s+pass\w*|api[-_]key)\b"
 )
+FREE_TEXT = re.compile(r"(?i)^\s*(?:description|name)\s+\S")
 
 
 def clean(text: str) -> str:
     text = re.sub(r"(?is)-----BEGIN [^-]*KEY-----.*?(?:-----END [^-]*KEY-----|$)", "[redacted]", text)
     text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c)[0] != "C")
-    return "\n".join("[redacted]" if SENSITIVE.search(line) else line for line in text.split("\n"))
+    rows = []
+    for line in text.split("\n"):
+        redacted = "[redacted]" if SENSITIVE.search(line) else line
+        rows.append(line if FREE_TEXT.match(line) else redacted)
+    return "\n".join(rows)
 
 
 @dataclass
@@ -98,11 +104,22 @@ class Diagnostic:
         lines.append(f"[JuiceNetCLI {self.error_code}] {msg} {self.compatibility_level} {self.root_cause}".strip())
         if self.required_view:
             lines.append(("所需视图 " if zh else "Required view ") + self.required_view)
+        if self.possible_causes:
+            if self.root_cause:
+                lines.append(("已确认 " if zh else "Confirmed ") + self.root_cause)
+            if mode != "brief":
+                lines.append("可能原因" if zh else "Possible causes")
+                lines.extend("  " + cause for cause in self.possible_causes)
         lines.extend(("建议 " if zh else "Try ") + s for s in self.suggestions)
         if mode != "brief":
-            lines.append(f"{self.source_syntax} · {self.current_view} → {self.target_vendor} "
-                         f"{self.target_model} {self.target_os_version} · {self.processing_stage} "
-                         f"({self.responsibility}) {self.risk_level}")
+            context = (self.source_syntax, self.current_view, self.target_vendor,
+                       self.target_model, self.target_os_version)
+            if any(context):
+                lines.append(f"{self.source_syntax} · {self.current_view} → {self.target_vendor} "
+                             f"{self.target_model} {self.target_os_version} · {self.processing_stage} "
+                             f"({self.responsibility}) {self.risk_level}")
+            elif self.processing_stage:
+                lines.append(f"{self.processing_stage} ({self.responsibility}) {self.risk_level}".strip())
             if self.failed_command:
                 lines.append(f"[{len(self.executed_commands)}/{len(self.generated_commands)}] "
                              f"{self.failed_command} {self.device_raw_response}")

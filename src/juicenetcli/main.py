@@ -8,6 +8,7 @@ import sys
 from . import __version__
 from .audit import Journal
 from .errors import Error
+from .model import SYNTAX
 from .session import Session
 from .simulator import Simulator, FAULTS
 from .terminal import shell
@@ -78,10 +79,18 @@ def main() -> int:
             session.errors = args.errors
             return shell(session, stream)
     except Error as exc:
+        if args.action == "connect" and not exc.d.source_syntax:
+            syntax = getattr(args, "syntax", "native")
+            exc.d.source_syntax = SYNTAX.get(syntax, "native")
+            exc.d.current_view = exc.d.current_view or "connect"
+            exc.d.target_model = exc.d.target_model or args.host
+            if getattr(args, "port", 22) != 22 and args.host not in exc.d.root_cause:
+                exc.d.root_cause = f"{args.host}:{args.port}"
         print(exc.d.render(lang, getattr(args, "errors", "standard")), file=sys.stderr)
         return 1
     except (OSError, UnicodeError) as exc:
-        print(f"[JuiceNetCLI E1003] Local I/O · {type(exc).__name__}", file=sys.stderr)
+        err = Error("E1005", type(exc).__name__, hints=("检查路径、权限和文件编码",))
+        print(err.d.render(lang, getattr(args, "errors", "standard")), file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130

@@ -121,7 +121,7 @@ def vlan_set(text: str, cisco: bool) -> frozenset[int]:
     else:
         parts = re.sub(r"\s+to\s+", "-", text, flags=re.I).split()
         if "-" in text or "," in text:
-            raise ValueError("10 20 to 30")
+            raise ValueError("Huawei VLAN lists use spaces; ranges use 'to', for example 10 20 to 30")
     result = set()
     for part in parts:
         lo, sep, hi = part.partition("-")
@@ -227,10 +227,12 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
         return Intent("delete" if key == "delete" else "create", "vlan", value=ids,
                       target=str(next(iter(ids))) if key == "create" and len(ids) == 1 else "")
     if arg == "name":
+        if key == "hostname":
+            if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9._-]{0,30}", value):
+                raise ValueError("[A-Za-z][A-Za-z0-9._-]{0,30}")
+            return Intent("set", "device", key, value)
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,30}", value):
             raise ValueError("[A-Za-z][A-Za-z0-9_-]{0,30}")
-        if key == "hostname":
-            return Intent("set", "device", key, value)
         return Intent("set", "vlan", key, value, ctx.target)
     if arg in ("address", "route"):
         if len(parts) != (2 if arg == "address" else 3):

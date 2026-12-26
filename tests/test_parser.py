@@ -60,3 +60,7 @@ class ParserTests(unittest.TestCase):
     def test_redaction(self):
         self.assertEqual(clean("username <sensitive>"), "[redacted]")
         self.assertEqual(clean("port trunk allow-pass vlan 10"), "port trunk allow-pass vlan 10")
+        self.assertEqual(clean("description username-lab"), "description username-lab")
+        self.assertEqual(parse("hostname Lab.01", Context("cisco", "global")).value, "Lab.01")
+        with self.assertRaisesRegex(Error, "E1003"):
+            parse("vlan batch 10,20", Context("huawei", "global"))

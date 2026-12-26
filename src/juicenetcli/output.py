@@ -29,10 +29,14 @@ def parse_brief(raw: str, vendor: Vendor) -> list[Row]:
                 IPv4Interface(cols[1])
         except ValueError:
             continue
-        i = 4 if vendor == "cisco" else 2
-        if len(cols) <= i+1:
-            continue
-        rows.append(Row(cols[0], cols[1], " ".join(cols[i:-1]), cols[-1]))
+        if vendor == "cisco":
+            if len(cols) < 6:
+                continue
+            rows.append(Row(cols[0], cols[1], " ".join(cols[4:-1]), cols[-1]))
+        else:
+            if len(cols) < 4:
+                continue
+            rows.append(Row(cols[0], cols[1], cols[2], cols[3]))
     return rows
 
 

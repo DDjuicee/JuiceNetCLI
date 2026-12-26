@@ -158,7 +158,7 @@ flowchart TD
 | --- | --- |
 | `:syntax cisco` / `:syntax huawei` / `:syntax native` | 切换后重置到用户视图，保留设备状态。待确认计划或预览需先丢弃 |
 | `:new cisco` / `:new huawei` / `:sessions` / `:use 1` | 新建独立模拟器、列出和切换会话 |
-| `:plan` / `:diff` / `:verify` | 查看最近计划、差异和最后一次回读基线 |
+| `:plan` / `:diff` / `:verify` / `:rollback` | 查看最近计划、差异和回读基线。`:rollback` 只撤销最近一次已验证变更 |
 | `:capabilities` / `:compatibility` / `:raw` | 能力、等级、上次查询的脱敏原生结果 |
 | `:history` / `:audit` | 会话历史和最近的审计事件 |
 | `:lang en` / `:lang zh` / `:errors brief` / `:errors standard` / `:errors debug` | 诊断语言和显示级别，默认为中文标准模式 |
@@ -177,7 +177,7 @@ jncli devices list
 jncli capabilities --vendor huawei
 ```
 
-地址是文档示例，替换为你的实验设备。命令行 `capabilities` 展示模拟能力，真实查询证据见会话内的 `:capabilities`。客户端要求目标支持 SSH exec。每次查询独立建立连接，启动时先探测版本，再读取 IP 接口摘要。对只提供交互式 shell 或需要分页应答的设备暂不保证可用。
+地址是文档示例，替换为你的实验设备。命令行 `capabilities` 展示模拟能力，真实查询证据见会话内的 `:capabilities`。客户端要求目标支持 SSH exec。每次查询独立建立连接，启动时先探测版本，再读取 IP 接口摘要和设备名。对只提供交互式 shell 或需要分页应答的设备暂不保证可用。
 
 真实设备不开放写入，即使没有指定 `--dry-run`。能从配置白名单识别唯一现有设备名时可预览改名，其余配置会保守拒绝。未实现在线提权、真实回滚、配置保存、许可证和硬件资源全量发现。配置回显仅保留有限白名单字段。不要把模拟验证状态当作设备选型建议。
 

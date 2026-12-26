@@ -217,7 +217,9 @@ class Session:
             self.closed = True
             return ""
         if line == ":help":
-            return "\n".join(MANAGEMENT) + "\n:apply <code>   ·   ? / Tab"
+            return ("\n".join(MANAGEMENT) + "\n:apply <code>   ·   ? / Tab\n" +
+                    self.tr(":rollback 只撤销最近一次已验证变更",
+                            ":rollback undoes only the last verified change"))
         if line == ":device info":
             return self.summary()
         if line == ":capabilities":
@@ -267,12 +269,16 @@ class Session:
             verify(self.device, self.expected)
             return self.tr("SIM · 已回读验证", "SIM · verified by readback")
         if line == ":rollback":
-            if self.dry_run or self.pending or self.blocked or not self.device.simulation:
+            if self.dry_run or self.pending or not self.device.simulation:
                 raise Error("E7001")
             if not self.undos:
-                raise Error("E6004")
+                raise Error("E7001" if self.blocked else "E6004")
             plan = self.undos[-1]
-            self.event("rollback", plan)
+            audit_error = None
+            try:
+                self.event("rollback", plan)
+            except Error as exc:
+                audit_error = exc
             rollback(self.device, plan)
             self.expected = self.undos.pop().before
             self.ctx = Context(self.ctx.syntax)
@@ -280,8 +286,10 @@ class Session:
             try:
                 self.event("restored", plan)
             except Error as exc:
-                exc.d.configuration_state, exc.d.rollback_state = "restored", "verified"
-                raise
+                audit_error = audit_error or exc
+            if audit_error:
+                audit_error.d.configuration_state, audit_error.d.rollback_state = "restored", "verified"
+                raise audit_error
             return self.tr("SIM · 回滚成功，已验证 · user", "SIM · rollback verified · user")
         if line in (":lang zh", ":lang en"):
             self.lang = line.split()[1]

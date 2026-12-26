@@ -87,6 +87,16 @@ class TerminalTests(unittest.TestCase):
             s.run("username [private-data]")
         self.assertNotIn("private-data", e.exception.d.render("en", "debug"))
         self.assertNotIn("private-data", s.run(":history"))
+        s.run("enable")
+        s.run("configure terminal")
+        s.run("interface gi0/1")
+        s.run("description username-lab")
+        self.assertEqual(s.device.state.ports[s.ctx.target].description, "username-lab")
+
+    def test_missing_file(self):
+        out = self.launch("simulate", "--vendor", "cisco", "--file", "no-such.jncli", status=1)
+        self.assertIn("E1005", out)
+        self.assertNotIn("E1003", out)
 
     def test_inventory_persistence(self):
         with tempfile.TemporaryDirectory() as t:

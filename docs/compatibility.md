@@ -8,7 +8,7 @@
 | show running-config | display current-configuration | query config | L1 / 敏感读 | Cisco 特权视图，核对原生回显 | 通过 | 未测 | SSH 仅保留白名单字段 |
 | show vlan | display vlan | query vlans | L1 / 读 | 核对端口归属 | 通过 | 未测 | SSH 原生输出 |
 | show interfaces | display interface | query ports | L1 / 读 | 核对端口层级及配置 | 通过 | 未测 | 无实时物理链路仿真 |
-| show ip interface brief | display ip interface brief | query brief | L1 / 读 | 验证接口、地址和缺失字段 | 通过 | 未测 | SSH 只转换可识别行，:raw 查看原文 |
+| show ip interface brief | display ip interface brief | query brief | L1 / 读 | 验证接口、地址和缺失字段 | 通过 | 未测 | SSH 只转换可识别行；华为多余列忽略，:raw 查看原文 |
 | show ip route | display ip routing-table | query routes | L1 / 读 | 核对静态路由 | 通过 | 未测 | 不保证路由已安装到转发表 |
 | hostname Lab | sysname Lab | device.hostname | L1 / 中 | 全局视图，回读设备名和提示符 | 通过 | 未测 | SSH 仅支持部分预览 |
 | vlan 10 | vlan 10 | create vlan | L1 / 中 | 1–4094，回读 VLAN 库 | 通过 | 未测 | 实际可用 ID 受平台限制 |

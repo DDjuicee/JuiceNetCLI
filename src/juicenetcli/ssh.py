@@ -19,6 +19,27 @@ REJECT = re.compile(
     r"(?im)^\s*(?:% *(?:invalid|incomplete|ambiguous|authorization|access denied|error|unrecognized)|"
     r"error:|unrecognized command|permission denied|command authorization failed)")
 PAGER = re.compile(r"-+\s*more\s*-+", re.I)
+SSH_CAUSES = {
+    "E2001": ("目标可能未开机或地址不可达 / host may be down or unreachable",
+              "SSH 服务可能未启用 / SSH service may be disabled",
+              "防火墙或 ACL 可能拦截 / firewall or ACL may block the path",
+              "路由可能不可达或设备响应过慢 / route may be missing or the device is slow"),
+    "E2002": ("账号可能无权登录 / account may lack login permission",
+              "密钥或 agent 可能不可用 / key or agent may be unavailable",
+              "设备可能只接受其他认证方式 / device may require another authentication method"),
+    "E2003": ("网络可能中断 / network may be interrupted",
+              "SSH 服务可能拒绝连接 / SSH service may refuse the connection",
+              "目标地址或端口可能不正确 / host or port may be wrong"),
+    "E2004": ("主机密钥尚未写入 known_hosts / host key may be missing from known_hosts",
+              "主机密钥可能已经变化 / host key may have changed",
+              "known_hosts 文件可能不是当前目标 / known_hosts may belong to another target"),
+}
+
+
+def ssh_error(code: str, destination: str, hints: tuple[str, ...] = ()) -> Error:
+    err = Error(code, destination, hints=hints or ("核实地址、端口、授权账户和主机指纹",))
+    err.d.possible_causes = SSH_CAUSES.get(code, ())
+    return err
 
 
 class Transport(Protocol):
@@ -62,20 +83,20 @@ class OpenSSH:
             result = subprocess.run([*self.args, command], stdin=subprocess.DEVNULL,
                                     capture_output=True, shell=False, timeout=self.timeout, check=False)
         except subprocess.TimeoutExpired as exc:
-            err = Error("E2001", self.destination, hints=("SSH / TCP / ACL",))
-            err.d.possible_causes = ("network", "SSH service", "ACL", "slow device")
-            raise err from exc
+            raise ssh_error("E2001", self.destination,
+                            ("检查目标地址、TCP 端口和到设备的路由",)) from exc
         except OSError as exc:
-            raise Error("E2003", self.destination, hints=("OpenSSH client",)) from exc
+            raise ssh_error("E2003", self.destination, ("确认本机已安装 OpenSSH 客户端",)) from exc
         stderr = result.stderr.decode("utf8", "replace").lower()
         if result.returncode:
             if "host key" in stderr or "identification has changed" in stderr:
-                raise Error("E2004", self.destination)
+                raise ssh_error("E2004", self.destination,
+                                ("通过独立可信渠道核对主机指纹，不要关闭校验",))
             if "permission denied" in stderr or "authentication failed" in stderr:
-                raise Error("E2002", self.destination)
+                raise ssh_error("E2002", self.destination, ("检查只读账号、密钥和 ssh-agent",))
             if "timed out" in stderr:
-                raise Error("E2001", self.destination)
-            raise Error("E2003" if result.returncode == 255 else "E5002", self.destination)
+                raise ssh_error("E2001", self.destination, ("检查目标地址、TCP 端口和到设备的路由",))
+            raise ssh_error("E2003" if result.returncode == 255 else "E5002", self.destination)
         text = clean(result.stdout.decode("utf8", "replace").replace("\r", ""))
         if match := REJECT.search(text):
             err = Error("E5002", command)
@@ -116,7 +137,11 @@ def filtered_config(text: str) -> str:
     safe = re.compile(r"(?i)^(?:interface [\w./:-]+|vlan [0-9]+|(?:hostname|sysname) [\w.-]+|"
                       r"(?:no |undo )?shutdown|ip address [0-9.]+ [0-9.]+|"
                       r"(?:switchport mode|port link-type) (?:trunk|access)|"
-                      r"(?:switchport access vlan|port default vlan) [0-9]+)$")
+                      r"(?:switchport access vlan|port default vlan) [0-9]+|"
+                      r"switchport trunk native vlan [0-9]+|"
+                      r"switchport trunk allowed vlan (?:none|(?:(?:add|remove) )?[0-9,-]+)|"
+                      r"port trunk pvid vlan [0-9]+|"
+                      r"(?:undo )?port trunk allow-pass vlan [0-9]+(?: (?:to )?[0-9]+)*)$")
     rows = [line for line in text.splitlines() if safe.fullmatch(line.strip())]
     return "[filtered / 仅显示白名单字段]\n" + "\n".join(rows)
 
@@ -143,6 +168,15 @@ class Remote:
             if exc.d.error_code.startswith("E2"):
                 raise
             self.inventory_warning = exc.d.error_code + " · inventory UNKNOWN"
+        try:
+            cfg = self.read("config")
+            keyword = "hostname" if self.profile.vendor == "cisco" else "sysname"
+            names = re.findall(rf"(?m)^{keyword} ([\w.-]+)$", cfg)
+            if len(names) == 1:
+                self.state.hostname = names[0]
+        except Error as exc:
+            if exc.d.error_code.startswith("E2"):
+                raise
 
     def snapshot(self) -> State:
         return deepcopy(self.state)

@@ -5,8 +5,9 @@ from unittest.mock import patch
 
 from juicenetcli.errors import Error
 from juicenetcli.model import Support
+from juicenetcli.output import parse_brief
 from juicenetcli.session import Session
-from juicenetcli.ssh import OpenSSH, Remote, identify, filtered_config
+from juicenetcli.ssh import OpenSSH, Remote, filtered_config, identify
 
 
 class LabTransport:
@@ -52,15 +53,20 @@ class SSHTests(unittest.TestCase):
                 with self.assertRaisesRegex(Error, code):
                     ssh.query("show version")
         with patch("subprocess.run", side_effect=subprocess.TimeoutExpired([], 5)) as call:
-            with self.assertRaisesRegex(Error, "E2001"):
+            with self.assertRaisesRegex(Error, "E2001") as raised:
                 ssh.query("show version")
             self.assertEqual(call.call_count, 1)
+            rendered = raised.exception.d.render()
+            self.assertIn("已确认", rendered)
+            self.assertIn("可能原因", rendered)
+            self.assertTrue(raised.exception.d.possible_causes)
 
     def test_no_simulated_privilege(self):
         t = LabTransport()
         d = Remote(t)
         self.assertEqual(d.profile.vendor, "huawei")
         self.assertEqual(d.profile.model, "S5700")
+        self.assertEqual(d.snapshot().hostname, "LAB")
         self.assertEqual(d.profile.support("vlan"), Support.UNKNOWN)
         s = Session(d, "cisco")
         s.run("en")
@@ -83,7 +89,20 @@ class SSHTests(unittest.TestCase):
         self.assertEqual((p.vendor, p.model, p.os_version), ("cisco", "C9200L", "IOS XE 17.9.1"))
 
     def test_config_projection(self):
-        raw = filtered_config("hostname Lab\ninterface Vlan2\nusername [sensitive]\n arbitrary data")
+        raw = filtered_config("hostname Lab\ninterface Vlan2\nusername [sensitive]\n arbitrary data\n"
+                              " port trunk allow-pass vlan 10 20\n port trunk pvid vlan 10")
         self.assertIn("interface Vlan2", raw)
+        self.assertIn("port trunk allow-pass vlan 10 20", raw)
+        self.assertIn("port trunk pvid vlan 10", raw)
         self.assertNotIn("sensitive", raw)
         self.assertNotIn("arbitrary", raw)
+
+    def test_brief_vpn_column(self):
+        rows = parse_brief("Interface IP Address/Mask Physical Protocol VPN\n"
+                           "GE0/0/1 10.0.0.1/24 up up --\n", "huawei")
+        self.assertEqual([(row.physical, row.protocol) for row in rows], [("up", "up")])
+        cisco = parse_brief(
+            "Interface IP-Address OK? Method Status Protocol\n"
+            "GigabitEthernet0/1 unassigned YES unset administratively down down\n",
+            "cisco")
+        self.assertEqual(cisco[0].physical, "administratively down")

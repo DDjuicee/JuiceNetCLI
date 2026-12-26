@@ -1,8 +1,20 @@
 import unittest
 
+from juicenetcli.audit import Journal
 from juicenetcli.errors import Error
 from juicenetcli.session import Session
 from juicenetcli.simulator import Simulator
+
+
+class FailOn(Journal):
+    def __init__(self, event):
+        super().__init__(None)
+        self.fail_event = event
+
+    def record(self, session, vendor, mode, event, resource="", risk="", result="", correlation=""):
+        if event == self.fail_event:
+            raise Error("E7004")
+        return super().record(session, vendor, mode, event, resource, risk, result, correlation)
 
 
 class RecoveryTests(unittest.TestCase):
@@ -101,6 +113,25 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(Error, "E7004"):
             self.s.run("description new")
         self.assertEqual(self.d.state.ports[self.s.ctx.target].description, "LabExample")
+
+    def test_audit_failure_still_rolls_back(self):
+        device = Simulator("huawei")
+        session = Session(device, "cisco", journal=FailOn("verified"))
+        session.run("en")
+        session.run("conf t")
+        with self.assertRaisesRegex(Error, "E7004") as raised:
+            session.run("vlan 10")
+        self.assertEqual(raised.exception.d.configuration_state, "changed")
+        self.assertIn(10, device.state.vlans)
+        session.run("exit")
+        with self.assertRaisesRegex(Error, "E7001"):
+            session.run("vlan 20")
+        self.assertIn("回滚成功", session.run(":rollback"))
+        self.assertNotIn(10, device.state.vlans)
+        session.run("en")
+        session.run("conf t")
+        with self.assertRaisesRegex(Error, "E7001"):
+            session.run("vlan 20")
 
     def test_virtual_mode_no_bypass(self):
         self.s.run(":discard")

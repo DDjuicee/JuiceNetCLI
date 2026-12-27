@@ -2,15 +2,16 @@
 from pathlib import Path
 
 from .errors import Error
+from .expectations import compare, parse_expected
 from .model import Vendor
 from .output import inspect_inventory
 from .parser import QUERIES
-from .ssh import checked_output, filtered_config, identify, unique_hostname
+from .ssh import checked_output, config_lines, identify, unique_hostname
 
 MAX_CAPTURE_BYTES = 2 * 1024 * 1024
 
 
-def _read(path: Path, command: str) -> str:
+def _read_text(path: Path) -> str:
     try:
         if not path.is_file():
             raise Error("E1005")
@@ -18,13 +19,13 @@ def _read(path: Path, command: str) -> str:
             data = stream.read(MAX_CAPTURE_BYTES + 1)
         if len(data) > MAX_CAPTURE_BYTES:
             raise Error("E1005")
-        text = data.decode("utf-8-sig")
+        return data.decode("utf-8-sig")
     except (OSError, UnicodeError) as exc:
         raise Error("E1005") from exc
-    return checked_output(command, text)
 
 
-def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | None = None) -> dict:
+def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | None = None,
+                     expect: Path | None = None) -> dict:
     """Describe parsing evidence only. No file names, addresses, hostnames or device text."""
     commands = QUERIES[vendor]
     result = {
@@ -32,9 +33,11 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
         "vendor": None, "model_known": None, "version_known": None, "interfaces": None,
         "skipped": None, "rejected_lines": [], "hostname_unique": None,
     }
-    stage = "version"
+    stage = "expect"
     try:
-        profile = identify(_read(version, commands["version"]))
+        expected = parse_expected(_read_text(expect), vendor, config is not None) if expect else None
+        stage = "version"
+        profile = identify(checked_output(commands["version"], _read_text(version)))
         model_known = profile.model != "unknown"
         version_known = not profile.os_version.endswith(" unknown")
         result.update(vendor=profile.vendor, model_known=model_known, version_known=version_known)
@@ -42,17 +45,24 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
             raise Error("E3003")
 
         stage = "brief"
-        rows, rejected = inspect_inventory(_read(brief, commands["brief"]), vendor)
+        rows, rejected = inspect_inventory(checked_output(commands["brief"], _read_text(brief)), vendor)
         result.update(interfaces=len(rows), skipped=len(rejected), rejected_lines=rejected[:20])
         if not rows or rejected:
             raise Error("E4002")
 
+        projection = None
         if config is not None:
             stage = "config"
-            projection = filtered_config(_read(config, commands["config"]))
-            result["hostname_unique"] = unique_hostname(projection, vendor) is not None
+            lines = config_lines(checked_output(commands["config"], _read_text(config)))
+            projection = [line.strip() for line in lines]
+            result["hostname_unique"] = unique_hostname("\n".join(projection), vendor) is not None
             if not result["hostname_unique"]:
                 raise Error("E3003")
+        if expected is not None:
+            stage = "compare"
+            result["comparison"] = compare(expected, profile, rows, projection)
+            if not result["comparison"]["ok"]:
+                raise Error("E6001")
     except Error as exc:
         result.update(stage=stage, error_code=exc.d.error_code)
     else:

@@ -31,6 +31,7 @@ def arguments() -> argparse.ArgumentParser:
     replay.add_argument("--version-file", type=Path, required=True, help="Version output")
     replay.add_argument("--brief-file", type=Path, required=True, help="IP interface summary")
     replay.add_argument("--config-file", type=Path, help="Optional sanitized configuration excerpt")
+    replay.add_argument("--expect-file", type=Path, help="Compare against an independent JSON reference")
     sim = sub.add_parser("simulate", help="Stateful in-memory lab")
     sim.add_argument("--vendor", choices=("cisco", "huawei"), required=True)
     sim.add_argument("--trunk", action="store_true", help="Preconfigure trunk port 2 and VLANs 10,20,30,40")
@@ -82,7 +83,8 @@ def main() -> int:
     if args.action == "replay":
         from .replay import inspect_captures
 
-        report = inspect_captures(args.vendor, args.version_file, args.brief_file, args.config_file)
+        report = inspect_captures(args.vendor, args.version_file, args.brief_file, args.config_file,
+                                  args.expect_file)
         print(json.dumps(report, sort_keys=True))
         return 0 if report["ok"] else 1
     lang = getattr(args, "lang", "zh")

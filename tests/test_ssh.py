@@ -174,6 +174,16 @@ class SSHTests(unittest.TestCase):
         self.assertNotIn("Vlan999", raw)
         self.assertNotIn("sensitive", raw)
 
+    def test_banner_boundaries_precede_line_redaction_in_openssh(self):
+        ssh = OpenSSH("lab.example.invalid")
+        for body in (b"banner motd #password\nhostname FAKE\npassword#\n",
+                     b"banner motd \x03\nhostname FAKE\n\x03\n"):
+            result = subprocess.CompletedProcess([], 0, body + b"hostname ACTUAL\n", b"")
+            with patch("subprocess.run", return_value=result):
+                reply = filtered_config(ssh.query("show running-config"))
+            self.assertNotIn("FAKE", reply)
+            self.assertIn("hostname ACTUAL", reply)
+
     def test_unreliable_hostname_invalidates_preview(self):
         transport = LabTransport()
         session = Session(Remote(transport), "cisco")
@@ -268,6 +278,39 @@ class SSHTests(unittest.TestCase):
             identify("unknown network software")
         p = identify("Cisco IOS XE Software, Version 17.9.1\nModel Number : C9200L")
         self.assertEqual((p.vendor, p.model, p.os_version), ("cisco", "C9200L", "IOS XE 17.9.1"))
+
+    def test_release_comes_from_the_identified_software(self):
+        rom = "ROM: Version 12.1\n"
+        ios = "Cisco IOS Software, LAB Software (LAB-TEST), Version 15.2(7)E, RELEASE SOFTWARE\n"
+        xe = "Cisco IOS-XE Software, Version 17.09.04a\n"
+        vrp = "VRP (R) software, Version 5.170 (S5700 V200R019C10SPC500)\nHuawei S5700 uptime is 1 day"
+        self.assertEqual(identify(rom + ios).os_version, "IOS 15.2(7)E")
+        self.assertEqual(identify(rom + ios + xe).os_version, "IOS XE 17.09.04a")
+        self.assertEqual(identify(rom + vrp).os_version, "VRP V200R019C10SPC500")
+        for reply in ("Cisco IOS Software", "Cisco IOS Software, Version unavailable",
+                      "Huawei Versatile Routing Platform"):
+            self.assertTrue(identify(rom + reply).os_version.endswith(" unknown"))
+
+    def test_inventory_uses_the_declared_mask_and_vpn_columns(self):
+        header = "Interface IP Address/Mask Physical Protocol VPN\n"
+        for row in ("GE0/0/1 unassigned up up", "GE0/0/1 192.0.2.1 up up --",
+                    "GE0/0/1 unassigned up up -- extra", "GE0/0/1 unassigned up up -- extra more"):
+            self.assertFalse(parse_brief(header + row, "huawei"), row)
+        self.assertFalse(parse_brief(header.replace(" VPN", "") + "GE0/0/1 unassigned up up --", "huawei"))
+        rows = parse_brief(header + "GE0/0/1 unassigned up up --\nGE0/0/2 192.0.2.1/24 up up(s) LAB", "huawei")
+        self.assertEqual([r.vpn for r in rows], ["--", "LAB"])
+        self.assertIsNone(parse_brief("GE0/0/1 unassigned up up", "huawei")[0].vpn)
+
+    def test_bad_vpn_column_invalidates_live_inventory(self):
+        transport = LabTransport()
+        device = Remote(transport)
+        session = Session(device, strict_queries=True)
+        sample = "Interface IP Address/Mask Physical Protocol VPN\nGE0/0/1 unassigned up up\n"
+        with patch.object(transport, "query", return_value=sample), self.assertRaisesRegex(Error, "E4002"):
+            session.run("display ip interface brief")
+        self.assertEqual(device.profile.support("brief"), Support.UNKNOWN)
+        self.assertFalse(device.snapshot().ports)
+        self.assertFalse(device.profile.writable)
 
     def test_config_projection(self):
         raw = filtered_config("hostname Lab\ninterface Vlan2\nusername [sensitive]\n arbitrary data\n"

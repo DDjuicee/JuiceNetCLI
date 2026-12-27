@@ -15,6 +15,7 @@ from .output import Row, parse_inventory
 from .parser import QUERIES
 
 ALLOWED = frozenset(q for group in QUERIES.values() for q in group.values())
+CONFIG_QUERIES = frozenset(group["config"] for group in QUERIES.values())
 REJECT = re.compile(
     r"(?im)^\s*(?:% *(?:invalid|incomplete|ambiguous|authorization|access denied|error|unrecognized)|"
     r"error:|unrecognized command|permission denied|command authorization failed)")
@@ -103,7 +104,11 @@ class OpenSSH:
 
 def checked_output(command: str, output: str) -> str:
     """Apply the same rejection, paging and redaction checks to live and saved output."""
-    text = clean(output.replace("\r\n", "\n").replace("\r", "\n"))
+    normalized = output.replace("\r\n", "\n").replace("\r", "\n")
+    if command in CONFIG_QUERIES:
+        # Redaction can erase a delimiter or a whole banner directive. Remove the body first.
+        normalized = "\n".join(_outside_banners(normalized))
+    text = clean(normalized)
     if match := REJECT.search(text):
         err = Error("E5002", command)
         err.d.failed_command = command
@@ -114,27 +119,41 @@ def checked_output(command: str, output: str) -> str:
     return text
 
 
+def _unique(values: list[str]) -> str:
+    distinct = {value.casefold(): value for value in values}
+    return next(iter(distinct.values())) if len(distinct) == 1 else "unknown"
+
+
 def identify(version: str) -> Profile:
-    cisco = re.search(r"Cisco IOS(?:[ -]XE)? Software", version, re.IGNORECASE)
-    huawei = re.search(r"Huawei Versatile Routing Platform|VRP \(R\) software", version, re.IGNORECASE)
+    # Scope release numbers to the software banner. ROM, BIOS and bootloader versions are unrelated.
+    cisco = re.findall(r"(?im)^[ \t]*Cisco IOS([ -]XE)? Software\b(.*)$", version)
+    huawei = re.search(r"(?im)^[ \t]*(?:Huawei Versatile Routing Platform|VRP \(R\) software)\b", version)
     if bool(cisco) == bool(huawei):
         raise Error("E3003", "IOS / VRP identity")
     vendor = "cisco" if cisco else "huawei"
     if cisco:
-        model = re.search(r"(?im)^(?:model number\s*:\s*|cisco +)([a-z0-9][\w.-]*\d[\w.-]*)", version)
-        release = re.search(r"(?i)\bVersion\s+([\w().-]+)", version)
-        system = "IOS XE" if "XE" in cisco.group().upper() else "IOS"
+        models = re.findall(r"(?im)^[ \t]*model number[ \t]*:[ \t]*([a-z0-9][\w.-]*\d[\w.-]*)", version)
+        if not models:
+            models = re.findall(r"(?im)^[ \t]*cisco +([a-z0-9][\w.-]*\d[\w.-]*)", version)
+        # XE output may also contain an IOS compatibility banner with its own version.
+        xe = any(marker for marker, _ in cisco)
+        system = "IOS XE" if xe else "IOS"
+        releases = [match.group(1) for marker, line in cisco if bool(marker) == xe
+                    if (match := re.search(r"(?i)\bVersion[ \t]+(\d[\w().-]*)", line))]
     else:
-        model = re.search(r"(?im)^(?:Huawei +)?([a-z]+[a-z0-9.-]*\d[\w.-]*) +(?:routing |ethernet )?"
-                          r"(?:switch |router )?uptime", version)
-        release = re.search(r"(?i)\b(V\d{3}R\d{3}[\w.-]*|Version\s+[\d.]+)", version)
+        models = re.findall(r"(?im)^[ \t]*(?:Huawei +)?([a-z]+[a-z0-9.-]*\d[\w.-]*) +(?:routing |ethernet )?"
+                            r"(?:switch |router )?uptime", version)
+        banners = re.findall(r"(?im)^[ \t]*(?:Huawei Versatile Routing Platform|VRP \(R\) software)\b.*$", version)
+        software = "\n".join(banners)
+        releases = re.findall(r"(?i)\bV\d{3}R\d{3}[\w.-]*", software)
+        if not releases:
+            releases = re.findall(r"(?i)\bVersion[ \t]+\d+(?:\.\d+)*", software)
         system = "VRP"
     features = dict.fromkeys([*QUERIES[vendor], "hostname", "vlan", "vlan_name", "mode", "access_vlan",
                               "native", "allowed", "enabled", "address", "route", "description", "hsrp",
                               "license", "write_permission"], Support.UNKNOWN)
     features["version"] = Support.YES
-    return Profile(vendor, model.group(1) if model else "unknown",
-                   system + " " + (release.group(1) if release else "unknown"), features, {},
+    return Profile(vendor, _unique(models), system + " " + _unique(releases), features, {},
                    evidence="SSH · observed queries only")
 
 
@@ -153,30 +172,43 @@ def _outside_banners(text: str):
             continue
         body = match.group(1)
         if not body:
-            return
+            raise Error("E4002", "unknown banner delimiter")
+        yield "!"  # A banner-only reply is nonempty but supplies no configuration evidence.
         marker = body[:2] if body.startswith("^") else body[0]
         if not body[len(marker):].endswith(marker):
             delimiter = marker
+    if delimiter:
+        raise Error("E4002", "unterminated banner")
+
+
+_CONFIG_LINE = re.compile(
+    r"(?i)(?:interface [\w./:-]+|vlan [0-9]+|(?:hostname|sysname) [\w.-]+|"
+    r"(?:no |undo )?shutdown|ip address [0-9.]+ [0-9.]+|"
+    r"(?:switchport mode|port link-type) (?:trunk|access)|"
+    r"(?:switchport access vlan|port default vlan) [0-9]+|"
+    r"switchport trunk native vlan [0-9]+|"
+    r"switchport trunk allowed vlan (?:none|(?:(?:add|remove) )?[0-9,-]+)|"
+    r"port trunk pvid vlan [0-9]+|"
+    r"(?:undo )?port trunk allow-pass vlan [0-9]+(?: (?:to )?[0-9]+)*)")
+
+
+def is_config_line(line: str) -> bool:
+    return bool(_CONFIG_LINE.fullmatch(line.strip()))
+
+
+def config_lines(text: str) -> list[str]:
+    """Only show a narrow projection. Drop free-form values, banners and secret bodies."""
+    return [line for line in _outside_banners(text) if is_config_line(line)]
 
 
 def filtered_config(text: str) -> str:
-    """Only show a narrow projection. Blank out free-form values, banners and secret bodies."""
-    safe = re.compile(r"(?i)^(?:interface [\w./:-]+|vlan [0-9]+|(?:hostname|sysname) [\w.-]+|"
-                      r"(?:no |undo )?shutdown|ip address [0-9.]+ [0-9.]+|"
-                      r"(?:switchport mode|port link-type) (?:trunk|access)|"
-                      r"(?:switchport access vlan|port default vlan) [0-9]+|"
-                      r"switchport trunk native vlan [0-9]+|"
-                      r"switchport trunk allowed vlan (?:none|(?:(?:add|remove) )?[0-9,-]+)|"
-                      r"port trunk pvid vlan [0-9]+|"
-                      r"(?:undo )?port trunk allow-pass vlan [0-9]+(?: (?:to )?[0-9]+)*)$")
-    rows = [line for line in _outside_banners(text) if safe.fullmatch(line.strip())]
-    return "[filtered / 仅显示白名单字段]\n" + "\n".join(rows)
+    return "[filtered / 仅显示白名单字段]\n" + "\n".join(config_lines(text))
 
 
 def unique_hostname(config: str, vendor: Vendor) -> str | None:
     """Extract a single unambiguous name from the filtered configuration."""
     keyword = "hostname" if vendor == "cisco" else "sysname"
-    names = re.findall(rf"(?im)^{keyword} ([\w.-]+)$", config)
+    names = re.findall(rf"(?im)^[ \t]*{keyword} ([\w.-]+)[ \t]*$", config)
     return names[0] if len(names) == 1 else None
 
 

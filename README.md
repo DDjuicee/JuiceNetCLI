@@ -207,24 +207,28 @@ IP 摘要中若发现残缺、重复或无法识别状态的接口行，交互�
 
 ## 6　离线检查脱敏回显
 
-`jncli replay` 从本地文件检查版本标识、IP 接口摘要和可选的设备名字段。它不会启动 SSH、写入审计库或显示原始配置。在项目根目录试用以下两组合成样本。
+`jncli replay` 从本地文件检查版本标识、IP 接口摘要和可选的配置片段。加上 `--expect-file` 可与独立清单比对，发现漏报的接口、字段变化和配置差异。它不会启动 SSH、写入审计库或显示原始配置。在项目根目录试用以下两组合成样本。
 
 ```sh
-jncli replay --vendor cisco --version-file examples/replay/cisco-version.txt --brief-file examples/replay/cisco-brief.txt --config-file examples/replay/cisco-config.txt
-jncli replay --vendor huawei --version-file examples/replay/huawei-version.txt --brief-file examples/replay/huawei-brief.txt --config-file examples/replay/huawei-config.txt
+jncli replay --vendor cisco --version-file examples/replay/cisco-version.txt --brief-file examples/replay/cisco-brief.txt --config-file examples/replay/cisco-config.txt --expect-file examples/replay/cisco-expect.json
+jncli replay --vendor huawei --version-file examples/replay/huawei-version.txt --brief-file examples/replay/huawei-brief.txt --config-file examples/replay/huawei-config.txt --expect-file examples/replay/huawei-expect.json
 ```
 
 | 输入 | Cisco IOS | Huawei VRP |
 | --- | --- | --- |
 | `--version-file` | `show version` | `display version` |
 | `--brief-file` | `show ip interface brief` | `display ip interface brief` |
-| `--config-file`（可省略） | 只含 `hostname` 的脱敏片段 | 只含 `sysname` 的脱敏片段 |
+| `--config-file`（可省略） | 包含 `hostname` 的脱敏片段 | 包含 `sysname` 的脱敏片段 |
+| `--expect-file`（可省略） | [IOS 独立清单](examples/replay/cisco-expect.json) | [VRP 独立清单](examples/replay/huawei-expect.json) |
 
 每个文件使用 UTF-8，最大 2 MiB。请只使用已授权、已脱敏的样本。建议将自有样本放在 Git 忽略的 `captures/` 目录。示例文件随源码分发，安装 wheel 后可以直接指定自己的文件路径。
 
-结果为一行 JSON。`ok: true` 表示识别出的厂商符合 `--vendor`，型号与版本有可识别字段，至少解析出一个接口且没有可疑数据行。如果传入配置片段，还要识别到唯一设备名。未提供配置片段时 `hostname_unique` 为 `null`。通过返回 0，检查失败返回 1，参数用法错误返回 2。
+结果为一行 JSON。通过返回 0，检查失败返回 1，参数用法错误返回 2。
 
-失败时先看 `stage` 和 `error_code`。`interfaces` 是可解析接口数，`skipped` 是被拒绝的行数，`rejected_lines` 列出前 20 个异常行号，从 1 开始。检查在首个失败阶段停止，后续字段可能为空。通过只能证明样本符合当前解析规则，不能证明接口清单完整、硬件兼容或实际转发正常。
+- 省略清单时只检查回显能否解析。厂商须符合 `--vendor`，型号与版本须可识别，至少要有一个有效接口且没有可疑数据行。若提供配置片段，还要识别到唯一设备名。此模式无法发现整行缺失。
+- 提供清单时还要求型号、系统版本、接口集合和各字段与独立记录相符。提供配置片段时，逐行核对按白名单保留的配置。`comparison.missing`、`unexpected`、`changed` 分别是缺失、多出和字段有变化的接口数。详见[清单格式和排查示例](docs/replay.md)。
+
+失败时先看 `stage` 和 `error_code`。`interfaces` 是可解析接口数，`skipped` 是被拒绝的行数，`rejected_lines` 列出前 20 个异常行号，从 1 开始。检查在首个失败阶段停止，后续字段可能为空。离线结果仅覆盖提供的样本和清单，不能证明硬件兼容或实际转发正常。
 
 ## 7　参与开发
 

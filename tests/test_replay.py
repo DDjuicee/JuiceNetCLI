@@ -18,12 +18,14 @@ class ReplayTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / "private-capture.txt"
 
-    def check(self, vendor="cisco", *, version=None, brief=None, config=None, error=None):
+    def check(self, vendor="cisco", *, version=None, brief=None, config=None, expect=None, error=None):
         argv = ["jncli", "replay", "--vendor", vendor,
                 "--version-file", str(version or SAMPLES / f"{vendor}-version.txt"),
                 "--brief-file", str(brief or SAMPLES / f"{vendor}-brief.txt")]
         if config is not None:
             argv += ["--config-file", str(config)]
+        if expect is not None:
+            argv += ["--expect-file", str(expect)]
         out, err = io.StringIO(), io.StringIO()
         with (
             patch("sys.argv", argv),
@@ -36,7 +38,8 @@ class ReplayTests(unittest.TestCase):
         journal.assert_not_called()
         self.assertEqual(err.getvalue(), "")
         self.assertEqual(status, 1 if error else 0, out.getvalue())
-        for value in ("192.0.2.", "198.51.100.", "EXAMPLE-", "private-capture", "private-value"):
+        for value in ("192.0.2.", "198.51.100.", "EXAMPLE-", "private-capture", "private-value",
+                      "GigabitEthernet", "Vlanif", "C9200L", "17.9.1", "GE0/0", "S5700", "VRP"):
             self.assertNotIn(value, out.getvalue())
         report = json.loads(out.getvalue())
         self.assertEqual(report["mode"], "offline")
@@ -101,3 +104,132 @@ class ReplayTests(unittest.TestCase):
         self.check(brief=self.path, error="E1005")
         self.path.write_bytes(b"x" * (2 * 1024 * 1024 + 1))
         self.check(brief=self.path, error="E1005")
+
+    def test_ambiguous_and_unanchored_version_is_not_evidence(self):
+        for source in ("ROM: Version 3.0\nCisco IOS Software\nModel Number : C9200L",
+                       "Cisco IOS Software, Version 15.0\nModel Number : C9200L\nModel Number : C9300",
+                       "Cisco IOS Software, Version 15.0\nCisco IOS Software, Version 15.1\ncisco C9200L"):
+            self.path.write_text(source, encoding="utf8")
+            self.assertEqual(self.check(version=self.path, error="E3003")["stage"], "version")
+
+    def test_incomplete_banner_and_indented_duplicate_name(self):
+        for cfg, error in (("hostname A\nbanner motd ^C\nhostname B", "E4002"),
+                           ("hostname A\n  hostname B\n", "E3003")):
+            self.path.write_text(cfg, encoding="utf8")
+            self.assertEqual(self.check(config=self.path, error=error)["stage"], "config")
+
+    def test_banner_boundary_survives_sensitive_first_line(self):
+        for vendor, banner, fake in (("cisco", "banner motd #password", "hostname FAKE"),
+                                     ("huawei", "header login information #token=x", "sysname FAKE")):
+            self.path.write_text(f"{banner}\n{fake}\n#\n", encoding="utf8")
+            result = self.check(vendor, config=self.path, error="E3003")
+            self.assertFalse(result["hostname_unique"])
+
+    def expected(self, vendor="cisco"):
+        return json.loads((SAMPLES / f"{vendor}-expect.json").read_text("utf8"))
+
+    def compare(self, expected, *, vendor="cisco", config=True, **kwargs):
+        self.path.write_text(json.dumps(expected), encoding="utf-8-sig")
+        return self.check(vendor, config=SAMPLES / f"{vendor}-config.txt" if config else None,
+                          expect=self.path, **kwargs)
+
+    def test_independent_baseline_and_unordered_ports(self):
+        for vendor in ("cisco", "huawei"):
+            expected = self.expected(vendor)
+            expected["interfaces"].reverse()
+            expected["interfaces"][0]["name"] = expected["interfaces"][0]["name"].upper()
+            result = self.compare(expected, vendor=vendor)
+            self.assertTrue(result["comparison"]["config_matches"])
+            self.assertEqual(result["comparison"]["expected_interfaces"], 2)
+            self.assertEqual(result["comparison"]["differences"], [])
+            del expected["config"]
+            self.assertIsNone(self.compare(expected, vendor=vendor, config=False)["comparison"]["config_matches"])
+        self.assertNotIn("comparison", self.check())
+
+    def test_missing_and_extra_ports_with_matching_counts(self):
+        expected = self.expected()
+        expected["interfaces"][0]["name"] = "GigabitEthernet0/99"
+        report = self.compare(expected, error="E6001")
+        self.assertEqual(report["stage"], "compare")
+        diff = report["comparison"]
+        self.assertEqual((diff["missing"], diff["unexpected"], diff["changed"]), (1, 1, 0))
+        self.assertEqual(diff["differences"], [{"expected_index": 1, "fields": ["missing"]},
+                                              {"observed_index": 1, "fields": ["unexpected"]}])
+
+    def test_silent_omission_in_capture(self):
+        brief = self.path.with_name("partial.txt")
+        brief.write_text("GigabitEthernet0/1 unassigned YES unset administratively down down\n", encoding="utf8")
+        self.assertTrue(self.check(brief=brief)["ok"])
+        diff = self.compare(self.expected(), brief=brief, error="E6001")["comparison"]
+        self.assertEqual((diff["missing"], diff["unexpected"]), (1, 0))
+        self.assertEqual(diff["differences"][0]["expected_index"], 2)
+
+    def test_field_drift_reports_only_positions_and_field_names(self):
+        expected = self.expected("huawei")
+        expected["model"] = "S5720"
+        expected["os_version"] = "VRP Version 5.1"
+        expected["config"][-1] = "ip address 198.51.100.1 25"
+        expected["interfaces"][1].update(address="198.51.100.1/25", physical="down",
+                                          protocol="down", vpn="private-value")
+        diff = self.compare(expected, vendor="huawei", error="E6001")["comparison"]
+        self.assertEqual(diff["device_fields"], ["model", "os_version"])
+        self.assertFalse(diff["config_matches"])
+        self.assertEqual(diff["first_config_difference"], 3)
+        self.assertEqual(diff["changed"], 1)
+        self.assertEqual(diff["differences"], [{"observed_index": 2, "expected_index": 2,
+                                               "fields": ["address", "physical", "protocol", "vpn"]}])
+
+    def test_invalid_expectations_never_fall_back_to_parse_only(self):
+        good = self.expected()
+        first = good["interfaces"][0]
+        for bad in ([], {}, {**good, "vendor": "huawei"}, {**good, "schema_version": True},
+                    {**good, "private-value": 1}, {**good, "config": []}, {**good, "interfaces": []},
+                    {**good, "config": ["hostname A", "description private-value"]},
+                    {**good, "config": ["hostname A", "banner motd #"]},
+                    {**good, "interfaces": [first, {**first, "name": first["name"].upper()}]},
+                    {**good, "interfaces": [{**first, "address": "999.1.2.3"}]},
+                    {**good, "interfaces": [{**first, "vpn": {"private-value": 1}}]},
+                    {**good, "interfaces": [{**first, "status": "up"}]}):
+            self.assertEqual(self.compare(bad, error="E1003")["stage"], "expect")
+        self.compare(good, config=False, error="E1003")
+        del good["config"]
+        self.compare(good, error="E1003")
+        self.check(expect=self.path.with_name("absent"), error="E1005")
+
+    def test_invalid_json_and_duplicate_keys(self):
+        good = json.dumps(self.expected())
+        for raw in ("{", "[" * 2000, '{"schema_version":1,' + good[1:],
+                    good.replace('"name":', '"name":"private-value","name":')):
+            self.path.write_text(raw, encoding="utf8")
+            report = self.check(config=SAMPLES / "cisco-config.txt", expect=self.path, error="E1003")
+            self.assertEqual(report["stage"], "expect")
+
+    def test_many_missing_ports_bound_details_without_truncating_counts(self):
+        expected = self.expected()
+        expected["interfaces"].extend({**expected["interfaces"][0], "name": f"GigabitEthernet1/{i}"}
+                                      for i in range(50))
+        diff = self.compare(expected, error="E6001")["comparison"]
+        self.assertEqual(diff["missing"], 50)
+        self.assertEqual(len(diff["differences"]), 20)
+
+    def test_malformed_capture_keeps_original_stage_with_expectations(self):
+        self.path.write_text("Vlan10 192.0.2.1 YES\n", encoding="utf8")
+        result = self.check(brief=self.path, config=SAMPLES / "cisco-config.txt",
+                            expect=SAMPLES / "cisco-expect.json", error="E4002")
+        self.assertEqual(result["stage"], "brief")
+        self.assertEqual(result["rejected_lines"], [1])
+        self.assertNotIn("comparison", result)
+
+    def test_trunk_config_comparison_preserves_order_and_detects_lost_tail(self):
+        data = self.expected("huawei")
+        data["config"] += ["interface GE0/0/1", "port link-type trunk", "port trunk allow-pass vlan 10 20"]
+        capture = self.path.with_name("config.txt")
+        ref = self.path.with_name("expect.json")
+        ref.write_text(json.dumps(data), encoding="utf8")
+        capture.write_text("\n ".join(data["config"]), encoding="utf8")
+        self.check("huawei", config=capture, expect=ref)
+        for changed, pos in ((data["config"][:-1], 6), (data["config"] + ["shutdown"], 7),
+                             (data["config"][:-2] + list(reversed(data["config"][-2:])), 5)):
+            capture.write_text("\n".join(changed), encoding="utf8")
+            report = self.check("huawei", config=capture, expect=ref, error="E6001")
+            self.assertEqual(report["comparison"]["first_config_difference"], pos)

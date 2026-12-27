@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "vendor": "cisco",
+  "model": "C9200L",
+  "os_version": "IOS XE 17.9.1",
+  "interfaces": [
+    {"name": "GigabitEthernet0/1", "address": "unassigned", "physical": "administratively down", "protocol": "down", "vpn": null},
+    {"name": "Vlan10", "address": "192.0.2.1", "physical": "up", "protocol": "up", "vpn": null}
+  ],
+  "config": [
+    "hostname EXAMPLE-IOS",
+    "interface Vlan10",
+    "ip address 192.0.2.1 255.255.255.0"
+  ]
+}

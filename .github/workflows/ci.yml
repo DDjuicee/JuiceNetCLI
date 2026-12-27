@@ -32,11 +32,13 @@ jobs:
           --version-file examples/replay/cisco-version.txt
           --brief-file examples/replay/cisco-brief.txt
           --config-file examples/replay/cisco-config.txt
+          --expect-file examples/replay/cisco-expect.json
       - name: Check synthetic VRP output with the installed wheel
         run: >-
           juicenetcli replay --vendor huawei
           --version-file examples/replay/huawei-version.txt
           --brief-file examples/replay/huawei-brief.txt
           --config-file examples/replay/huawei-config.txt
+          --expect-file examples/replay/huawei-expect.json
       - run: jncli simulate --vendor huawei --syntax cisco --file examples/cisco-to-huawei.jncli --ephemeral
       - run: jncli simulate --vendor cisco --syntax huawei --file examples/huawei-to-cisco.jncli --ephemeral

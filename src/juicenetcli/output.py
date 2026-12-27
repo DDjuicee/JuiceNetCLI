@@ -14,37 +14,50 @@ class Row:
     address: str
     physical: str
     protocol: str
+    vpn: str | None = None
 
 
 _PORT = re.compile(r"[0-9]{0,3}[a-zA-Z][\w./:-]*\d")
 _ADDRESS_FIELD = re.compile(r"unassigned|(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?:/\S+)?", re.IGNORECASE)
 _STATUS = re.compile(r"\*?(?:up|down)(?:\([a-z]+\))*", re.IGNORECASE)
+_VRP_HEADER = re.compile(r"Interface\s+IP\s+Address/Mask\s+Physical\s+Protocol(?:\s+(VPN))?", re.IGNORECASE)
 
 
-def _brief_row(cols: list[str], vendor: Vendor) -> Row | None:
+def _brief_row(cols: list[str], vendor: Vendor, vpn_column: bool | None) -> Row | None:
     if len(cols) < 4:
         return None
     name, address = cols[:2]
-    if address.casefold() != "unassigned":
-        try:
-            IPv4Interface(address)
-        except ValueError:
-            return None
     if vendor == "cisco":
         # Interface IP-Address OK? Method Status Protocol
         if len(cols) < 6 or cols[2].casefold() not in ("yes", "no"):
             return None
         physical, protocol = " ".join(cols[4:-1]), cols[-1]
-        if physical.casefold() != "administratively down" and not _STATUS.fullmatch(physical):
-            return None
+        vpn = None
     else:
-        # VRP may append a VPN column. Never infer missing status fields from its value.
-        physical, protocol = cols[2:4]
-        if not _STATUS.fullmatch(physical):
+        # Headerless excerpts may omit VPN. A declared column must be present on every row.
+        if len(cols) not in (4, 5) or (vpn_column is not None and vpn_column != (len(cols) == 5)):
             return None
-    if not _STATUS.fullmatch(protocol):
-        return None
-    return Row(name, address, physical, protocol)
+        physical, protocol = cols[2:4]
+        vpn = cols[4] if len(cols) == 5 else None
+        if vpn_column is not None and address.casefold() != "unassigned" and "/" not in address:
+            return None
+    row = Row(name, address, physical, protocol, vpn)
+    return row if valid_row(row, vendor) else None
+
+
+def valid_row(row: Row, vendor: Vendor) -> bool:
+    """Validate normalized fields in both parsed and independently supplied rows."""
+    if not _PORT.fullmatch(row.name) or not _STATUS.fullmatch(row.protocol):
+        return False
+    if row.address.casefold() != "unassigned":
+        try:
+            IPv4Interface(row.address)
+        except ValueError:
+            return False
+    if row.vpn is not None and (vendor != "huawei" or not re.fullmatch(r"\S+", row.vpn)):
+        return False
+    return bool(_STATUS.fullmatch(row.physical) or
+                (vendor == "cisco" and row.physical.casefold() == "administratively down"))
 
 
 def inspect_inventory(raw: str, vendor: Vendor) -> tuple[list[Row], list[int]]:
@@ -52,6 +65,7 @@ def inspect_inventory(raw: str, vendor: Vendor) -> tuple[list[Row], list[int]]:
     rows: list[Row] = []
     seen = set()
     rejected = []
+    vpn_column = None
     for number, line in enumerate(raw.splitlines(), 1):
         if "[redacted]" in line:
             rejected.append(number)
@@ -59,12 +73,18 @@ def inspect_inventory(raw: str, vendor: Vendor) -> tuple[list[Row], list[int]]:
         cols = line.split()
         if not cols:
             continue
+        if vendor == "huawei" and cols[0].casefold() == "interface":
+            if header := _VRP_HEADER.fullmatch(line.strip()):
+                vpn_column = header.group(1) is not None
+            else:
+                rejected.append(number)
+            continue
         if not _PORT.fullmatch(cols[0]):
             # A data row with an unfamiliar interface name must not disappear as a header.
             if len(cols) >= 2 and _ADDRESS_FIELD.fullmatch(cols[1]):
                 rejected.append(number)
             continue
-        row = _brief_row(cols, vendor)
+        row = _brief_row(cols, vendor, vpn_column)
         if row is None or row.name.casefold() in seen:
             rejected.append(number)
             continue

@@ -2,6 +2,19 @@
 
 2026-12-27 · Windows · Python 3.12.16 · 本地工作区
 
+## 2026-12-27　独立清单与只读回显
+
+以 [`475b9be`](https://github.com/DDjuicee/JuiceNetCLI/commit/475b9be79b867d56f1d94fc74d4895fc3bdfaa22) 为起点，核对了 56 个跟踪文件。[第 7 次 CI](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52039969431) 在该基线上通过 8 个组合。后续提交的结果见 [review-fixes 的运行记录](https://github.com/DDjuicee/JuiceNetCLI/actions/workflows/ci.yml?query=branch%3Areview-fixes)。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| 本地开发环境 | Ruff 通过。pytest 和 unittest 分别通过同一组 114 项测试，pytest 另列出 6 个子用例 |
+| 独立清单 | 两份合成清单均通过。删除华为摘要的第二个接口后，解析出 1 行、拒绝 0 行，比对仍以 E6001 退出并指出缺失位置 2 |
+| 差异定位 | 覆盖等量替换接口、地址与掩码变化、物理与协议状态、VPN、型号与版本、配置重排和投影尾行缺失。50 条差异只显示前 20 项，计数保留 50 |
+| 失效保护 | 重复键、错误类型、清单范围不一致均停止检查。无法解析的回显不会生成缺失接口结论。横幅首行含敏感词时，正文不能作为设备名使用 |
+
+使用的输入均为合成样本。复现步骤见[独立清单说明](replay.md)。仍需按文末的授权清单进行实机验收。
+
 ## 2026-12-27　执行恢复与回显复查
 
 以 [`c58dee1`](https://github.com/DDjuicee/JuiceNetCLI/commit/c58dee107f14bd97475ef362a6fc50f4c03c0c0b) 为复查起点。比对了 48 个跟踪文件。此前 [GitHub Actions 第 6 次运行](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52037905886) 在 Windows 和 Ubuntu 的 Python 3.11–3.14 上通过了 8 种组合。以下为后续工作区的本地实测结果。
@@ -98,6 +111,6 @@
 | --- | --- |
 | 实验范围 | 授权记录编号、日期、隔离环境、平台型号与版本、只读权限、指纹核验结果。不要记录密钥或登录凭据 |
 | 传输 | 是否支持 SSH exec、超时和分页情况。若需交互应答或提权，记录限制并终止该项 |
-| 识别与摘要 | 对照实验人员确认的设备信息，逐行核对端口名、掩码、Physical、Protocol 和 VPN 列。记录未解析行数和缺失接口 |
+| 识别与摘要 | 将实验人员独立确认的设备信息和接口范围写入脱敏清单，用 `replay --expect-file` 核对端口名、掩码、Physical、Protocol 和 VPN 列。记录未解析行数和缺失接口，人工复核所有差异 |
 | 配置投影 | 核对唯一设备名、Trunk 和地址字段。确认横幅、凭据、自由文本没有出现在投影中 |
 | 结论 | 每项单列通过、失败或未测。保留去标识化最小样本用于回归。只读结果不得作为写入、回滚或转发认证 |

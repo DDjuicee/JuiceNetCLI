@@ -11,6 +11,7 @@ from juicenetcli.model import Support
 from juicenetcli.output import parse_brief
 from juicenetcli.session import Session
 from juicenetcli.ssh import OpenSSH, Remote, filtered_config, identify
+from juicenetcli.terminal import Workspace
 
 
 class LabTransport:
@@ -31,6 +32,37 @@ class LabTransport:
 
 
 class SSHTests(unittest.TestCase):
+    def test_new_lab_is_writable_without_changing_ssh_session(self):
+        transport = LabTransport()
+        ssh = Session(Remote(transport), "cisco", lang="en")
+        workspace = Workspace(ssh)
+        workspace.send(":errors brief")
+        before = ssh.device.snapshot()
+        transport.log.clear()
+
+        for vendor in ("cisco", "huawei"):
+            workspace.send(":new " + vendor)
+            lab = workspace.current
+            self.assertEqual((lab.mode, lab.profile.vendor), ("SIMULATION", vendor))
+            self.assertEqual((lab.ctx.syntax, lab.lang, lab.errors), ("cisco", "en", "brief"))
+            self.assertIs(lab.journal, ssh.journal)
+            self.assertNotEqual(lab.id, ssh.id)
+            self.assertNotIn(10, lab.device.snapshot().vlans)
+            for line in ("enable", "configure terminal", "vlan 10", ":verify"):
+                workspace.send(line)
+            self.assertIn(10, lab.device.snapshot().vlans)
+            workspace.send(":use 1")
+            self.assertIs(workspace.current, ssh)
+            self.assertEqual(ssh.mode, "SSH READ-ONLY")
+            self.assertFalse(ssh.profile.writable)
+            self.assertEqual(ssh.device.snapshot(), before)
+
+        workspace.send("enable")
+        workspace.send("configure terminal")
+        with self.assertRaisesRegex(Error, "E3003"):
+            workspace.send("vlan 10")
+        self.assertFalse(transport.log)
+
     def test_connect_diagnostics_before_and_after_identification(self):
         timeout = subprocess.TimeoutExpired([], 5)
         version = subprocess.CompletedProcess(
@@ -128,6 +160,14 @@ class SSHTests(unittest.TestCase):
             with self.assertRaises(Error):
                 s.run(cmd)
         self.assertEqual(t.log, ["display ip interface brief"])
+
+    def test_simulated_label_exception_does_not_expose_ssh_output(self):
+        transport = LabTransport()
+        session = Session(Remote(transport), "cisco")
+        for label in ("snmp-server-lab", "token-lab"):
+            with patch.object(transport, "query", return_value="GE0/0/1 " + label):
+                self.assertIn("[redacted]", session.run("show interfaces"))
+            self.assertEqual(session.run(":raw"), "[redacted]")
 
     def test_strict(self):
         with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, b"OK", b"")) as call:

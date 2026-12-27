@@ -180,6 +180,8 @@ flowchart TD
 
 ### 实验中常见的边界
 
+- 在 SSH 只读会话中输入 `:new cisco` 或 `:new huawei` 可进入独立的可写模拟器，沿用当前输入语法。用 `:sessions` 查看编号，`:use 1` 可切回最初的 SSH 会话。模拟变更只保存在内存中，不能提交到 SSH 设备。
+- 从模拟会话执行 `:new` 会保留 `--read-only`、`--dry-run` 和 `--manual` 设置。请先核对会话摘要中的目标和写入权限。
 - Cisco 全局、接口和 VLAN 视图下可用 `do show vlan` 或 `do show ip interface brief` 查询，当前视图保持不变。`do` 只接受已有的 `show` 查询。
 - Access 口绑定其他 VLAN 后，需先显式恢复到 VLAN 1 才能切换为 Trunk。已配置的 Trunk 暂不支持切回 Access。移除当前 PVID 时请先检查 W3002 和对端设置。
 - `:rollback preview` 不消耗撤销记录。执行 `:rollback` 时会重新检查权限、能力和快照。若回滚失败或状态无法确认，应停止变更并检查实际状态。

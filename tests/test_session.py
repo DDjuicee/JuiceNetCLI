@@ -59,6 +59,44 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn("example-value", s.run("display current-configuration"))
         self.assertEqual(s.device.state.ports[s.ctx.target].description, "username-lab")
 
+    def test_snmp_label_is_allowed_but_credentials_remain_redacted(self):
+        s = Session(Simulator("huawei"), "cisco")
+        run(s, "en", "conf t", "int ge0/0/1", "description snmp-server-lab", ":verify")
+        self.assertIn("description snmp-server-lab", s.run("do show running-config"))
+        for command in (":diff", ":plan", "do show interfaces", ":raw"):
+            self.assertIn("snmp-server-lab", s.run(command))
+        for line in ("description snmp-server community example-value",
+                     "description snmp-server-lab=example-value",
+                     "description snmp-server-lab token=example-value",
+                     "snmp-server community example-value"):
+            with self.assertRaisesRegex(Error, "E7002") as err:
+                s.run(line)
+            self.assertNotIn("example-value", err.exception.d.render("en", "debug"))
+        self.assertNotIn("example-value", s.run(":history"))
+        self.assertEqual(s.device.snapshot().ports[s.ctx.target].description, "snmp-server-lab")
+
+    def test_token_lab_is_an_exact_description_not_a_token_prefix(self):
+        for target, syntax, setup, ports, config in (
+            ("huawei", "cisco", ("en", "conf t", "int ge0/0/1"),
+             "do show interfaces", "do show running-config"),
+            ("cisco", "huawei", ("sys", "int gi0/1"), "display interface", "display current-configuration"),
+        ):
+            s = Session(Simulator(target), syntax)
+            run(s, *setup, "description token-lab", ":verify")
+            for command in (":plan", ":diff", ports, ":raw", config, ":history"):
+                self.assertIn("token-lab", s.run(command))
+            for value in ("token=example-value", "token example-value", "token-example-value",
+                          "token-lab=example-value", "token-lab example-value",
+                          "token-lab-example-value", "token-lab community example-value"):
+                with self.assertRaisesRegex(Error, "E7002") as err:
+                    s.run("description " + value)
+                self.assertNotIn("example-value", err.exception.d.render("en", "debug"))
+            self.assertNotIn("example-value", s.run(":history"))
+            port = s.ctx.target
+            self.assertEqual(s.device.snapshot().ports[port].description, "token-lab")
+            s.run(":rollback")
+            self.assertEqual(s.device.snapshot().ports[port].description, "")
+
     def test_confirm(self):
         s = Session(Simulator("huawei", trunk=True), "cisco")
         run(s, "en", "conf t", "int ge0/0/2", "sw tr al vlan 10,40")

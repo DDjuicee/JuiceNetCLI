@@ -28,11 +28,14 @@ class Workspace:
             return "\n".join(f"{'*' if n == self.active else ' '} {n}  {v.mode}  {v.prompt()}"
                              for n, v in self.sessions.items())
         if command in (":new cisco", ":new huawei"):
-            self.serial += 1
-            new = Session(Simulator(command.split()[1], writable=s.profile.writable and not s.blocked),
-                          syntax=s.ctx.syntax,
-                          dry_run=s.dry_run, manual=s.manual, lang=s.lang, journal=s.journal)
+            # SSH forces read-only and preview on the remote device only.
+            inherit = s.device.simulation
+            writable = not s.blocked and (not inherit or s.profile.writable)
+            new = Session(Simulator(command.split()[1], writable=writable), syntax=s.ctx.syntax,
+                          dry_run=inherit and s.dry_run, manual=inherit and s.manual,
+                          lang=s.lang, journal=s.journal)
             new.errors = s.errors
+            self.serial += 1
             self.sessions[self.serial] = new
             self.active = self.serial
             return new.summary()

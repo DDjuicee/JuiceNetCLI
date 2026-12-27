@@ -1,8 +1,27 @@
 # JuiceNetCLI 0.1.0 本地验收
 
-2026-12-26 · Windows · Python 3.12.16 · 本地工作区
+2026-12-27 · Windows · Python 3.12.16 · 本地工作区
 
-## 本轮复验
+## 2026-12-27　补充验证 `token-lab`
+
+在会话隔离修复的基础上，新增一项双向模拟测试和两个命令行子用例。Ruff 通过，unittest 和 pytest 均通过 83 项测试，pytest 另列 6 个子用例。
+
+- 两种输入语法下均能写入 `description token-lab`，在计划、差异、接口与配置查询中查看，并回滚到空描述。
+- `token=…`、`token-lab=…`、附带值的 `token-lab` 和其他 `token-` 前缀不享受例外。拒绝后保持原配置，命令行回显、历史和调试信息中未出现测试值。
+- SSH 合成回放中，普通接口行里的 `token-lab` 仍触发脱敏。未接触真实设备。
+
+## 2026-12-27　会话隔离与描述标签
+
+本轮以 `1422963` 为基线。Ruff 检查通过，unittest 和 pytest 均通过同一组 82 项测试，pytest 另列 4 个敏感描述子用例。以下四项是本轮新增的回归测试。
+
+| 场景 | 实测结果 |
+| --- | --- |
+| SSH 会话新建实验 | 合成回放中分别用 `:new cisco` 和 `:new huawei` 创建独立的可写模拟器。两边都能创建 VLAN 10 并回读。切回原 SSH 会话后仍拒绝配置，整个实验未向传输层发送新命令 |
+| 模拟器新建实验 | 预演会话仅修改候选状态，手动会话保留待确认计划。原有只读继承测试继续通过 |
+| 描述标签 | `description snmp-server-lab` 可写入和回读，在计划、差异和接口查询中可见。带团体字或令牌的输入被拦截，历史和诊断不含测试值 |
+| SSH 原生输出 | 模拟器的标签显示规则不用于任意 SSH 回显。合成接口行和 `:raw` 均保持脱敏 |
+
+## 2026-12-26　第二轮复验
 
 复查修复后的基线有 59 项测试。下表记录本轮改动后的结果。仅使用内存模拟器和合成 SSH 回放。
 
@@ -17,7 +36,7 @@
 | 隔离安装 | 在新虚拟环境离线安装 wheel，移除 PYTHONPATH 后在项目外运行两个入口和两个方向的内置演示。未创建持久审计文件 |
 | 示例 | 使用隔离环境运行全部 6 个源码脚本。5 个成功退出，诊断脚本按预期报 E1003 并返回 1 |
 
-远端 [GitHub Actions 第 4 次运行](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/51946060648) 验证的是此前的提交 `a242a38`。Windows、Ubuntu 与 Python 3.11–3.14 的 8 种组合全部通过。本轮工作区新增的 Ruff、重装 wheel 和目录外演示步骤尚未在远端运行。
+远端 [GitHub Actions 第 5 次运行](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52035804173) 验证了提交 [`1422963`](https://github.com/DDjuicee/JuiceNetCLI/commit/1422963f25af96fd866cfa42e2a6e30bbd7e3fd7)。Windows、Ubuntu 与 Python 3.11–3.14 的 8 种组合全部通过，包含 Ruff、重装 wheel 和项目目录外演示。该运行的范围截至 `1422963`，不包含上面的 4 项新测试。
 
 ## 上一轮记录
 

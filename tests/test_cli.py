@@ -93,8 +93,20 @@ class TerminalTests(unittest.TestCase):
             workspace.send("vlan 90")
         self.assertFalse(workspace.current.device.trace)
 
+    def test_new_lab_preserves_simulator_preview_and_manual_modes(self):
+        preview = Workspace(Session(Simulator("cisco"), dry_run=True))
+        manual = Workspace(Session(Simulator("cisco"), manual=True))
+        for workspace in (preview, manual):
+            for line in (":new huawei", "en", "conf t", "vlan 10"):
+                workspace.send(line)
+            self.assertNotIn(10, workspace.current.device.snapshot().vlans)
+            self.assertFalse(workspace.current.device.trace)
+        self.assertIn(10, preview.current.preview.vlans)
+        self.assertIsNotNone(manual.current.pending)
+
     def test_sensitive_descriptions_are_not_echoed(self):
         for line in ("description password example-value", "description token=example-value",
+                     "description token-lab=example-value", "description token-lab example-value",
                      "description username example-value", "description Lab secret example-value"):
             with self.subTest(line=line):
                 out = self.launch("simulate", "--vendor", "cisco", "--errors", "debug", status=1,

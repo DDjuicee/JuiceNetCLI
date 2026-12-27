@@ -110,11 +110,11 @@ class Session:
                 return "  ".join(self.complete(line.rstrip()[:-1])) or "∅"
             self.history.append(clean(line))
             if line.strip().startswith(":"):
-                return clean(self.manage(line.strip()))
+                return clean(self.manage(line.strip()), simulated_output=self.device.simulation)
             if self.pending:
                 raise Error("E7003", hints=(":plan", ":apply " + self.code, ":discard"))
             op = parse(line, self.ctx)
-            return clean(self.dispatch(op))
+            return clean(self.dispatch(op), simulated_output=self.device.simulation)
         except Error as exc:
             if exc.d.error_code == "E7004":
                 self.audit_failed = True

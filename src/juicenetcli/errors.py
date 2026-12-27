@@ -46,16 +46,23 @@ SENSITIVE = re.compile(
     r"enable\s+sec\w*|user\s+pass\w*|api[-_]key)\b"
 )
 FREE_TEXT = re.compile(r"(?i)^\s*(?:description|name)\s+\S")
-LABEL_WORD = re.compile(r"(?i)\b(?:username|community|secret)(?=-[a-z0-9])")
+LABEL_WORD = re.compile(
+    r"""(?i)\b(?:username|community|secret|snmp-server)(?=-[a-z0-9][a-z0-9_-]*(?:\s|['"]|$))"""
+)
+TOKEN_LAB_DESCRIPTION = re.compile(r"\s*description\s+token-lab\s*", re.IGNORECASE)
+TOKEN_LAB_OUTPUT = re.compile(r"""(?<![\w-])token-lab(?=\s*$|['"])""", re.IGNORECASE)
 
 
-def clean(text: str) -> str:
+def clean(text: str, *, simulated_output: bool = False) -> str:
     text = re.sub(r"(?is)-----BEGIN [^-]*KEY-----.*?(?:-----END [^-]*KEY-----|$)", "[redacted]", text)
     text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c)[0] != "C")
     rows = []
     for line in text.split("\n"):
-        # Keep labels such as "username-lab", but still check the rest of the line.
-        checked = LABEL_WORD.sub("", line) if FREE_TEXT.match(line) else line
+        # Only exempt the label prefix. Keep scanning the suffix and any other fields.
+        checked = LABEL_WORD.sub("", line) if simulated_output or FREE_TEXT.match(line) else line
+        # A token may itself contain hyphens. Only the literal lab label is safe on input.
+        if simulated_output or TOKEN_LAB_DESCRIPTION.fullmatch(line):
+            checked = TOKEN_LAB_OUTPUT.sub("", checked)
         rows.append("[redacted]" if SENSITIVE.search(checked) else line)
     return "\n".join(rows)
 

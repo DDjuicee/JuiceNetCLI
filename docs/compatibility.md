@@ -23,7 +23,7 @@
 | switchport trunk allowed vlan remove 20,30 | undo port trunk allow-pass vlan 20 30 | remove allowed | L3 / 高 | Trunk，回读并支持反向补偿 | 通过 | 未测 | 影响业务流量 |
 | switchport trunk allowed vlan 10,40 | 先 add 40，后 undo 20 30，具体取决于原列表 | replace allowed | L3 / 高或中 | 单向，原列表 10、20、30，验证精确集合 | 通过 | 未测 | 有移除时高风险，临时扩大集合 |
 | switchport trunk native vlan 10 | port trunk pvid vlan 10 | set native | L3 / 高 | VLAN 已创建且放行，回读 PVID | 通过 | 未测 | 未验证标签策略及对端 |
-| description Lab | description Lab | set description | L1 / 中 | 接口视图，回读内容 | 通过 | 未测 | 可打印文本最多 80 字符，敏感赋值由安全策略拒绝 |
+| description Lab | description Lab | set description | L1 / 中 | 接口视图，回读内容 | 通过 | 未测 | 最多 80 个可打印字符。允许 snmp-server-lab 和完整的 token-lab 标签，拒绝敏感赋值 |
 | shutdown / no shutdown | shutdown / undo shutdown | set enabled | L1 / 高或中 | 关闭需确认，核对管理状态 | 通过 | 未测 | 保护管理接口 |
 | ip address 198.51.100.1 255.255.255.0 | ip address 198.51.100.1 24 | set address | L1 / 中或高 | 三层口，掩码和网段检查 | 通过 | 未测 | 单一主地址，替换或删除高风险 |
 | ip route 203.0.113.0 255.255.255.0 198.51.100.2 | ip route-static 203.0.113.0 24 198.51.100.2 | create route | L3 / 中 | 下一跳直连，回读前缀与下一跳 | 通过 | 未测 | 不仿真 AD、优先级或 ECMP |

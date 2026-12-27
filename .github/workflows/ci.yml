@@ -52,6 +52,8 @@ jobs:
     needs: test
     if: github.event_name == 'push' && github.repository == 'DDjuicee/JuiceNetCLI' && github.ref == 'refs/heads/review-fixes'
     runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.save.outputs.versions }}
     permissions:
       contents: write
     steps:
@@ -59,6 +61,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Create a new tag and publish recovery files
+        id: save
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -94,6 +97,8 @@ jobs:
               "\n\n这是隔离实验用的预览版。更换版本不会撤销设备配置。"
               "\n\nGit 备份包含此版本的完整提交历史。提交号为 " + os.environ["GITHUB_SHA"] + "。\n",
               encoding="utf-8")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print(f"versions=v{new} v{old}", file=out)
           (folder / "release-tag").write_text("v" + new, encoding="ascii")
           PY
           if [[ ! -f "$RUNNER_TEMP/release-tag" ]]; then exit 0; fi
@@ -118,3 +123,47 @@ jobs:
           gh release create "$tag" --verify-tag --target "$GITHUB_SHA" --prerelease \
             --title "$(cat "$RUNNER_TEMP/release-title")" --notes-file "$RUNNER_TEMP/release-notes" \
             "$name.zip" "$name.bundle" SHA256SUMS.txt
+
+  restore:
+    name: Restore current and previous downloads
+    needs: release
+    if: needs.release.outputs.versions != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSIONS: ${{ needs.release.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download the published files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for tag in $VERSIONS; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/$tag"
+          done
+      - name: Check both archives and run the recovered programs
+        run: |
+          set -euo pipefail
+          for tag in $VERSIONS; do
+            expected=$(git rev-parse "refs/tags/$tag^{commit}")
+            (
+              cd "$RUNNER_TEMP/$tag"
+              sha256sum -c SHA256SUMS.txt
+              name="JuiceNetCLI-$tag"
+              git -c advice.detachedHead=false clone -q --branch "$tag" "$name.bundle" restored
+              test "$(git -C restored rev-parse HEAD)" = "$expected"
+              git -C restored fsck --full
+              python3 -I -m zipfile -e "$name.zip" .
+              diff -qr --strip-trailing-cr --exclude=.git restored "$name"
+              cd "$name/src"
+              test "$(python3 -S -m juicenetcli --version)" = "JuiceNetCLI ${tag#v}"
+              python3 -S -m juicenetcli demo --simple --vendor huawei
+              python3 -S -m juicenetcli demo --simple --vendor cisco
+              echo "Restored $tag from $expected" >> "$GITHUB_STEP_SUMMARY"
+            )
+          done

@@ -22,6 +22,10 @@ MANAGEMENT = (
     ":discard", ":raw", ":audit", ":lang zh", ":lang en", ":errors brief", ":errors standard",
     ":errors debug", ":fault", ":sessions", ":new cisco", ":new huawei", ":use", ":disconnect", ":exit",
 )
+OFFLINE_COMMANDS = (
+    ":reconnect", ":device info", ":sessions", ":use", ":disconnect", ":exit", ":help",
+    ":new cisco", ":new huawei", ":lang zh", ":lang en", ":audit", ":history", ":capabilities",
+)
 
 
 def info(plan: Plan, driver: Driver) -> str:
@@ -62,6 +66,14 @@ class Session:
     def blocked(self) -> bool:
         return self.audit_failed or self.recovery_failed
 
+    @property
+    def offline(self) -> bool:
+        return not self.device.simulation and not self.device.connected
+
+    def recovery_hint(self) -> str:
+        return self.tr("已断开。输入 :reconnect 重新核对设备，或用 :disconnect 关闭此会话。",
+                       "Disconnected. Use :reconnect to check the device again or :disconnect to close.")
+
     def tr(self, zh: str, en: str) -> str:
         return zh if self.lang == "zh" else en
 
@@ -69,9 +81,13 @@ class Session:
         return self.preview if self.preview is not None else self.device.snapshot()
 
     def prompt(self) -> str:
+        if self.offline:
+            return "[SSH OFFLINE] :reconnect >"
         return self.ctx.prompt(self.effective().hostname)
 
     def summary(self) -> str:
+        if self.offline:
+            return f"JuiceNetCLI · SSH OFFLINE · {self.device.destination}\n" + self.recovery_hint()
         p = self.profile
         return (f"JuiceNetCLI Session · {self.mode}\n"
                 f"Target Device   {self.device.snapshot().hostname}  /  {p.model}\n"
@@ -91,6 +107,8 @@ class Session:
             raise
 
     def complete(self, prefix: str) -> list[str]:
+        if self.offline:
+            return [s for s in OFFLINE_COMMANDS if s.startswith(prefix.lstrip())]
         if prefix.lstrip().startswith(":"):
             opts = list(MANAGEMENT)
             if self.pending:
@@ -112,6 +130,8 @@ class Session:
             self.history.append(clean(line))
             if line.strip().startswith(":"):
                 return clean(self.manage(line.strip()), simulated_output=self.device.simulation)
+            if self.offline:
+                raise Error("E2003")
             if self.pending:
                 raise Error("E7003", hints=(":plan", ":apply " + self.code, ":discard"))
             op = parse(line, self.ctx)
@@ -132,7 +152,10 @@ class Session:
                             "切换可能导致网关中断。VRRP 能力未验证，禁止执行。",
                             "Review only. Different protocols. Coordinate peers, group, timers and preemption. "
                             "Gateway outage possible. VRRP unverified, execution blocked."))
-            if exc.d.error_code.startswith("E2") and not self.device.connected:
+            if self.offline:
+                if not self.strict_queries:
+                    exc.d.suggestions += (self.recovery_hint(),)
+            elif exc.d.error_code.startswith("E2") and not self.device.connected:
                 self.closed = True
             exc.bind(line[:1024], self.ctx, self.profile)
             if exc.d.error_code != "E7004":
@@ -144,6 +167,10 @@ class Session:
                 except Error:
                     exc.d.suggestions += ("E7004 / audit unavailable",)
             raise
+        finally:
+            if self.offline:
+                self.ctx = Context(self.ctx.syntax)
+                self.raw = self.ssh_preview = self.alternative = ""
 
     def dispatch(self, op: Intent) -> str:
         if op.action in ("enter", "leave"):
@@ -156,7 +183,7 @@ class Session:
         if op.action == "query":
             return self.query(op.resource)
         if not self.device.simulation:
-            self.ssh_preview = ""
+            self.ssh_preview = self.raw = ""
             self.event("preview." + op.resource)
             self.ssh_preview = self.device.preview(op)
             return self.ssh_preview
@@ -218,7 +245,12 @@ class Session:
             output = simulated(key, state, self.profile, self.ctx.syntax)
             label = "SIM · native" if key == "config" else "SIM"
         else:
-            self.raw = clean(self.device.read(key))
+            try:
+                self.raw = clean(self.device.read(key))
+            finally:
+                if (key == "brief" and self.ctx.view == "interface" and
+                        self.ctx.target not in self.device.snapshot().ports):
+                    self.ctx = Context(self.ctx.syntax, "global")
             output, label = self.raw, self.tr("原生输出，未转换", "native output, untranslated")
             if key == "brief":
                 if self.strict_queries and self.device.inventory_warning:
@@ -269,6 +301,19 @@ class Session:
         if line in (":exit", ":disconnect"):
             self.closed = True
             return ""
+        if line == ":reconnect":
+            if not self.offline:
+                raise Error("E1002", hints=(":device info",))
+            self.event("reconnect")
+            fresh = self.device.reconnect()
+            self.journal.register(fresh.destination, fresh.profile.vendor)
+            self.event("reconnected", result="read-only")
+            self.device, self.profile = fresh, fresh.profile
+            self.ctx = Context(self.ctx.syntax)
+            return self.tr("已重新核对设备。仍然只读，请从头选择操作。",
+                           "Device checked. Still read-only. Select the next operation.") + "\n" + self.summary()
+        if line == ":help" and self.offline:
+            return self.recovery_hint() + "\n" + "\n".join(OFFLINE_COMMANDS)
         if line == ":help":
             return ("\n".join(MANAGEMENT) + "\n:apply <code>   ·   ? / Tab\n" +
                     self.tr(":rollback 只撤销最近一次已验证变更，可先用 :rollback preview 查看",

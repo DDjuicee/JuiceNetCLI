@@ -18,6 +18,8 @@ CODES = {
     "E2002": ("SSH 身份认证失败，请检查账号与密钥", "SSH authentication failed, check account and key"),
     "E2003": ("连接中断或无法建立，请检查网络和 SSH 服务", "Connection failed or lost, check network and SSH"),
     "E2004": ("主机密钥未通过验证，请通过可信渠道核验", "Host key verification failed, verify out of band"),
+    "E2005": ("无法确认仍是原设备，请核对设备和系统版本后重新连接",
+              "Cannot confirm the original device. Check the target and release before connecting again"),
     "E3001": ("协议不兼容，替代方案仅供评估", "Incompatible protocol, alternative for review only"),
     "E3002": ("目标设备或接口不支持此操作", "Unsupported on this device or port"),
     "E3003": ("缺少可靠能力或状态证据，禁止写入", "Unknown capability or state, write blocked"),

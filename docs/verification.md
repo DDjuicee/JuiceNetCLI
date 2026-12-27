@@ -2,6 +2,16 @@
 
 2026-12-27 · Windows · Python 3.12.16 · 本地工作区
 
+## 0.3.0　只读重连
+
+上一版 [v0.2.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.2.0) 已通过[八组检查并发布](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52114861727)。本版发布后，自动从 GitHub 重新下载并恢复当前及上一版，核对校验值、提交号和文件内容，并运行两个方向的简明演示。重连使用合成设备响应进行验证，未连接真实设备。
+
+| 检查 | 本轮本地结果 |
+| --- | --- |
+| 断线保护 | 超时和查询中断后保留原窗口，清空旧设备状态，不切到模拟器。脚本在首个错误处退出 |
+| 重新核对 | 合成测试验证原目标、端口和主机密钥校验设置保持不变。密钥拒绝、型号或版本变化时停止，不会尝试另一厂商。重连中途再次断线或审计失败时保留离线状态 |
+| 开发环境 | Ruff 通过。pytest 与 unittest 各运行同一组 135 项测试并全部通过，pytest 另列 6 个子用例 |
+
 ## 0.2.0　中文入门演示
 
 从 [`95f5f90`](https://github.com/DDjuicee/JuiceNetCLI/commit/95f5f9064edeecd6719244acffb2653457dc3e0c) 开始，核对了 60 个文件。[第 8 次 CI](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52069398355) 已在该基线上通过全部 8 个组合。后续远端结果见[分支运行记录](https://github.com/DDjuicee/JuiceNetCLI/actions/workflows/ci.yml?query=branch%3Areview-fixes)。

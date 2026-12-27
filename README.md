@@ -3,15 +3,15 @@
 **Different Vendors. One Language.**  
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.2.0 · Python 3.11+
+DDjuice · JuiceNet · 0.3.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.2.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.2.0/JuiceNetCLI-v0.2.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.3.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.3.0/JuiceNetCLI-v0.3.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.2.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.3.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -38,7 +38,7 @@ jncli --version
 安装源码时 pip 需要 setuptools 构建环境。离线机器可使用构建好的通用 wheel，核心无第三方运行时依赖。
 
 ```sh
-python -m pip install --no-index --no-deps dist/juicenetcli-0.2.0-py3-none-any.whl
+python -m pip install --no-index --no-deps dist/juicenetcli-0.3.0-py3-none-any.whl
 ```
 
 下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
@@ -190,6 +190,7 @@ flowchart TD
 | `:history` / `:audit` | 会话历史和最近的审计事件 |
 | `:lang en` / `:lang zh` / `:errors brief` / `:errors standard` / `:errors debug` | 诊断语言和显示级别，默认为中文标准模式 |
 | `:disconnect` / `:exit` | 关闭当前设备或结束整个工作区 |
+| `:reconnect` | SSH 意外断开后，按原连接设置重新核对设备并读取当前状态 |
 
 错误码按阶段分组。E1 表示输入，E2 表示连接，E3 表示能力和冲突，E4 表示引擎限制，E5 表示执行，E6 表示验证与回滚，E7 表示策略，E9 表示内部异常。详见[错误码](docs/error-codes.md)。
 
@@ -197,7 +198,7 @@ flowchart TD
 
 - 在 SSH 只读会话中输入 `:new cisco` 或 `:new huawei` 可进入独立的可写模拟器，沿用当前输入语法。用 `:sessions` 查看编号，`:use 1` 可切回最初的 SSH 会话。模拟变更只保存在内存中，不能提交到 SSH 设备。
 - 从模拟会话执行 `:new` 会保留 `--read-only`、`--dry-run` 和 `--manual` 设置。请先核对会话摘要中的目标和写入权限。
-- Cisco 全局、接口和 VLAN 视图下可用 `do show vlan` 或 `do show ip interface brief` 查询，当前视图保持不变。`do` 只接受已有的 `show` 查询。
+- Cisco 全局、接口和 VLAN 视图下可用 `do show vlan` 或 `do show ip interface brief` 查询。`do` 只接受已有的 `show` 查询。若刷新后当前 SSH 接口已无法确认，会退回全局视图。
 - Access 口绑定其他 VLAN 后，需先显式恢复到 VLAN 1 才能切换为 Trunk。已配置的 Trunk 暂不支持切回 Access。移除当前 PVID 时请先检查 W3002 和对端设置。
 - `:rollback preview` 不消耗撤销记录。执行 `:rollback` 时会重新检查权限、能力和快照。若回滚失败或状态无法确认，应停止变更并检查实际状态。
 
@@ -215,6 +216,10 @@ jncli capabilities --vendor huawei
 地址是文档示例，替换为你的实验设备。命令行 `capabilities` 展示模拟能力，真实查询证据见会话内的 `:capabilities`。客户端要求目标支持 SSH exec。每次查询独立建立连接，启动时先探测版本，再读取 IP 接口摘要和设备名。对只提供交互式 shell 或需要分页应答的设备暂不保证可用。
 
 真实设备不开放写入，即使没有指定 `--dry-run`。能从配置白名单识别唯一现有设备名时可预览改名，其余配置会保守拒绝。未实现在线提权、真实回滚、配置保存、许可证和硬件资源全量发现。配置回显仅保留有限白名单字段。不要把模拟验证状态当作设备选型建议。
+
+**意外断线时**，交互窗口会停在 `SSH OFFLINE`。程序不会自动切到另一个窗口，也不会继续处理设备命令。用 `:device info` 查看原连接地址，确认无误后输入 `:reconnect`。重连沿用原来的登录设置与主机密钥检查，先核对厂商、型号和系统版本，再重新读取接口清单和设备名。重连成功后仍是只读模式，从用户视图开始。不再使用旧结果。若核对失败，请先查明原因。输入 `:disconnect` 可关闭这个会话。
+
+若设备确实升级或已换机，先独立核实目标和主机指纹，再新建连接。相同的型号和版本不代表同一台硬件。批处理遇到连接错误会停止并返回 1，不会执行后面的重连命令。
 
 IP 摘要中若发现残缺、重复或无法识别状态的接口行，交互模式会显示 E4002 和 `inventory UNKNOWN`。可用 `:raw` 对照脱敏回显。通过 `--file` 或管道显式查询地址摘要时，如结果为空或不完整，脚本会报 E4002 并以状态码 1 停止。启动时的可选清单探测失败仍允许其他可用的只读查询。即使所有行都能解析，IP 摘要也可能没有列出全部二层端口。
 

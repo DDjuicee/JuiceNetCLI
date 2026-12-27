@@ -212,20 +212,42 @@ def unique_hostname(config: str, vendor: Vendor) -> str | None:
     return names[0] if len(names) == 1 else None
 
 
+Identity = tuple[Vendor, str, str]
+
+
+def _same_device(text: str, original: Identity) -> Profile:
+    """Compare known metadata in addition to the transport's host-key check."""
+    try:
+        current = identify(text)
+    except Error as exc:
+        raise Error("E2005") from exc
+    if (current.model == "unknown" or current.os_version.endswith(" unknown") or
+            (current.vendor, current.model, current.os_version) != original):
+        raise Error("E2005")
+    return current
+
+
 class Remote:
     simulation = False
     view = "SSH exec / read-only"
 
-    def __init__(self, transport: Transport):
+    def __init__(self, transport: Transport, *, expected: Identity | None = None):
         self.transport = transport
+        self.destination = getattr(transport, "destination", transport.host)
         self.connected = True
-        for probe in ("show version", "display version"):
-            try:
-                self.profile = identify(transport.query(probe))
-                break
-            except Error as exc:
-                if exc.d.error_code not in ("E3003", "E4002", "E5002") or probe == "display version":
-                    raise
+        if expected is None:
+            for probe in ("show version", "display version"):
+                try:
+                    self.profile = identify(transport.query(probe))
+                    break
+                except Error as exc:
+                    if exc.d.error_code not in ("E3003", "E4002", "E5002") or probe == "display version":
+                        raise
+        else:
+            # A resume must use the original target and syntax. Never try the other vendor.
+            text = transport.query(QUERIES[expected[0]]["version"])
+            self.profile = _same_device(text, expected)
+        self._identity: Identity = (self.profile.vendor, self.profile.model, self.profile.os_version)
         self.state = State(transport.host)
         self.brief_rows: list[Row] = []
         self.inventory_warning = ""
@@ -240,7 +262,23 @@ class Remote:
     def snapshot(self) -> State:
         return deepcopy(self.state)
 
+    def _expire(self) -> None:
+        self.connected = False
+        self.state = State(self.transport.host)
+        self.brief_rows = []
+        self.inventory_warning = "inventory UNKNOWN"
+        self.profile.model = self.profile.os_version = "unknown"
+        self.profile.features = dict.fromkeys(self.profile.features, Support.UNKNOWN)
+
+    def reconnect(self) -> Remote:
+        if self.connected:
+            raise Error("E1002")
+        # A failed probe must not publish half of a new snapshot to the old session.
+        return Remote(self.transport, expected=self._identity)
+
     def read(self, key: str) -> str:
+        if not self.connected:
+            raise Error("E2003")
         if key not in QUERIES[self.profile.vendor]:
             raise Error("E7002")
         # Invalidate old evidence before refreshing it, including when the query fails.
@@ -254,14 +292,19 @@ class Remote:
             self.state.hostname = self.transport.host
         try:
             text = self.transport.query(QUERIES[self.profile.vendor][key])
+            if key == "version":
+                _same_device(text, self._identity)
+        except KeyboardInterrupt:
+            self._expire()
+            raise
         except Error as exc:
             exc.d.target_vendor = self.profile.vendor
             exc.d.target_model = self.profile.model
             exc.d.target_os_version = self.profile.os_version
             if key == "brief":
                 self.inventory_warning = exc.d.error_code + " · inventory UNKNOWN"
-            if exc.d.error_code.startswith("E2"):
-                self.connected = False
+            if exc.d.error_code.startswith("E2") or key == "version":
+                self._expire()
             raise
         if key == "brief":
             self.brief_rows, skipped = parse_inventory(text, self.profile.vendor)

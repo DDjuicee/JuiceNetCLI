@@ -6,6 +6,7 @@ import unittest
 from importlib.util import find_spec
 from pathlib import Path
 
+from juicenetcli import __version__
 from juicenetcli.audit import Journal
 from juicenetcli.errors import Error
 from juicenetcli.session import Session
@@ -55,7 +56,7 @@ class TerminalTests(unittest.TestCase):
             self.assertIn(code, self.launch("simulate", "--vendor", "cisco", "--fault", fault, status=1))
 
     def test_modes(self):
-        self.assertIn("JuiceNetCLI 0.1.0", self.launch("--version"))
+        self.assertEqual(self.launch("--version").strip(), f"JuiceNetCLI {__version__}")
         self.assertIn("simulation", self.launch("capabilities"))
         self.assertIn("∅", self.launch("devices", "list"))
         out = self.launch("simulate", "--vendor", "huawei", "--no-banner", "--lang", "en",

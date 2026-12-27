@@ -26,6 +26,10 @@ jobs:
         working-directory: ${{ runner.temp }}
       - run: juicenetcli demo --vendor cisco
         working-directory: ${{ runner.temp }}
+      - run: jncli demo --simple --vendor cisco
+        working-directory: ${{ runner.temp }}
+      - run: juicenetcli demo --simple --vendor huawei
+        working-directory: ${{ runner.temp }}
       - name: Check synthetic IOS output with the installed wheel
         run: >-
           jncli replay --vendor cisco
@@ -42,3 +46,75 @@ jobs:
           --expect-file examples/replay/huawei-expect.json
       - run: jncli simulate --vendor huawei --syntax cisco --file examples/cisco-to-huawei.jncli --ephemeral
       - run: jncli simulate --vendor cisco --syntax huawei --file examples/huawei-to-cisco.jncli --ephemeral
+
+  release:
+    name: Save tested version
+    needs: test
+    if: github.event_name == 'push' && github.repository == 'DDjuicee/JuiceNetCLI' && github.ref == 'refs/heads/review-fixes'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Create a new tag and publish recovery files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -I - <<'PY'
+          import os, re, subprocess, tomllib
+          from pathlib import Path
+
+          def version(ref):
+              raw = subprocess.check_output(["git", "show", ref + ":pyproject.toml"])
+              value = tomllib.loads(raw.decode())["project"]["version"]
+              if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", value):
+                  raise SystemExit("Expected a numeric X.Y.Z version")
+              return value
+
+          old, new = version("HEAD^"), version("HEAD")
+          if new == old:
+              print("No version change")
+              raise SystemExit(0)
+          if tuple(map(int, new.split("."))) <= tuple(map(int, old.split("."))):
+              raise SystemExit("Use a new version, including when restoring an older feature")
+          section = Path("CHANGELOG.md").read_text(encoding="utf-8").split("\n## ", 2)[1]
+          heading, notes = section.split("\n", 1)
+          if not heading.startswith(new + " · ") or not notes.strip():
+              raise SystemExit("Add release notes for this version")
+          folder = Path(os.environ["RUNNER_TEMP"])
+          (folder / "release-title").write_text("JuiceNetCLI " + heading, encoding="utf-8")
+          (folder / "release-notes").write_text(
+              notes.strip() + "\n\nWindows 用户请下载 JuiceNetCLI-v" + new +
+              ".zip，解压到新文件夹，双击 JuiceNetCLI.cmd。需要 Python 3.11 或更高版本。"
+              "\n\n这是隔离实验用的预览版。更换版本不会撤销设备配置。"
+              "\n\nGit 备份包含此版本的完整提交历史。提交号为 " + os.environ["GITHUB_SHA"] + "。\n",
+              encoding="utf-8")
+          (folder / "release-tag").write_text("v" + new, encoding="ascii")
+          PY
+          if [[ ! -f "$RUNNER_TEMP/release-tag" ]]; then exit 0; fi
+          tag=$(cat "$RUNNER_TEMP/release-tag")
+          ref="refs/tags/$tag"
+          if git show-ref --verify --quiet "$ref"; then
+            test "$(git rev-parse "$ref^{commit}")" = "$GITHUB_SHA" || {
+              echo "::error::Existing tag points to another commit"
+              exit 1
+            }
+            if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          else
+            git tag "$tag" "$GITHUB_SHA"
+          fi
+          name="JuiceNetCLI-$tag"
+          git archive --format=zip --prefix="$name/" -o "$name.zip" "$GITHUB_SHA"
+          python3 -I -m zipfile -t "$name.zip"
+          git bundle create "$name.bundle" "$ref" HEAD
+          git bundle verify "$name.bundle"
+          sha256sum "$name.zip" "$name.bundle" > SHA256SUMS.txt
+          git push origin "$ref:$ref"
+          gh release create "$tag" --verify-tag --target "$GITHUB_SHA" --prerelease \
+            --title "$(cat "$RUNNER_TEMP/release-title")" --notes-file "$RUNNER_TEMP/release-notes" \
+            "$name.zip" "$name.bundle" SHA256SUMS.txt

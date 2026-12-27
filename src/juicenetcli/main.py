@@ -4,7 +4,6 @@ import json
 import os
 import sys
 from contextlib import ExitStack
-from io import StringIO
 from pathlib import Path
 
 from . import __version__
@@ -13,6 +12,7 @@ from .errors import Error
 from .model import SYNTAX
 from .session import Session
 from .simulator import FAULTS, Simulator
+from .start import run_demo, start
 from .terminal import shell
 
 BRAND = f"JuiceNetCLI {__version__}   /   Different Vendors. One Language.\nDeveloped by DDjuice"
@@ -23,9 +23,12 @@ def arguments() -> argparse.ArgumentParser:
     root.add_argument("--version", action="version", version="JuiceNetCLI " + __version__)
     root.add_argument("--no-banner", action="store_true")
     sub = root.add_subparsers(dest="action", required=True)
+    menu = sub.add_parser("start", help="Open the offline demo and practice menu")
+    menu.add_argument("--lang", choices=("zh", "en"), default="zh")
     demo = sub.add_parser("demo", help="Run a self-contained, in-memory cross-vendor lab")
     demo.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     demo.add_argument("--lang", choices=("zh", "en"), default="zh")
+    demo.add_argument("--simple", action="store_true", help="Explain each step and restore the entire lab")
     replay = sub.add_parser("replay", help="Check sanitized UTF-8 outputs offline and print JSON")
     replay.add_argument("--vendor", choices=("cisco", "huawei"), required=True, help="Expected vendor")
     replay.add_argument("--version-file", type=Path, required=True, help="Version output")
@@ -58,28 +61,11 @@ def arguments() -> argparse.ArgumentParser:
     return root
 
 
-def run_demo(vendor: str, lang: str, journal: Journal) -> int:
-    """A short, offline tour that also works from an installed wheel."""
-    if vendor == "huawei":
-        syntax, commands = "cisco", (
-            "enable", "configure terminal", "vlan 10", "exit", "interface GE0/0/1",
-            "switchport access vlan 10", "do show vlan",
-        )
-    else:
-        syntax, commands = "huawei", (
-            "system-view", "vlan 20", "quit", "interface Gi0/1",
-            "port default vlan 20", "display vlan",
-        )
-    session = Session(Simulator(vendor), syntax, lang=lang, journal=journal)
-    steps = (*commands, ":verify", ":rollback preview", ":rollback", ":verify", ":exit")
-    return shell(session, StringIO("\n".join(steps)))
-
-
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure") and not stream.isatty():
             stream.reconfigure(encoding="utf-8")
-    args = arguments().parse_args()
+    args = arguments().parse_args(["start"] if len(sys.argv) == 1 and sys.stdin.isatty() else None)
     if args.action == "replay":
         from .replay import inspect_captures
 
@@ -91,7 +77,7 @@ def main() -> int:
     path = Path(os.environ.get("JNCLI_HOME", Path.home() / ".juicenetcli")) / "audit.sqlite3"
     try:
         with ExitStack() as stack:
-            ephemeral = getattr(args, "ephemeral", False) or args.action in ("capabilities", "demo")
+            ephemeral = getattr(args, "ephemeral", False) or args.action in ("capabilities", "demo", "start")
             log = Journal(None if ephemeral else path)
             stack.callback(log.close)
             if args.action == "devices":
@@ -101,7 +87,9 @@ def main() -> int:
                 print(Session(Simulator(args.vendor), journal=log).run(":capabilities"))
                 return 0
             if args.action == "demo":
-                return run_demo(args.vendor, lang, log)
+                return run_demo(args.vendor, lang, log, simple=args.simple)
+            if args.action == "start":
+                return start(lang, log)
             stream = stack.enter_context(args.file.open(encoding="utf-8-sig")) if args.file else sys.stdin
             if not args.no_banner:
                 print(BRAND + "\n")

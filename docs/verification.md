@@ -1,6 +1,16 @@
-# JuiceNetCLI 0.1.0 本地验收
+# JuiceNetCLI 历次本地验收
 
 2026-12-27 · Windows · Python 3.12.16 · 本地工作区
+
+## 0.2.0　中文入门演示
+
+从 [`95f5f90`](https://github.com/DDjuicee/JuiceNetCLI/commit/95f5f9064edeecd6719244acffb2653457dc3e0c) 开始，核对了 60 个文件。[第 8 次 CI](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52069398355) 已在该基线上通过全部 8 个组合。后续远端结果见[分支运行记录](https://github.com/DDjuicee/JuiceNetCLI/actions/workflows/ci.yml?query=branch%3Areview-fixes)。
+
+| 检查 | 本轮本地结果 |
+| --- | --- |
+| Windows 入口 | 从其他目录启动 `JuiceNetCLI.cmd`，回车完成中文演示。菜单会启动三种本机练习，未创建磁盘审计文件 |
+| 双向简明演示 | 读取模拟器实际执行记录和端口归属，撤销两次后与初始快照比对。注入回滚失败时返回 E6002，不显示恢复成功 |
+| 开发环境 | Ruff 通过。pytest 与 unittest 各运行同一组 122 项测试并全部通过，pytest 另列 6 个子用例 |
 
 ## 2026-12-27　独立清单与只读回显
 

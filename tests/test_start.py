@@ -1,0 +1,98 @@
+"""The beginner entry point must remain offline and show only checked outcomes."""
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from juicenetcli import __version__
+from juicenetcli.main import main
+from juicenetcli.simulator import Simulator
+
+ROOT = Path(__file__).parents[1]
+
+
+class StartTests(unittest.TestCase):
+    def launch(self, *args, data="", status=0, tty=False):
+        stream = io.StringIO(data)
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(os.environ, {"JNCLI_HOME": str(Path(tmp) / "audit")}),
+            patch("sys.argv", ["jncli", *args]),
+            patch("sys.stdin", stream),
+            patch.object(stream, "isatty", return_value=tty),
+            patch("subprocess.run") as child, patch("juicenetcli.ssh.OpenSSH") as ssh,
+            redirect_stdout(out), redirect_stderr(err),
+        ):
+            result = main()
+            self.assertEqual(result, status, out.getvalue() + err.getvalue())
+            self.assertFalse((Path(tmp) / "audit").exists())
+            child.assert_not_called()
+            ssh.assert_not_called()
+        return out.getvalue(), err.getvalue()
+
+    def test_enter_runs_real_translation_and_restores_the_whole_lab(self):
+        device = Simulator("huawei")
+        before = device.snapshot()
+        with patch("juicenetcli.start.Simulator", return_value=device):
+            out, err = self.launch("start", data="\n0\n")
+        self.assertEqual(err, "")
+        self.assertIn(f"JuiceNetCLI v{__version__}", out)
+        self.assertIn("第一次使用", out)
+        self.assertIn("不会连接真实设备", out)
+        self.assertIn("switchport access vlan 10", out)
+        self.assertIn("port default vlan 10", out)
+        self.assertIn("已恢复到演示前", out)
+        self.assertNotIn("JuiceNetCLI Session", out)
+        self.assertTrue(device.trace)
+        self.assertEqual(device.snapshot(), before)
+
+    def test_interactive_no_arguments_opens_the_menu(self):
+        out, _ = self.launch(data="2\n0\n", tty=True)
+        self.assertIn("port default vlan 20", out)
+        self.assertIn("switchport access vlan 20", out)
+        self.assertIn("已恢复到演示前", out)
+
+    def test_menu_can_launch_both_practice_modes_and_trunk(self):
+        for choice, expected in (("3", "Cisco IOS"), ("4", "Huawei VRP"), ("5", "10,20,30")):
+            out, _ = self.launch("start", data=choice + "\n:device info\n" +
+                                 ("show interfaces\n" if choice == "5" else "") + ":exit\n")
+            self.assertIn(expected, out)
+            self.assertIn("SIMULATION", out)
+
+    def test_invalid_menu_input_and_eof(self):
+        out, _ = self.launch("start", data="connect example.invalid\n")
+        self.assertNotIn("example.invalid", out)
+        self.assertIn("请输入", out)
+        self.assertNotIn("已恢复到演示前", out)
+        self.launch("start")
+
+    def test_failed_demo_does_not_report_restoration(self):
+        with patch("juicenetcli.start.Simulator", return_value=Simulator("huawei", "rollback")):
+            out, err = self.launch("demo", "--simple", status=1)
+        self.assertIn("E6002", err)
+        self.assertNotIn("已恢复到演示前", out)
+
+    def test_english_summary_and_both_vendors(self):
+        for target, native in (("cisco", "switchport access vlan 20"), ("huawei", "port default vlan 10")):
+            out, err = self.launch("demo", "--simple", "--vendor", target, "--lang", "en")
+            self.assertIn("Restored", out)
+            self.assertIn(native, out)
+            self.assertEqual(err, "")
+
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_windows_launcher_from_another_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, JNCLI_HOME=str(Path(tmp) / "audit"))
+            env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
+            result = subprocess.run(["cmd.exe", "/d", "/c", str(ROOT / "JuiceNetCLI.cmd")],
+                                    check=False, cwd=tmp, env=env, input="\n0\n", capture_output=True,
+                                    timeout=20, encoding="utf8", errors="replace")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("已恢复到演示前", result.stdout)
+            self.assertFalse((Path(tmp) / "audit").exists())

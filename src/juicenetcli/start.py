@@ -1,0 +1,114 @@
+"""Offline launcher and walkthrough using the regular session and simulator."""
+import sys
+from io import StringIO
+
+from . import __version__
+from .audit import Journal
+from .errors import Error
+from .executor import verify
+from .model import SYNTAX, Vendor
+from .session import Session
+from .simulator import Simulator
+from .terminal import shell
+
+
+def run_demo(vendor: Vendor, lang: str, journal: Journal, *, simple: bool = False) -> int:
+    if vendor == "huawei":
+        syntax, vlan = "cisco", 10
+        setup = ("enable", "configure terminal")
+        select = ("exit", "interface GE0/0/1")
+        assign, inspect = "switchport access vlan 10", "do show vlan"
+    else:
+        syntax, vlan = "huawei", 20
+        setup = ("system-view",)
+        select = ("quit", "interface Gi0/1")
+        assign, inspect = "port default vlan 20", "display vlan"
+    device = Simulator(vendor)
+    session = Session(device, syntax, lang=lang, journal=journal)
+    create = f"vlan {vlan}"
+    if not simple:
+        steps = (*setup, create, *select, assign, inspect, ":verify",
+                 ":rollback preview", ":rollback", ":verify", ":exit")
+        return shell(session, StringIO("\n".join(steps)))
+
+    tr = session.tr
+    original = device.snapshot()
+    print(tr("\n本机模拟演示，不会连接真实设备。", "\nOffline simulation. No real device is contacted."))
+    print(tr(f"用 {SYNTAX[syntax]} 的命令，操作模拟的 {SYNTAX[vendor]} 交换机。",
+             f"Use {SYNTAX[syntax]} commands on a simulated {SYNTAX[vendor]} switch."))
+    print(tr(f"\n1/3  创建一个独立的网络分组，编号为 VLAN {vlan}。",
+             f"\n1/3  Create a separate network group called VLAN {vlan}."))
+    for command in (*setup, create, *select):
+        session.run(command)
+    port = session.ctx.target
+    if vlan not in device.snapshot().vlans or port not in original.ports:
+        raise Error("E6001")
+    print(tr(f"     已确认 VLAN {vlan} 存在。", f"     Verified that VLAN {vlan} exists."))
+
+    print(tr("\n2/3  把第一个端口加入这个分组。", "\n2/3  Assign the first port to this group."))
+    previous_commands = len(device.trace)
+    session.run(assign)
+    session.run(":verify")
+    current = device.snapshot().ports.get(port)
+    received = device.trace[previous_commands:]
+    if not current or current.access_vlan != vlan or not received:
+        raise Error("E6001")
+    print(tr("     输入的命令      ", "     Input command    ") + assign)
+    for native in received:
+        print(tr("     设备收到的命令  ", "     Device command   ") + native)
+    print(tr("     读回端口状态    ", "     Port readback    ") +
+          f"{port}   VLAN {original.ports[port].access_vlan} → VLAN {current.access_vlan}")
+
+    print(tr("\n3/3  撤销端口调整，再删除刚创建的分组。",
+             "\n3/3  Undo the port change, then remove the new group."))
+    for _ in range(2):
+        session.run(":rollback")
+        session.run(":verify")
+    verify(device, original)
+    print(tr("     已恢复到演示前的状态，核对通过。", "     Restored and verified the original state."))
+    return 0
+
+
+def start(lang: str, journal: Journal) -> int:
+    zh = lang == "zh"
+    title = "第一次使用，直接按回车看自动演示。" if zh else "First time? Press Enter for a guided demo."
+    menu = """
+  1  自动演示    用思科命令操作华为
+  2  自动演示    用华为命令操作思科
+  3  自己练习    用思科命令操作华为
+  4  自己练习    用华为命令操作思科
+  5  进阶练习    用思科命令调整华为 Trunk 端口
+  0  退出""" if zh else """
+  1  Guided demo    Cisco commands on Huawei
+  2  Guided demo    Huawei commands on Cisco
+  3  Practice       Cisco commands on Huawei
+  4  Practice       Huawei commands on Cisco
+  5  Advanced       Cisco commands on a Huawei trunk
+  0  Exit"""
+    print(f"JuiceNetCLI v{__version__}   /   " + ("本机练习" if zh else "Offline lab"))
+    print("所有选项都使用模拟器，不会连接真实设备。" if zh else "All options use an offline simulator.")
+    print(title, menu, sep="\n")
+    default = "1"
+    while True:
+        try:
+            prompt = f"\n请输入编号，回车选择 {default} > " if zh else f"\nChoose an option [{default}] > "
+            choice = input(prompt).strip().casefold() or default
+        except EOFError:
+            return 0
+        if choice in ("0", "q", "exit", ":exit"):
+            return 0
+        if choice not in ("1", "2", "3", "4", "5"):
+            print("请输入 0 到 5 之间的编号。" if zh else "Choose a number from 0 to 5.")
+            continue
+        vendor = "cisco" if choice in ("2", "4") else "huawei"
+        if choice in ("1", "2"):
+            run_demo(vendor, lang, journal, simple=True)
+            print(menu)
+            default = "0"
+            continue
+        syntax = "cisco" if vendor == "huawei" else "huawei"
+        first = "show vlan" if syntax == "cisco" else "display vlan"
+        print(f"先试试 {first} 查看网络分组，输入 :exit 退出练习。" if zh else
+              f"Try {first} to view VLANs. Use :exit to finish.")
+        session = Session(Simulator(vendor, trunk=choice == "5"), syntax, lang=lang, journal=journal)
+        return shell(session, sys.stdin)

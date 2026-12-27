@@ -1,29 +1,25 @@
 @echo off
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0" || exit /b 1
 set "PYTHONUTF8=1"
 set "PYTHONPATH=%~dp0src"
-set "PY=python"
-if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
-echo.
-echo   JuiceNetCLI  /  Different Vendors. One Language.
-echo.
-echo   [1]  Cisco IOS commands on Huawei VRP
-echo   [2]  Huawei VRP commands on Cisco IOS
-echo   [3]  Trunk VLAN lab - Cisco IOS on Huawei VRP
-echo   [4]  Exit
-echo.
-choice /c 1234 /n /m "  Simulation  [1-4]  "
-if errorlevel 4 exit /b 0
-if errorlevel 3 goto trunk
-if errorlevel 2 goto cisco
-"%PY%" -m juicenetcli simulate --vendor huawei --syntax cisco
-goto done
-:cisco
-"%PY%" -m juicenetcli simulate --vendor cisco --syntax huawei
-goto done
-:trunk
-"%PY%" -m juicenetcli simulate --vendor huawei --syntax cisco --trunk
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" -m juicenetcli start
+    goto done
+)
+python -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
+if not errorlevel 1 (
+    python -m juicenetcli start
+    goto done
+)
+py -3 -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
+if errorlevel 1 (
+    echo JuiceNetCLI requires Python 3.11 or later.
+    pause
+    exit /b 1
+)
+py -3 -m juicenetcli start
 :done
-if errorlevel 1 pause
-endlocal
+set "RESULT=%errorlevel%"
+if not "%RESULT%"=="0" pause
+exit /b %RESULT%

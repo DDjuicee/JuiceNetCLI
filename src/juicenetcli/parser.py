@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 
 from .errors import Error, clean
-from .model import ALL, Context, Intent, Support, Profile
+from .model import ALL, Context, Intent, Profile, Support
 
 QUERIES = {
     "cisco": {"version": "show version", "config": "show running-config",
@@ -72,6 +72,10 @@ def grammar(vendor: str) -> list[Rule]:
     for key, phrase in QUERIES[vendor].items():
         views = (priv if key == "config" else user + priv) if c else all_views
         rules.append(Rule(views, phrase, "query." + key))
+    if c:
+        # Reuse only the known read intents. No general "do <command>" passthrough.
+        rules.extend([replace(rule, views=config, phrase="do " + rule.phrase)
+                      for rule in rules if rule.key.startswith("query.")])
     return rules
 
 
@@ -119,7 +123,7 @@ def vlan_set(text: str, cisco: bool) -> frozenset[int]:
     if cisco:
         parts = text.split(",")
     else:
-        parts = re.sub(r"\s+to\s+", "-", text, flags=re.I).split()
+        parts = re.sub(r"\s+to\s+", "-", text, flags=re.IGNORECASE).split()
         if "-" in text or "," in text:
             raise ValueError("Huawei VLAN lists use spaces; ranges use 'to', for example 10 20 to 30")
     result = set()

@@ -1,16 +1,17 @@
 """Command-line entry points for JuiceNetCLI."""
 import argparse
-from contextlib import ExitStack
 import os
-from pathlib import Path
 import sys
+from contextlib import ExitStack
+from io import StringIO
+from pathlib import Path
 
 from . import __version__
 from .audit import Journal
 from .errors import Error
 from .model import SYNTAX
 from .session import Session
-from .simulator import Simulator, FAULTS
+from .simulator import FAULTS, Simulator
 from .terminal import shell
 
 BRAND = f"JuiceNetCLI {__version__}   /   Different Vendors. One Language.\nDeveloped by DDjuice"
@@ -21,6 +22,9 @@ def arguments() -> argparse.ArgumentParser:
     root.add_argument("--version", action="version", version="JuiceNetCLI " + __version__)
     root.add_argument("--no-banner", action="store_true")
     sub = root.add_subparsers(dest="action", required=True)
+    demo = sub.add_parser("demo", help="Run a self-contained, in-memory cross-vendor lab")
+    demo.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
+    demo.add_argument("--lang", choices=("zh", "en"), default="zh")
     sim = sub.add_parser("simulate", help="Stateful in-memory lab")
     sim.add_argument("--vendor", choices=("cisco", "huawei"), required=True)
     sim.add_argument("--trunk", action="store_true", help="Preconfigure trunk port 2 and VLANs 10,20,30,40")
@@ -47,6 +51,23 @@ def arguments() -> argparse.ArgumentParser:
     return root
 
 
+def run_demo(vendor: str, lang: str, journal: Journal) -> int:
+    """A short, offline tour that also works from an installed wheel."""
+    if vendor == "huawei":
+        syntax, commands = "cisco", (
+            "enable", "configure terminal", "vlan 10", "exit", "interface GE0/0/1",
+            "switchport access vlan 10", "do show vlan",
+        )
+    else:
+        syntax, commands = "huawei", (
+            "system-view", "vlan 20", "quit", "interface Gi0/1",
+            "port default vlan 20", "display vlan",
+        )
+    session = Session(Simulator(vendor), syntax, lang=lang, journal=journal)
+    steps = (*commands, ":verify", ":rollback preview", ":rollback", ":verify", ":exit")
+    return shell(session, StringIO("\n".join(steps)))
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure") and not stream.isatty():
@@ -56,7 +77,7 @@ def main() -> int:
     path = Path(os.environ.get("JNCLI_HOME", Path.home() / ".juicenetcli")) / "audit.sqlite3"
     try:
         with ExitStack() as stack:
-            ephemeral = getattr(args, "ephemeral", False) or args.action == "capabilities"
+            ephemeral = getattr(args, "ephemeral", False) or args.action in ("capabilities", "demo")
             log = Journal(None if ephemeral else path)
             stack.callback(log.close)
             if args.action == "devices":
@@ -65,6 +86,8 @@ def main() -> int:
             if args.action == "capabilities":
                 print(Session(Simulator(args.vendor), journal=log).run(":capabilities"))
                 return 0
+            if args.action == "demo":
+                return run_demo(args.vendor, lang, log)
             stream = stack.enter_context(args.file.open(encoding="utf-8-sig")) if args.file else sys.stdin
             if not args.no_banner:
                 print(BRAND + "\n")
@@ -72,20 +95,22 @@ def main() -> int:
                 device = Simulator(args.vendor, args.fault or "", not args.read_only, args.trunk)
             else:
                 from .ssh import OpenSSH, Remote
-                device = Remote(OpenSSH(args.host, args.port, args.user, args.timeout, args.known_hosts))
-                log.register(f"{args.host}:{args.port}", device.profile.vendor)
+                transport = OpenSSH(args.host, args.port, args.user, args.timeout, args.known_hosts)
+                try:
+                    device = Remote(transport)
+                except Error as exc:
+                    exc.d.destination = transport.destination
+                    exc.d.source_syntax = SYNTAX.get(args.syntax, "native")
+                    exc.d.current_view = "connect"
+                    exc.d.target_vendor = exc.d.target_vendor or "UNKNOWN"
+                    exc.d.target_model = exc.d.target_model or "UNKNOWN"
+                    raise
+                log.register(transport.destination, device.profile.vendor)
             session = Session(device, args.syntax, dry_run=args.dry_run, manual=getattr(args, "manual", False),
                               lang=lang, journal=log)
             session.errors = args.errors
             return shell(session, stream)
     except Error as exc:
-        if args.action == "connect" and not exc.d.source_syntax:
-            syntax = getattr(args, "syntax", "native")
-            exc.d.source_syntax = SYNTAX.get(syntax, "native")
-            exc.d.current_view = exc.d.current_view or "connect"
-            exc.d.target_model = exc.d.target_model or args.host
-            if getattr(args, "port", 22) != 22 and args.host not in exc.d.root_cause:
-                exc.d.root_cause = f"{args.host}:{args.port}"
         print(exc.d.render(lang, getattr(args, "errors", "standard")), file=sys.stderr)
         return 1
     except (OSError, UnicodeError) as exc:
@@ -94,7 +119,7 @@ def main() -> int:
         return 1
     except KeyboardInterrupt:
         return 130
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Keep unexpected tracebacks and device data off the terminal.
         err = Error("E9000", type(exc).__name__)
         err.d.configuration_state, err.d.rollback_state = "unknown", "unconfirmed"
         print(err.d.render(lang), file=sys.stderr)

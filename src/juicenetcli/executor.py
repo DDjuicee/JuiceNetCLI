@@ -53,14 +53,30 @@ def _undo(device: Writable, plan: Plan, count: int) -> None:
     verify(device, plan.before)
 
 
-def rollback(device: Writable, plan: Plan) -> None:
+def _check_plan(device: Writable, plan: Plan, expected: State) -> None:
+    """Recheck current permissions, evidence and snapshot under the device lock."""
     if not device.simulation or not device.profile.writable:
         raise Error("E7001")
+    if device.snapshot() != expected or plan_change(device.profile, plan.before, plan.intent) != plan:
+        raise Error("E6003")
+
+
+def check_rollback(device: Writable, plan: Plan) -> None:
+    if not device.simulation:
+        raise Error("E7001")
     with device.lock:
-        if device.snapshot() != plan.after:
-            raise Error("E6003")
+        _check_plan(device, plan, plan.after)
+
+
+def rollback(device: Writable, plan: Plan) -> None:
+    if not device.simulation:
+        raise Error("E7001")
+    with device.lock:
+        _check_plan(device, plan, plan.after)
         try:
             _undo(device, plan, len(plan.steps))
+        except KeyboardInterrupt as exc:
+            raise _uncertain(Error("E6002", "interrupted")) from exc
         except Error as exc:
             if exc.d.error_code.startswith("E2"):
                 raise _uncertain(exc)
@@ -74,8 +90,7 @@ def execute(device: Writable, plan: Plan) -> None:
     if not device.simulation or not device.profile.writable:
         raise Error("E7001")
     with device.lock:
-        if device.snapshot() != plan.before or plan_change(device.profile, plan.before, plan.intent) != plan:
-            raise Error("E6003")
+        _check_plan(device, plan, plan.before)
         device.begin()
         done = 0
         for step in plan.steps:
@@ -108,6 +123,8 @@ def execute(device: Writable, plan: Plan) -> None:
                     if done:
                         _undo(device, plan, done)
                         d.configuration_state, d.rollback_state = "restored", "verified"
+                except KeyboardInterrupt as recovery:
+                    raise _uncertain(err) from recovery
                 except Error as recovery:
                     if recovery is err:
                         raise

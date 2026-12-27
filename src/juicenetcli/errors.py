@@ -6,7 +6,7 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from uuid import uuid4
 
-from .model import Context, Profile, SYNTAX
+from .model import SYNTAX, Context, Profile
 
 CODES = {
     "E1001": ("无法识别该命令或参数", "Unknown command or argument"),
@@ -46,6 +46,7 @@ SENSITIVE = re.compile(
     r"enable\s+sec\w*|user\s+pass\w*|api[-_]key)\b"
 )
 FREE_TEXT = re.compile(r"(?i)^\s*(?:description|name)\s+\S")
+LABEL_WORD = re.compile(r"(?i)\b(?:username|community|secret)(?=-[a-z0-9])")
 
 
 def clean(text: str) -> str:
@@ -53,8 +54,9 @@ def clean(text: str) -> str:
     text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c)[0] != "C")
     rows = []
     for line in text.split("\n"):
-        redacted = "[redacted]" if SENSITIVE.search(line) else line
-        rows.append(line if FREE_TEXT.match(line) else redacted)
+        # Keep labels such as "username-lab", but still check the rest of the line.
+        checked = LABEL_WORD.sub("", line) if FREE_TEXT.match(line) else line
+        rows.append("[redacted]" if SENSITIVE.search(checked) else line)
     return "\n".join(rows)
 
 
@@ -72,6 +74,7 @@ class Diagnostic:
     target_vendor: str = ""
     target_model: str = ""
     target_os_version: str = ""
+    destination: str = ""
     processing_stage: str = ""
     root_cause: str = ""
     possible_causes: tuple[str, ...] = ()
@@ -101,15 +104,17 @@ class Diagnostic:
                 return sum(2 if unicodedata.east_asian_width(c) in "FW" else 1 for c in s)
             lines.extend([cmd.expandtabs(), " " * width(cmd[:a].expandtabs()) +
                           "^" * max(1, width(cmd[:b].expandtabs()) - width(cmd[:a].expandtabs()))])
-        lines.append(f"[JuiceNetCLI {self.error_code}] {msg} {self.compatibility_level} {self.root_cause}".strip())
+        detail = " ".join(filter(None, (self.compatibility_level, self.root_cause)))
+        lines.append(f"[JuiceNetCLI {self.error_code}] {msg} {detail}".rstrip())
+        if self.destination:
+            lines.append(("已确认目标 " if zh else "Confirmed target ") + self.destination)
         if self.required_view:
             lines.append(("所需视图 " if zh else "Required view ") + self.required_view)
-        if self.possible_causes:
-            if self.root_cause:
-                lines.append(("已确认 " if zh else "Confirmed ") + self.root_cause)
-            if mode != "brief":
-                lines.append("可能原因" if zh else "Possible causes")
-                lines.extend("  " + cause for cause in self.possible_causes)
+        if self.possible_causes and mode != "brief":
+            lines.append("可能原因" if zh else "Possible causes")
+            for cause in self.possible_causes:
+                chinese, _, english = cause.partition(" / ")
+                lines.append("  " + (chinese if zh or not english else english))
         lines.extend(("建议 " if zh else "Try ") + s for s in self.suggestions)
         if mode != "brief":
             context = (self.source_syntax, self.current_view, self.target_vendor,

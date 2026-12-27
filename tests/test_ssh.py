@@ -1,9 +1,12 @@
 """Synthetic transcripts only. Never contact a network."""
+import io
 import subprocess
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from juicenetcli.errors import Error
+from juicenetcli.main import main
 from juicenetcli.model import Support
 from juicenetcli.output import parse_brief
 from juicenetcli.session import Session
@@ -28,6 +31,104 @@ class LabTransport:
 
 
 class SSHTests(unittest.TestCase):
+    def test_connect_diagnostics_before_and_after_identification(self):
+        timeout = subprocess.TimeoutExpired([], 5)
+        version = subprocess.CompletedProcess(
+            [], 0, b"Cisco IOS XE Software, Version 17.9.1\nModel Number : C9200L", b"")
+        for replies, vendor, model in (([timeout], "UNKNOWN", "UNKNOWN"),
+                                       ([version, timeout], "cisco", "C9200L")):
+            err = io.StringIO()
+            with (
+                patch("sys.argv", ["jncli", "connect", "lab.example.invalid", "--syntax", "huawei",
+                                   "--port", "2222", "--ephemeral"]),
+                patch("subprocess.run", side_effect=replies),
+                redirect_stdout(io.StringIO()), redirect_stderr(err)
+            ):
+                self.assertEqual(main(), 1)
+            text = err.getvalue()
+            for expected in ("E2001", "Huawei VRP", "connect", "transport", vendor, model,
+                             "已确认", "可能原因"):
+                self.assertIn(expected, text)
+            self.assertEqual(text.count("lab.example.invalid:2222"), 1)
+
+    def test_pagination_is_not_a_successful_read(self):
+        ssh = OpenSSH("lab.example.invalid")
+        result = subprocess.CompletedProcess([], 0, b"GE0/0/1 192.0.2.1/24 up up\n---- More ----", b"")
+        with patch("subprocess.run", return_value=result), self.assertRaisesRegex(Error, "E4002"):
+            ssh.query("display ip interface brief")
+
+    def test_partial_brief_never_silently_looks_complete(self):
+        t = LabTransport()
+        d = Remote(t)
+        s = Session(d, "cisco")
+        partial = ("Interface IP Address/Mask Physical Protocol VPN\n"
+                   "GE0/0/1 192.0.2.1/24 *down down --\n"
+                   "GE0/0/2 192.0.2.2/24 up --\nGE0/0/3 unassigned up\n")
+        with patch.object(t, "query", return_value=partial):
+            out = s.run("show ip interface brief")
+        self.assertIn("E4002", out)
+        self.assertIn("GE0/0/1", out)
+        self.assertIn("GE0/0/2", s.run(":raw"))
+        self.assertEqual(set(d.snapshot().ports), {"GE0/0/1"})
+        self.assertEqual(d.profile.support("brief"), Support.UNKNOWN)
+        with patch.object(t, "query", side_effect=Error("E4002")), self.assertRaisesRegex(Error, "E4002"):
+            s.run("show ip interface brief")
+        self.assertFalse(d.snapshot().ports)
+        self.assertEqual(s.run(":raw"), "∅")
+        self.assertIn("UNKNOWN", s.summary())
+        s.run("show ip interface brief")
+        self.assertEqual(set(d.snapshot().ports), {"GE0/0/5"})
+        self.assertEqual(d.profile.support("brief"), Support.YES)
+        self.assertFalse(d.inventory_warning)
+
+    def test_brief_rejects_shifted_rows_and_preserves_status_flags(self):
+        raw = ("GE0/0/1 192.0.2.1/24 up up(s) VPN-A\n"
+               "GE0/0/2 192.0.2.2/24 up VPN-B\n"
+               "GE0/0/3 unassigned up\n"
+               "GE0/0/4 192.0.2.4/44 up up\n")
+        self.assertEqual([(r.name, r.protocol) for r in parse_brief(raw, "huawei")],
+                         [("GE0/0/1", "up(s)")])
+        self.assertFalse(parse_brief("Gi0/1 unassigned YES unset administratively down", "cisco"))
+        self.assertFalse(parse_brief("Gi0/2 unassigned YES unset up up trailing", "cisco"))
+
+    def test_config_addresses_and_banner_body(self):
+        raw = filtered_config("hostname Lab\nbanner motd ^C\nhostname Fake\ninterface Vlan999\n^C\n"
+                              "interface Vlan2\n ip address 192.0.2.1 255.255.255.0\n"
+                              " ip address 198.51.100.1 24\n description sensitive\n")
+        self.assertIn("hostname Lab", raw)
+        self.assertIn("192.0.2.1 255.255.255.0", raw)
+        self.assertIn("198.51.100.1 24", raw)
+        self.assertNotIn("Fake", raw)
+        self.assertNotIn("Vlan999", raw)
+        self.assertNotIn("sensitive", raw)
+
+    def test_unreliable_hostname_invalidates_preview(self):
+        transport = LabTransport()
+        session = Session(Remote(transport), "cisco")
+        session.run("en")
+        session.run("conf t")
+        self.assertIn("LAB → New", session.run("hostname New"))
+        with patch.object(transport, "query", return_value="sysname One\nsysname Two"):
+            session.run("do show running-config")
+            self.assertEqual(session.run(":plan"), "∅")
+            with self.assertRaisesRegex(Error, "E3003"):
+                session.run("hostname New")
+        self.assertEqual(session.profile.support("hostname"), Support.UNKNOWN)
+        self.assertEqual(session.device.snapshot().hostname, transport.host)
+        self.assertFalse(session.profile.writable)
+
+    def test_read_only_do_show_uses_only_target_query(self):
+        t = LabTransport()
+        s = Session(Remote(t), "cisco")
+        s.run("en")
+        s.run("conf t")
+        t.log.clear()
+        self.assertIn("GE0/0/5", s.run("do show ip interface brief"))
+        for cmd in ("do configure terminal", "do show version | include foo", ":rollback preview"):
+            with self.assertRaises(Error):
+                s.run(cmd)
+        self.assertEqual(t.log, ["display ip interface brief"])
+
     def test_strict(self):
         with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, b"OK", b"")) as call:
             ssh = OpenSSH("lab.example.invalid")
@@ -49,9 +150,9 @@ class SSHTests(unittest.TestCase):
         ssh = OpenSSH("lab.example.invalid")
         for msg, code in [(b"Host key verification failed.", "E2004"), (b"Permission denied", "E2002"),
                           (b"Connection refused", "E2003")]:
-            with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 255, b"", msg)):
-                with self.assertRaisesRegex(Error, code):
-                    ssh.query("show version")
+            result = subprocess.CompletedProcess([], 255, b"", msg)
+            with patch("subprocess.run", return_value=result), self.assertRaisesRegex(Error, code):
+                ssh.query("show version")
         with patch("subprocess.run", side_effect=subprocess.TimeoutExpired([], 5)) as call:
             with self.assertRaisesRegex(Error, "E2001") as raised:
                 ssh.query("show version")

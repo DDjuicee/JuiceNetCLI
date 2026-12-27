@@ -218,8 +218,10 @@ def commands(plan: Plan, driver: Driver) -> list[str]:
     return [cmd for step in plan.steps for cmd in driver.wrap(plan.scope, [step.command])]
 
 
-def diff(plan: Plan) -> str:
+def diff(plan: Plan, *, reverse: bool = False) -> str:
     op, a, b = plan.intent, plan.before, plan.after
+    if reverse:
+        a, b = b, a
     if not plan.steps:
         return "∅  no change"
     if op.resource == "interface":
@@ -230,6 +232,7 @@ def diff(plan: Plan) -> str:
     if op.resource == "device":
         return f"hostname   {a.hostname} → {b.hostname}"
     if op.resource == "route":
-        return f"{'+' if op.action == 'create' else '-'} {op.target} via {op.value}"
+        added = (op.target, op.value) in b.routes
+        return f"{'+' if added else '-'} {op.target} via {op.value}"
     return "\n".join(f"VLAN {v}   {a.vlans.get(v, '∅')!r} → {b.vlans.get(v, '∅')!r}"
                      for v in sorted(a.vlans.keys() | b.vlans.keys()) if a.vlans.get(v) != b.vlans.get(v))

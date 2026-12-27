@@ -29,8 +29,10 @@ class Workspace:
                              for n, v in self.sessions.items())
         if command in (":new cisco", ":new huawei"):
             self.serial += 1
-            new = Session(Simulator(command.split()[1]), syntax=s.ctx.syntax,
+            new = Session(Simulator(command.split()[1], writable=s.profile.writable and not s.blocked),
+                          syntax=s.ctx.syntax,
                           dry_run=s.dry_run, manual=s.manual, lang=s.lang, journal=s.journal)
+            new.errors = s.errors
             self.sessions[self.serial] = new
             self.active = self.serial
             return new.summary()
@@ -181,9 +183,8 @@ def display(text: str, interactive: bool) -> None:
         return
     height = max(8, shutil.get_terminal_size().lines - 3)
     for i, line in enumerate(text.splitlines()):
-        if interactive and i and i % height == 0:
-            if input("--More-- [Enter / q] ").lower().startswith("q"):
-                break
+        if interactive and i and i % height == 0 and input("--More-- [Enter / q] ").lower().startswith("q"):
+            break
         print(line)
 
 

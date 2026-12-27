@@ -1,7 +1,9 @@
 import unittest
+from unittest.mock import patch
 
 from juicenetcli.audit import Journal
 from juicenetcli.errors import Error
+from juicenetcli.model import Support
 from juicenetcli.session import Session
 from juicenetcli.simulator import Simulator
 
@@ -43,6 +45,54 @@ class RecoveryTests(unittest.TestCase):
             self.s.run(":rollback")
         self.assertEqual(e.exception.d.rollback_state, "failed")
         self.assertNotEqual(self.d.snapshot(), self.before)
+        trace = self.d.trace.copy()
+        # The injected fault is one-shot. An unsafe retry would now appear to succeed.
+        with self.assertRaisesRegex(Error, "E7001"):
+            self.s.run(":rollback")
+        self.assertEqual(self.d.trace, trace)
+
+    def test_preview_is_ordered_and_does_not_consume_undo(self):
+        self.s.run(self.approve)
+        after, trace = self.d.snapshot(), self.d.trace.copy()
+        preview = self.s.run(":rollback preview")
+        self.assertLess(preview.index("port trunk allow-pass vlan 20 30"),
+                        preview.index("undo port trunk allow-pass vlan 40"))
+        self.assertIn("10,40", preview)
+        self.assertEqual(self.d.snapshot(), after)
+        self.assertEqual(self.d.trace, trace)
+        self.s.run(":rollback")
+        self.assertEqual(self.d.snapshot(), self.before)
+
+    def test_rollback_rechecks_capability(self):
+        self.s.run(self.approve)
+        self.d.profile.features["allowed"] = Support.UNKNOWN
+        trace = self.d.trace.copy()
+        for command in (":rollback preview", ":rollback"):
+            with self.assertRaisesRegex(Error, "E3003"):
+                self.s.run(command)
+        self.assertEqual(self.d.trace, trace)
+
+    def test_interrupted_rollback_blocks_further_changes(self):
+        self.s.run(self.approve)
+        with (
+            patch.object(self.d, "execute", side_effect=KeyboardInterrupt),
+            self.assertRaisesRegex(Error, "E6002") as raised,
+        ):
+            self.s.run(":rollback")
+        d = raised.exception.d
+        self.assertEqual((d.configuration_state, d.rollback_state), ("unknown", "unconfirmed"))
+        self.assertIsNone(self.s.expected)
+        for command in (":rollback", "description blocked"):
+            with self.assertRaisesRegex(Error, "E7001"):
+                self.s.run(command)
+
+    def test_rollback_refuses_revoked_access_even_after_preview(self):
+        self.s.run(self.approve)
+        self.s.run(":rollback preview")
+        self.d.profile.writable = False
+        with self.assertRaisesRegex(Error, "E7001"):
+            self.s.run(":rollback")
+        self.assertEqual(self.d.snapshot(), self.s.undos[-1].after)
 
     def test_disconnect(self):
         self.d.fault = "disconnect"
@@ -69,6 +119,8 @@ class RecoveryTests(unittest.TestCase):
     def test_stale_rollback(self):
         self.s.run(self.approve)
         self.d.state.hostname = "External"
+        with self.assertRaisesRegex(Error, "E6003"):
+            self.s.run(":rollback preview")
         with self.assertRaisesRegex(Error, "E6003"):
             self.s.run(":rollback")
         self.assertEqual(self.d.state.hostname, "External")
@@ -132,6 +184,26 @@ class RecoveryTests(unittest.TestCase):
         session.run("conf t")
         with self.assertRaisesRegex(Error, "E7001"):
             session.run("vlan 20")
+
+    def test_unavailable_audit_during_read_and_rollback(self):
+        self.s.run(self.approve)
+        self.s.journal.close()
+        with self.assertRaisesRegex(Error, "E7004"):
+            self.s.run(":audit")
+        with self.assertRaisesRegex(Error, "E7001"):
+            self.s.run("description blocked")
+        with self.assertRaisesRegex(Error, "E7004") as raised:
+            self.s.run(":rollback")
+        d = raised.exception.d
+        self.assertEqual((d.configuration_state, d.rollback_state), ("restored", "verified"))
+        self.assertEqual(self.d.snapshot(), self.before)
+        self.assertFalse(self.s.undos)
+        self.assertTrue(self.s.blocked)
+
+    def test_inventory_read_failure_is_diagnostic(self):
+        self.s.journal.close()
+        with self.assertRaisesRegex(Error, "E7004"):
+            self.s.journal.devices()
 
     def test_virtual_mode_no_bypass(self):
         self.s.run(":discard")

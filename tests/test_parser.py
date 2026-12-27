@@ -1,10 +1,9 @@
 import unittest
 
 from juicenetcli.errors import Error, clean
-from juicenetcli.model import Context
-from juicenetcli.parser import parse, vlan_set, offers
+from juicenetcli.model import Context, Port, Profile, State
+from juicenetcli.parser import offers, parse, vlan_set
 from juicenetcli.views import navigate
-from juicenetcli.model import Profile, State, Port
 
 
 class ParserTests(unittest.TestCase):

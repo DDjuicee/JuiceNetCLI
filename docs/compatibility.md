@@ -8,7 +8,8 @@
 | show running-config | display current-configuration | query config | L1 / 敏感读 | Cisco 特权视图，核对原生回显 | 通过 | 未测 | SSH 仅保留白名单字段 |
 | show vlan | display vlan | query vlans | L1 / 读 | 核对端口归属 | 通过 | 未测 | SSH 原生输出 |
 | show interfaces | display interface | query ports | L1 / 读 | 核对端口层级及配置 | 通过 | 未测 | 无实时物理链路仿真 |
-| show ip interface brief | display ip interface brief | query brief | L1 / 读 | 验证接口、地址和缺失字段 | 通过 | 未测 | SSH 只转换可识别行；华为多余列忽略，:raw 查看原文 |
+| show ip interface brief | display ip interface brief | query brief | L1 / 读 | 验证接口、地址和状态列 | 通过 | 未测 | 允许华为 VPN 尾列。残缺行触发清单 UNKNOWN，:raw 查看脱敏原文 |
+| do show … | display … | 配置视图查询 | L1 / 读 | Cisco 全局、接口、VLAN 视图下复用上面六类查询，保留当前视图 | 通过 | 未测 | 仅 Cisco 输入，不透传 do 后面的命令 |
 | show ip route | display ip routing-table | query routes | L1 / 读 | 核对静态路由 | 通过 | 未测 | 不保证路由已安装到转发表 |
 | hostname Lab | sysname Lab | device.hostname | L1 / 中 | 全局视图，回读设备名和提示符 | 通过 | 未测 | SSH 仅支持部分预览 |
 | vlan 10 | vlan 10 | create vlan | L1 / 中 | 1–4094，回读 VLAN 库 | 通过 | 未测 | 实际可用 ID 受平台限制 |
@@ -22,7 +23,7 @@
 | switchport trunk allowed vlan remove 20,30 | undo port trunk allow-pass vlan 20 30 | remove allowed | L3 / 高 | Trunk，回读并支持反向补偿 | 通过 | 未测 | 影响业务流量 |
 | switchport trunk allowed vlan 10,40 | 先 add 40，后 undo 20 30，具体取决于原列表 | replace allowed | L3 / 高或中 | 单向，原列表 10、20、30，验证精确集合 | 通过 | 未测 | 有移除时高风险，临时扩大集合 |
 | switchport trunk native vlan 10 | port trunk pvid vlan 10 | set native | L3 / 高 | VLAN 已创建且放行，回读 PVID | 通过 | 未测 | 未验证标签策略及对端 |
-| description Lab | description Lab | set description | L1 / 中 | 接口视图，回读内容 | 通过 | 未测 | 可打印文本最多 80 字符 |
+| description Lab | description Lab | set description | L1 / 中 | 接口视图，回读内容 | 通过 | 未测 | 可打印文本最多 80 字符，敏感赋值由安全策略拒绝 |
 | shutdown / no shutdown | shutdown / undo shutdown | set enabled | L1 / 高或中 | 关闭需确认，核对管理状态 | 通过 | 未测 | 保护管理接口 |
 | ip address 198.51.100.1 255.255.255.0 | ip address 198.51.100.1 24 | set address | L1 / 中或高 | 三层口，掩码和网段检查 | 通过 | 未测 | 单一主地址，替换或删除高风险 |
 | ip route 203.0.113.0 255.255.255.0 198.51.100.2 | ip route-static 203.0.113.0 24 198.51.100.2 | create route | L3 / 中 | 下一跳直连，回读前缀与下一跳 | 通过 | 未测 | 不仿真 AD、优先级或 ECMP |

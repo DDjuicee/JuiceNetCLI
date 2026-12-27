@@ -1,24 +1,24 @@
 """User-facing virtual session. Planning, approval and execution are distinct operations."""
 from __future__ import annotations
 
-from collections import deque
 import re
+from collections import deque
 from secrets import token_hex
 from uuid import uuid4
 
 from .audit import Journal
 from .drivers import Driver
 from .errors import Error, clean
-from .executor import Device, execute, rollback, verify
-from .model import Context, Intent, Plan, SYNTAX, State
-from .output import simulated, parse_brief, brief
+from .executor import Device, check_rollback, execute, rollback, verify
+from .model import SYNTAX, Context, Intent, Plan, State
+from .output import brief, simulated
 from .parser import offers, parse
 from .planner import commands, diff, plan_change
 from .views import navigate
 
 MANAGEMENT = (
     ":help", ":syntax cisco", ":syntax huawei", ":syntax native", ":device info", ":capabilities",
-    ":compatibility", ":history", ":plan", ":diff", ":verify", ":rollback", ":alternative",
+    ":compatibility", ":history", ":plan", ":diff", ":verify", ":rollback", ":rollback preview", ":alternative",
     ":discard", ":raw", ":audit", ":lang zh", ":lang en", ":errors brief", ":errors standard",
     ":errors debug", ":fault", ":sessions", ":new cisco", ":new huawei", ":use", ":disconnect", ":exit",
 )
@@ -52,9 +52,14 @@ class Session:
         self.alternative = ""
         self.raw = ""
         self.closed = False
-        self.blocked = False
+        self.audit_failed = False
+        self.recovery_failed = False
         self.ssh_preview = ""
         self.event("open")
+
+    @property
+    def blocked(self) -> bool:
+        return self.audit_failed or self.recovery_failed
 
     def tr(self, zh: str, en: str) -> str:
         return zh if self.lang == "zh" else en
@@ -81,7 +86,7 @@ class Session:
                                 plan.intent.resource if plan else "", plan.risk if plan else "",
                                 result, correlation)
         except Error:
-            self.blocked = True
+            self.audit_failed = True
             raise
 
     def complete(self, prefix: str) -> list[str]:
@@ -111,8 +116,10 @@ class Session:
             op = parse(line, self.ctx)
             return clean(self.dispatch(op))
         except Error as exc:
-            if exc.d.error_code == "E6002":
-                self.blocked = True
+            if exc.d.error_code == "E7004":
+                self.audit_failed = True
+            if exc.d.error_code == "E6002" or exc.d.configuration_state in ("unknown", "partial"):
+                self.recovery_failed = True
                 self.expected = None
             if op and exc.d.source_span == (0, 0):
                 exc.d.source_span = op.span
@@ -182,8 +189,6 @@ class Session:
             execute(self.device, plan)
         except Error as exc:
             exc.d.compatibility_level, exc.d.risk_level = plan.level, plan.risk
-            if exc.d.configuration_state in ("unknown", "partial"):
-                self.blocked = True
             raise
         self.undos.append(plan)
         self.expected = plan.after
@@ -197,8 +202,10 @@ class Session:
 
     def query(self, key: str) -> str:
         cmd = self.driver.query(key)
-        self.event("query." + key)
         self.raw = ""
+        if key == "config":
+            self.ssh_preview = ""
+        self.event("query." + key)
         if self.device.simulation:
             state = self.device.snapshot()
             self.raw = simulated(key, state, self.profile, self.profile.vendor)
@@ -207,10 +214,46 @@ class Session:
         else:
             self.raw = clean(self.device.read(key))
             output, label = self.raw, self.tr("原生输出，未转换", "native output, untranslated")
-            if key == "brief" and (rows := parse_brief(self.raw, self.profile.vendor)):
-                output = brief(rows, self.ctx.syntax)
-                label = self.tr("已解析行，缺失字段为 ?，:raw 查看原文", "parsed rows, ? unknown, :raw for original")
+            if key == "brief":
+                if self.device.brief_rows:
+                    output = brief(self.device.brief_rows, self.ctx.syntax)
+                    label = self.tr("已解析行，缺失字段为 ?，:raw 查看原文", "parsed rows, ? unknown, :raw for original")
+                if self.device.inventory_warning:
+                    label += " · " + self.device.inventory_warning
         return f"[{label}] {cmd}\n{output}"
+
+    def undo_last(self, *, preview: bool) -> str:
+        # Audit outages allow recovery. A failed or uncertain recovery never allows a blind retry.
+        if self.dry_run or self.pending or not self.device.simulation or self.recovery_failed:
+            raise Error("E7001")
+        if not self.undos:
+            raise Error("E7001" if self.blocked else "E6004")
+        plan = self.undos[-1]
+        if preview:
+            check_rollback(self.device, plan)
+            lines = [self.tr("SIM · 回滚预览，未修改", "SIM · rollback preview, unchanged"),
+                     diff(plan, reverse=True)]
+            for step in reversed(plan.steps):
+                lines.extend(self.driver.wrap(plan.scope, list(step.inverse)))
+            return "\n".join(lines)
+
+        audit_error = None
+        try:
+            self.event("rollback", plan)
+        except Error as exc:
+            audit_error = exc
+        rollback(self.device, plan)
+        self.expected = self.undos.pop().before
+        self.ctx = Context(self.ctx.syntax)
+        self.last = None
+        try:
+            self.event("restored", plan)
+        except Error as exc:
+            audit_error = audit_error or exc
+        if audit_error:
+            audit_error.d.configuration_state, audit_error.d.rollback_state = "restored", "verified"
+            raise audit_error
+        return self.tr("SIM · 回滚成功，已验证 · user", "SIM · rollback verified · user")
 
     def manage(self, line: str) -> str:
         if line in (":exit", ":disconnect"):
@@ -218,8 +261,8 @@ class Session:
             return ""
         if line == ":help":
             return ("\n".join(MANAGEMENT) + "\n:apply <code>   ·   ? / Tab\n" +
-                    self.tr(":rollback 只撤销最近一次已验证变更",
-                            ":rollback undoes only the last verified change"))
+                    self.tr(":rollback 只撤销最近一次已验证变更，可先用 :rollback preview 查看",
+                            ":rollback undoes only the last verified change. Inspect with :rollback preview"))
         if line == ":device info":
             return self.summary()
         if line == ":capabilities":
@@ -268,29 +311,8 @@ class Session:
                 raise Error("E6004")
             verify(self.device, self.expected)
             return self.tr("SIM · 已回读验证", "SIM · verified by readback")
-        if line == ":rollback":
-            if self.dry_run or self.pending or not self.device.simulation:
-                raise Error("E7001")
-            if not self.undos:
-                raise Error("E7001" if self.blocked else "E6004")
-            plan = self.undos[-1]
-            audit_error = None
-            try:
-                self.event("rollback", plan)
-            except Error as exc:
-                audit_error = exc
-            rollback(self.device, plan)
-            self.expected = self.undos.pop().before
-            self.ctx = Context(self.ctx.syntax)
-            self.last = None
-            try:
-                self.event("restored", plan)
-            except Error as exc:
-                audit_error = audit_error or exc
-            if audit_error:
-                audit_error.d.configuration_state, audit_error.d.rollback_state = "restored", "verified"
-                raise audit_error
-            return self.tr("SIM · 回滚成功，已验证 · user", "SIM · rollback verified · user")
+        if line in (":rollback", ":rollback preview"):
+            return self.undo_last(preview=line == ":rollback preview")
         if line in (":lang zh", ":lang en"):
             self.lang = line.split()[1]
             return self.lang

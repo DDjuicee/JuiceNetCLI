@@ -1,15 +1,16 @@
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from importlib.util import find_spec
+from pathlib import Path
 
 from juicenetcli.audit import Journal
 from juicenetcli.errors import Error
 from juicenetcli.session import Session
 from juicenetcli.simulator import Simulator
-from juicenetcli.terminal import Workspace
+from juicenetcli.terminal import Workspace, reader
 
 ROOT = Path(__file__).parents[1]
 
@@ -20,7 +21,7 @@ class TerminalTests(unittest.TestCase):
             result = subprocess.run([sys.executable, "-m", "juicenetcli", *args], cwd=ROOT,
                                     env={**os.environ, "JNCLI_HOME": home,
                                          "PYTHONPATH": str(ROOT / "src"), "PYTHONUTF8": "1"},
-                                    input=data, encoding="utf8", capture_output=True, timeout=15)
+                                    input=data, encoding="utf8", capture_output=True, timeout=15, check=False)
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         return result.stdout + result.stderr
@@ -80,6 +81,55 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(w.current.ctx.view, "vlan")
         w.send(":disconnect")
         self.assertEqual(w.current.profile.vendor, "huawei")
+
+    def test_new_simulator_preserves_read_only_and_diagnostic_mode(self):
+        workspace = Workspace(Session(Simulator("cisco", writable=False)))
+        workspace.send(":errors brief")
+        workspace.send(":new huawei")
+        self.assertEqual(workspace.current.errors, "brief")
+        workspace.send("en")
+        workspace.send("conf t")
+        with self.assertRaisesRegex(Error, "E7001"):
+            workspace.send("vlan 90")
+        self.assertFalse(workspace.current.device.trace)
+
+    def test_sensitive_descriptions_are_not_echoed(self):
+        for line in ("description password example-value", "description token=example-value",
+                     "description username example-value", "description Lab secret example-value"):
+            with self.subTest(line=line):
+                out = self.launch("simulate", "--vendor", "cisco", "--errors", "debug", status=1,
+                                  data="en\nconf t\nint gi0/1\n" + line + "\n")
+                self.assertIn("E7002", out)
+                self.assertNotIn("example-value", out)
+
+    def test_demo_without_source_files(self):
+        for target, expected in (("huawei", "port default vlan 10"),
+                                 ("cisco", "switchport access vlan 20")):
+            out = self.launch("demo", "--vendor", target)
+            self.assertIn(expected, out)
+            self.assertIn("已回读验证", out)
+            self.assertIn("回滚成功", out)
+
+    @unittest.skipUnless(find_spec("prompt_toolkit"), "optional terminal dependency")
+    def test_prompt_toolkit_completion_history_and_ctrl_z(self):
+        from prompt_toolkit.application import create_app_session
+        from prompt_toolkit.document import Document
+        from prompt_toolkit.input import create_pipe_input
+        from prompt_toolkit.output import DummyOutput
+
+        with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+            workspace = Workspace(Session(Simulator("cisco")))
+            read = reader(workspace)
+            terminal = read.__self__
+            pipe.send_text("description password example-value\r")
+            read("> ")
+            self.assertEqual(terminal.history.get_strings(), ["[redacted]"])
+            workspace.send("enable")
+            workspace.send("conf t")
+            matches = terminal.completer.get_completions(Document("do sh ip "), None)
+            self.assertEqual([match.text for match in matches], ["interface", "route"])
+            pipe.send_text("\x1a")
+            self.assertEqual(read("# "), "end")
 
     def test_no_credentials(self):
         s = Session(Simulator("cisco"))

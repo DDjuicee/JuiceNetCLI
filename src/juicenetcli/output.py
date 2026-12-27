@@ -16,28 +16,56 @@ class Row:
     protocol: str
 
 
-def parse_brief(raw: str, vendor: Vendor) -> list[Row]:
-    rows = []
+_PORT = re.compile(r"[a-zA-Z][\w./:-]*\d")
+_STATUS = re.compile(r"\*?(?:up|down)(?:\([a-z]+\))*", re.IGNORECASE)
+
+
+def _brief_row(cols: list[str], vendor: Vendor) -> Row | None:
+    if len(cols) < 4:
+        return None
+    name, address = cols[:2]
+    if address.casefold() != "unassigned":
+        try:
+            IPv4Interface(address)
+        except ValueError:
+            return None
+    if vendor == "cisco":
+        # Interface IP-Address OK? Method Status Protocol
+        if len(cols) < 6 or cols[2].casefold() not in ("yes", "no"):
+            return None
+        physical, protocol = " ".join(cols[4:-1]), cols[-1]
+        if physical.casefold() != "administratively down" and not _STATUS.fullmatch(physical):
+            return None
+    else:
+        # VRP may append a VPN column. Never infer missing status fields from its value.
+        physical, protocol = cols[2:4]
+        if not _STATUS.fullmatch(physical):
+            return None
+    if not _STATUS.fullmatch(protocol):
+        return None
+    return Row(name, address, physical, protocol)
+
+
+def parse_inventory(raw: str, vendor: Vendor) -> tuple[list[Row], int]:
+    """Return recognized interfaces and a count of malformed or duplicate data rows."""
+    rows: list[Row] = []
+    seen = set()
+    skipped = 0
     for line in raw.splitlines():
         cols = line.split()
-        if len(cols) < 4 or cols[0].lower() in ("interface", "physical", "protocol"):
+        if not cols or not _PORT.fullmatch(cols[0]):
             continue
-        if not re.fullmatch(r"[a-zA-Z][\w./:-]*\d", cols[0]):
+        row = _brief_row(cols, vendor)
+        if row is None or row.name.casefold() in seen:
+            skipped += 1
             continue
-        try:
-            if cols[1].lower() != "unassigned":
-                IPv4Interface(cols[1])
-        except ValueError:
-            continue
-        if vendor == "cisco":
-            if len(cols) < 6:
-                continue
-            rows.append(Row(cols[0], cols[1], " ".join(cols[4:-1]), cols[-1]))
-        else:
-            if len(cols) < 4:
-                continue
-            rows.append(Row(cols[0], cols[1], cols[2], cols[3]))
-    return rows
+        seen.add(row.name.casefold())
+        rows.append(row)
+    return rows, skipped
+
+
+def parse_brief(raw: str, vendor: Vendor) -> list[Row]:
+    return parse_inventory(raw, vendor)[0]
 
 
 def brief(rows: list[Row], syntax: Vendor) -> str:

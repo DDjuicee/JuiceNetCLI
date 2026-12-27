@@ -3,7 +3,7 @@ import unittest
 from juicenetcli.errors import Error
 from juicenetcli.model import Context, Support
 from juicenetcli.parser import parse
-from juicenetcli.planner import plan_change, diff
+from juicenetcli.planner import diff, plan_change
 from juicenetcli.simulator import Simulator
 
 

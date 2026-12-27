@@ -1,6 +1,6 @@
+import tomllib
 import unittest
 from pathlib import Path
-import tomllib
 
 from juicenetcli import __version__
 

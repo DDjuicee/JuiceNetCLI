@@ -1,24 +1,24 @@
 """Read-only SSH exec transport. Only allowlisted queries ever reach OpenSSH."""
 from __future__ import annotations
 
+import re
+import subprocess
 from copy import deepcopy
 from ipaddress import IPv6Address
 from pathlib import Path
-import re
-import subprocess
 from typing import Protocol
 
 from .drivers import Driver
 from .errors import Error, clean
 from .model import Intent, Port, Profile, State, Support
-from .output import parse_brief
+from .output import Row, parse_inventory
 from .parser import QUERIES
 
 ALLOWED = frozenset(q for group in QUERIES.values() for q in group.values())
 REJECT = re.compile(
     r"(?im)^\s*(?:% *(?:invalid|incomplete|ambiguous|authorization|access denied|error|unrecognized)|"
     r"error:|unrecognized command|permission denied|command authorization failed)")
-PAGER = re.compile(r"-+\s*more\s*-+", re.I)
+PAGER = re.compile(r"-+\s*more\s*-+", re.IGNORECASE)
 SSH_CAUSES = {
     "E2001": ("目标可能未开机或地址不可达 / host may be down or unreachable",
               "SSH 服务可能未启用 / SSH service may be disabled",
@@ -37,7 +37,8 @@ SSH_CAUSES = {
 
 
 def ssh_error(code: str, destination: str, hints: tuple[str, ...] = ()) -> Error:
-    err = Error(code, destination, hints=hints or ("核实地址、端口、授权账户和主机指纹",))
+    err = Error(code, hints=hints or ("核实地址、端口、授权账户和主机指纹",))
+    err.d.destination = destination
     err.d.possible_causes = SSH_CAUSES.get(code, ())
     return err
 
@@ -60,7 +61,7 @@ class OpenSSH:
                 not 1 <= port <= 65535 or not 1 <= timeout <= 120):
             raise Error("E1003", "host / port 1–65535 / timeout 1–120")
         self.host, self.timeout = host, timeout
-        self.destination = f"{host}:{port}"
+        self.destination = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
         args = ["ssh", "-F", "none", "-T", "-o", "StrictHostKeyChecking=yes",
                 "-o", "BatchMode=yes", "-o", "UpdateHostKeys=no", "-o", "ForwardAgent=no",
                 "-o", "ClearAllForwardings=yes", "-o", "PreferredAuthentications=publickey",
@@ -109,8 +110,8 @@ class OpenSSH:
 
 
 def identify(version: str) -> Profile:
-    cisco = re.search(r"Cisco IOS(?:[ -]XE)? Software", version, re.I)
-    huawei = re.search(r"Huawei Versatile Routing Platform|VRP \(R\) software", version, re.I)
+    cisco = re.search(r"Cisco IOS(?:[ -]XE)? Software", version, re.IGNORECASE)
+    huawei = re.search(r"Huawei Versatile Routing Platform|VRP \(R\) software", version, re.IGNORECASE)
     if bool(cisco) == bool(huawei):
         raise Error("E3003", "IOS / VRP identity")
     vendor = "cisco" if cisco else "huawei"
@@ -132,6 +133,27 @@ def identify(version: str) -> Profile:
                    evidence="SSH · observed queries only")
 
 
+def _outside_banners(text: str):
+    """Skip common delimited banners. Stop if a banner has no observable boundary."""
+    delimiter = ""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if delimiter:
+            if stripped.endswith(delimiter):
+                delimiter = ""
+            continue
+        match = re.match(r"(?i)^(?:banner\s+\S+|header\s+\S+\s+information)(?:\s+(.*))?$", stripped)
+        if not match:
+            yield line
+            continue
+        body = match.group(1)
+        if not body:
+            return
+        marker = body[:2] if body.startswith("^") else body[0]
+        if not body[len(marker):].endswith(marker):
+            delimiter = marker
+
+
 def filtered_config(text: str) -> str:
     """Only show a narrow projection. Blank out free-form values, banners and secret bodies."""
     safe = re.compile(r"(?i)^(?:interface [\w./:-]+|vlan [0-9]+|(?:hostname|sysname) [\w.-]+|"
@@ -142,7 +164,7 @@ def filtered_config(text: str) -> str:
                       r"switchport trunk allowed vlan (?:none|(?:(?:add|remove) )?[0-9,-]+)|"
                       r"port trunk pvid vlan [0-9]+|"
                       r"(?:undo )?port trunk allow-pass vlan [0-9]+(?: (?:to )?[0-9]+)*)$")
-    rows = [line for line in text.splitlines() if safe.fullmatch(line.strip())]
+    rows = [line for line in _outside_banners(text) if safe.fullmatch(line.strip())]
     return "[filtered / 仅显示白名单字段]\n" + "\n".join(rows)
 
 
@@ -161,22 +183,15 @@ class Remote:
                 if exc.d.error_code not in ("E3003", "E4002", "E5002") or probe == "display version":
                     raise
         self.state = State(transport.host)
+        self.brief_rows: list[Row] = []
         self.inventory_warning = ""
-        try:
-            self.read("brief")
-        except Error as exc:
-            if exc.d.error_code.startswith("E2"):
-                raise
-            self.inventory_warning = exc.d.error_code + " · inventory UNKNOWN"
-        try:
-            cfg = self.read("config")
-            keyword = "hostname" if self.profile.vendor == "cisco" else "sysname"
-            names = re.findall(rf"(?m)^{keyword} ([\w.-]+)$", cfg)
-            if len(names) == 1:
-                self.state.hostname = names[0]
-        except Error as exc:
-            if exc.d.error_code.startswith("E2"):
-                raise
+        for key in ("brief", "config"):
+            try:
+                self.read(key)
+            except Error as exc:
+                # An unavailable optional query must not hide a transport or policy failure.
+                if exc.d.error_code not in ("E4002", "E5002"):
+                    raise
 
     def snapshot(self) -> State:
         return deepcopy(self.state)
@@ -184,35 +199,53 @@ class Remote:
     def read(self, key: str) -> str:
         if key not in QUERIES[self.profile.vendor]:
             raise Error("E7002")
+        # Invalidate old evidence before refreshing it, including when the query fails.
+        self.profile.features[key] = Support.UNKNOWN
+        if key == "brief":
+            self.state.ports.clear()
+            self.brief_rows = []
+            self.inventory_warning = "E4002 · inventory UNKNOWN"
+        elif key == "config":
+            self.profile.features["hostname"] = Support.UNKNOWN
+            self.state.hostname = self.transport.host
         try:
             text = self.transport.query(QUERIES[self.profile.vendor][key])
         except Error as exc:
+            exc.d.target_vendor = self.profile.vendor
+            exc.d.target_model = self.profile.model
+            exc.d.target_os_version = self.profile.os_version
+            if key == "brief":
+                self.inventory_warning = exc.d.error_code + " · inventory UNKNOWN"
             if exc.d.error_code.startswith("E2"):
                 self.connected = False
             raise
         if key == "brief":
-            rows = parse_brief(text, self.profile.vendor)
-            self.state.ports = {row.name: Port(0) for row in rows}
-            if not rows:
-                self.profile.features[key] = Support.UNKNOWN
-                self.inventory_warning = "E4002 · inventory UNKNOWN"
+            self.brief_rows, skipped = parse_inventory(text, self.profile.vendor)
+            self.state.ports = {row.name: Port(0) for row in self.brief_rows}
+            if skipped:
+                self.inventory_warning += f" · skipped {skipped}"
+            if not self.brief_rows or skipped:
                 return text
             self.inventory_warning = ""
+        elif key == "config":
+            text = filtered_config(text)
+            keyword = "hostname" if self.profile.vendor == "cisco" else "sysname"
+            names = re.findall(rf"(?im)^{keyword} ([\w.-]+)$", text)
+            if len(names) == 1:
+                self.state.hostname = names[0]
+                self.profile.features["hostname"] = Support.MAYBE
         self.profile.features[key] = Support.YES
-        return filtered_config(text) if key == "config" else text
+        return text
 
     def preview(self, op: Intent) -> str:
         # No synthetic baseline, no generic passthrough, no execution route.
         if op.resource != "device" or op.prop != "hostname":
             raise Error("E3003", f"{op.prop or op.resource} · SSH read-only", hints=(":capabilities",))
-        c = self.profile.vendor == "cisco"
-        cfg = self.read("config")
-        keyword = "hostname" if c else "sysname"
-        old = re.findall(rf"(?m)^{keyword} ([\w.-]+)$", cfg)
-        if len(old) != 1:
-            raise Error("E3003", keyword)
+        self.read("config")
+        if self.profile.support("hostname") != Support.MAYBE:
+            raise Error("E3003", "hostname / sysname")
+        old = self.state.hostname
         driver = Driver(self.profile.vendor)
-        self.profile.features["hostname"] = Support.MAYBE
-        delta = driver.hostname(str(op.value)) if op.value != old[0] else "∅"
-        return (f"SSH DRY-RUN · L3 · CONDITIONAL · write blocked\n{old[0]} → {op.value}\n"
+        delta = driver.hostname(str(op.value)) if op.value != old else "∅"
+        return (f"SSH DRY-RUN · L3 · CONDITIONAL · write blocked\n{old} → {op.value}\n"
                 f"{delta}\nUNKNOWN · permissions / activation / rollback")

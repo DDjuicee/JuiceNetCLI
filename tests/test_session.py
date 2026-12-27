@@ -34,6 +34,31 @@ class SessionTests(unittest.TestCase):
         with self.assertRaisesRegex(Error, "E1002"):
             s.run("shutdown")
 
+    def test_do_show_stays_in_configuration_view(self):
+        s = Session(Simulator("huawei"), "cisco")
+        run(s, "en", "conf t", "vlan 55")
+        self.assertIn("55", s.run("do show vlan"))
+        run(s, "exit", "int ge0/0/1")
+        before = s.ctx
+        self.assertIn("display ip interface brief", s.run("do sh ip int br"))
+        self.assertEqual(s.ctx, before)
+        self.assertIn("show", s.complete("do "))
+        self.assertEqual(s.complete("do sh ip "), ["interface", "route"])
+        with self.assertRaises(Error):
+            s.run("do shutdown")
+        self.assertIsNone(s.pending)
+        self.assertTrue(s.device.state.ports[before.target].enabled)
+
+    def test_sensitive_values_stay_out_of_history_and_device(self):
+        s = Session(Simulator("huawei"))
+        run(s, "sys", "int ge0/0/1", "description username-lab")
+        with self.assertRaisesRegex(Error, "E7002") as err:
+            s.run("description password example-value")
+        self.assertNotIn("example-value", err.exception.d.render("en", "debug"))
+        self.assertNotIn("example-value", s.run(":history"))
+        self.assertNotIn("example-value", s.run("display current-configuration"))
+        self.assertEqual(s.device.state.ports[s.ctx.target].description, "username-lab")
+
     def test_confirm(self):
         s = Session(Simulator("huawei", trunk=True), "cisco")
         run(s, "en", "conf t", "int ge0/0/2", "sw tr al vlan 10,40")

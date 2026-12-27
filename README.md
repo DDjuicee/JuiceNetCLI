@@ -7,9 +7,9 @@ DDjuice · JuiceNet · 0.1.0 · Python 3.11+
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前发布范围**　模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。作者尚未选择开源许可证，本版本未对外发布。
+**当前范围**　0.1.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，也未正式发布软件包。
 
-[兼容矩阵](docs/compatibility.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
+[兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
 ## 1　安装
 
@@ -40,6 +40,15 @@ python -m pip install --no-index --no-deps dist/juicenetcli-0.1.0-py3-none-any.w
 下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
 
 ## 2　马上试一遍
+
+安装后可在任意目录运行内置演示。`--vendor` 指定目标模拟器，输入语法自动选择另一厂商。默认目标为华为。
+
+```sh
+jncli demo
+juicenetcli demo --vendor cisco
+```
+
+演示会创建 VLAN、为端口分配 VLAN、回读并预览回滚，最后撤销端口分配，再次核对状态。VLAN 本身仍保留到会话结束。演示只使用内存，不连接设备，不创建本地审计文件，也不依赖源码目录。
 
 Windows 可以双击项目中的 `JuiceNetCLI.cmd` 打开模拟器菜单。已有 Python 3.11+ 时也能从源码直接启动，菜单会优先使用项目虚拟环境。输入 `:exit` 退出程序，`:help` 查看命令，`:device info` 查看当前设备与视图。
 
@@ -89,6 +98,8 @@ display vlan
 VLAN 20 应包含 GigabitEthernet0/1。接口编号绑定目标清单。两台模拟设备各有 4 个端口，1、2 为二层 Access，3 为可配置 IPv4 的三层口，4 为受保护的管理接口。Cisco 接口可缩写为 Gi0/1，华为为 GE0/0/1。程序不会自行推断两个编号之间的映射。
 
 ### 用脚本演示和复测
+
+以下六个文件随源码提供。在项目根目录运行，或通过 `--file` 指定脚本的完整路径。
 
 ```sh
 jncli simulate --vendor huawei --syntax cisco --file examples/cisco-to-huawei.jncli
@@ -158,13 +169,20 @@ flowchart TD
 | --- | --- |
 | `:syntax cisco` / `:syntax huawei` / `:syntax native` | 切换后重置到用户视图，保留设备状态。待确认计划或预览需先丢弃 |
 | `:new cisco` / `:new huawei` / `:sessions` / `:use 1` | 新建独立模拟器、列出和切换会话 |
-| `:plan` / `:diff` / `:verify` / `:rollback` | 查看最近计划、差异和回读基线。`:rollback` 只撤销最近一次已验证变更 |
+| `:plan` / `:diff` / `:verify` | 查看最近计划和差异，或比对已验证的状态 |
+| `:rollback preview` / `:rollback` | 查看反向差异和目标命令，或撤销最近一次已验证变更。成功后回到用户视图 |
 | `:capabilities` / `:compatibility` / `:raw` | 能力、等级、上次查询的脱敏原生结果 |
 | `:history` / `:audit` | 会话历史和最近的审计事件 |
 | `:lang en` / `:lang zh` / `:errors brief` / `:errors standard` / `:errors debug` | 诊断语言和显示级别，默认为中文标准模式 |
 | `:disconnect` / `:exit` | 关闭当前设备或结束整个工作区 |
 
 错误码按阶段分组。E1 表示输入，E2 表示连接，E3 表示能力和冲突，E4 表示引擎限制，E5 表示执行，E6 表示验证与回滚，E7 表示策略，E9 表示内部异常。详见[错误码](docs/error-codes.md)。
+
+### 实验中常见的边界
+
+- Cisco 全局、接口和 VLAN 视图下可用 `do show vlan` 或 `do show ip interface brief` 查询，当前视图保持不变。`do` 只接受已有的 `show` 查询。
+- Access 口绑定其他 VLAN 后，需先显式恢复到 VLAN 1 才能切换为 Trunk。已配置的 Trunk 暂不支持切回 Access。移除当前 PVID 时请先检查 W3002 和对端设置。
+- `:rollback preview` 不消耗撤销记录。执行 `:rollback` 时会重新检查权限、能力和快照。若回滚失败或状态无法确认，应停止变更并检查实际状态。
 
 ## 5　授权设备的只读 SSH
 
@@ -181,12 +199,15 @@ jncli capabilities --vendor huawei
 
 真实设备不开放写入，即使没有指定 `--dry-run`。能从配置白名单识别唯一现有设备名时可预览改名，其余配置会保守拒绝。未实现在线提权、真实回滚、配置保存、许可证和硬件资源全量发现。配置回显仅保留有限白名单字段。不要把模拟验证状态当作设备选型建议。
 
+IP 摘要中若发现残缺、重复或无法识别状态的接口行，会显示 E4002 和 `inventory UNKNOWN`。可用 `:raw` 对照脱敏回显。摘要查询失败会清空旧清单，避免继续使用过期数据。即使所有行都能解析，IP 摘要也可能没有列出全部二层端口。
+
 数据目录默认是用户主目录下的 `.juicenetcli`，可通过 `JNCLI_HOME` 调整。`--ephemeral` 使用内存日志。审计范围和保留策略见 [SECURITY.md](SECURITY.md)。
 
 ## 6　参与开发
 
 ```sh
 python -m pip install -e ".[dev,terminal]"
+python -m ruff check src tests
 python -m pytest -q
 python -m build
 ```

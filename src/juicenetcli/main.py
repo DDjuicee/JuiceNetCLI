@@ -1,5 +1,6 @@
 """Command-line entry points for JuiceNetCLI."""
 import argparse
+import json
 import os
 import sys
 from contextlib import ExitStack
@@ -25,6 +26,11 @@ def arguments() -> argparse.ArgumentParser:
     demo = sub.add_parser("demo", help="Run a self-contained, in-memory cross-vendor lab")
     demo.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     demo.add_argument("--lang", choices=("zh", "en"), default="zh")
+    replay = sub.add_parser("replay", help="Check sanitized UTF-8 outputs offline and print JSON")
+    replay.add_argument("--vendor", choices=("cisco", "huawei"), required=True, help="Expected vendor")
+    replay.add_argument("--version-file", type=Path, required=True, help="Version output")
+    replay.add_argument("--brief-file", type=Path, required=True, help="IP interface summary")
+    replay.add_argument("--config-file", type=Path, help="Optional sanitized configuration excerpt")
     sim = sub.add_parser("simulate", help="Stateful in-memory lab")
     sim.add_argument("--vendor", choices=("cisco", "huawei"), required=True)
     sim.add_argument("--trunk", action="store_true", help="Preconfigure trunk port 2 and VLANs 10,20,30,40")
@@ -73,6 +79,12 @@ def main() -> int:
         if hasattr(stream, "reconfigure") and not stream.isatty():
             stream.reconfigure(encoding="utf-8")
     args = arguments().parse_args()
+    if args.action == "replay":
+        from .replay import inspect_captures
+
+        report = inspect_captures(args.vendor, args.version_file, args.brief_file, args.config_file)
+        print(json.dumps(report, sort_keys=True))
+        return 0 if report["ok"] else 1
     lang = getattr(args, "lang", "zh")
     path = Path(os.environ.get("JNCLI_HOME", Path.home() / ".juicenetcli")) / "audit.sqlite3"
     try:
@@ -107,7 +119,8 @@ def main() -> int:
                     raise
                 log.register(transport.destination, device.profile.vendor)
             session = Session(device, args.syntax, dry_run=args.dry_run, manual=getattr(args, "manual", False),
-                              lang=lang, journal=log)
+                              lang=lang, journal=log,
+                              strict_queries=args.file is not None or not stream.isatty())
             session.errors = args.errors
             return shell(session, stream)
     except Error as exc:

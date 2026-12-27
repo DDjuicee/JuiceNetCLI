@@ -33,6 +33,10 @@
 
 ## 证据和限制
 
+- `replay` 与 SSH 复用版本识别、回显检查、接口摘要和设备名解析。内置 IOS 与 VRP 文本均为合成样本。可识别 `10GE1/0/1`、`100GE1/0/2` 形式的接口名，仍须存在于目标清单中，不推断端口硬件能力。
+- 地址摘要的重复、残缺、被脱敏或无法识别名称的数据行会让清单保持 UNKNOWN。显式脚本查询失败时返回非零状态，交互模式保留可解析的行和警告。
+- Trunk 替换测试覆盖两个目标上 5 个实验 VLAN 的全部 32 种子集，包括空集和原集合。逐项核对最终集合、重复执行不下发命令，以及发生变更后回滚到原状态。
+
 - Cisco 官方 [VLAN Trunks](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst3650/software/release/16-8/configuration_guide/vlan/b_168_vlan_3650_cg/b_168_vlan_3650_cg_chapter_010.html) 和 [Catalyst 9200 配置指南](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9200/software/release/17-5/configuration_guide/vlan/b_175_vlan_9200_cg.pdf) 用于核对 Trunk 列表语法、默认值及增删行为。
 - 华为官方 [AP 与 AC 网络排查](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_wlan/cn/content/wlan/11_edesk_ap_online_fail/edesk_ap_online_fail_edesk003.html)、[交换机 Trunk 示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_s/en/content/s/44_edesk_l3_multicast_Pixelation_occurs_edesk002.html) 和 [静态路由示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_access/cn/content/access/07_one-Way_audio_during_communication/trouble_51232.html) 等公开资料供参考。不同设备系列命令拼写和提交行为可能不同，引用示例不能替代型号验收。
 - 真实回显解析用合成数据做回归测试。SSH 仅声明实际观察到的查询能力，接口清单来自 IP 摘要，可能缺少二层接口。

@@ -16,7 +16,8 @@ class Row:
     protocol: str
 
 
-_PORT = re.compile(r"[a-zA-Z][\w./:-]*\d")
+_PORT = re.compile(r"[0-9]{0,3}[a-zA-Z][\w./:-]*\d")
+_ADDRESS_FIELD = re.compile(r"unassigned|(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?:/\S+)?", re.IGNORECASE)
 _STATUS = re.compile(r"\*?(?:up|down)(?:\([a-z]+\))*", re.IGNORECASE)
 
 
@@ -46,22 +47,35 @@ def _brief_row(cols: list[str], vendor: Vendor) -> Row | None:
     return Row(name, address, physical, protocol)
 
 
-def parse_inventory(raw: str, vendor: Vendor) -> tuple[list[Row], int]:
-    """Return recognized interfaces and a count of malformed or duplicate data rows."""
+def inspect_inventory(raw: str, vendor: Vendor) -> tuple[list[Row], list[int]]:
+    """Return recognized rows and one-based line numbers of unreliable data."""
     rows: list[Row] = []
     seen = set()
-    skipped = 0
-    for line in raw.splitlines():
+    rejected = []
+    for number, line in enumerate(raw.splitlines(), 1):
+        if "[redacted]" in line:
+            rejected.append(number)
+            continue
         cols = line.split()
-        if not cols or not _PORT.fullmatch(cols[0]):
+        if not cols:
+            continue
+        if not _PORT.fullmatch(cols[0]):
+            # A data row with an unfamiliar interface name must not disappear as a header.
+            if len(cols) >= 2 and _ADDRESS_FIELD.fullmatch(cols[1]):
+                rejected.append(number)
             continue
         row = _brief_row(cols, vendor)
         if row is None or row.name.casefold() in seen:
-            skipped += 1
+            rejected.append(number)
             continue
         seen.add(row.name.casefold())
         rows.append(row)
-    return rows, skipped
+    return rows, rejected
+
+
+def parse_inventory(raw: str, vendor: Vendor) -> tuple[list[Row], int]:
+    rows, rejected = inspect_inventory(raw, vendor)
+    return rows, len(rejected)
 
 
 def parse_brief(raw: str, vendor: Vendor) -> list[Row]:

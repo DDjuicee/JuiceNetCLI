@@ -32,12 +32,13 @@ def info(plan: Plan, driver: Driver) -> str:
 
 class Session:
     def __init__(self, device: Device, syntax: str = "native", *, dry_run=False, manual=False,
-                 lang="zh", journal: Journal | None = None):
+                 lang="zh", journal: Journal | None = None, strict_queries: bool = False):
         self.device = device
         self.profile = device.profile
         self.driver = Driver(self.profile.vendor)
         self.ctx = Context(self.profile.vendor if syntax == "native" else syntax)
         self.lang, self.errors = lang, "standard"
+        self.strict_queries = strict_queries
         self.dry_run, self.manual = dry_run or not device.simulation, manual
         self.mode = ("SIM DRY-RUN" if self.dry_run else "SIMULATION") if device.simulation else "SSH READ-ONLY"
         self.id = uuid4().hex
@@ -136,7 +137,10 @@ class Session:
             exc.bind(line[:1024], self.ctx, self.profile)
             if exc.d.error_code != "E7004":
                 try:
-                    self.event("error", result=exc.d.error_code, correlation=exc.d.correlation_id)
+                    result = exc.d.error_code
+                    if exc.d.rollback_state != "not needed":
+                        result += f" {exc.d.configuration_state}/{exc.d.rollback_state}"
+                    self.event("error", result=result, correlation=exc.d.correlation_id)
                 except Error:
                     exc.d.suggestions += ("E7004 / audit unavailable",)
             raise
@@ -158,6 +162,8 @@ class Session:
             return self.ssh_preview
         if not self.profile.writable or self.blocked:
             raise Error("E7001")
+        # Verification belongs to the latest change attempt. The undo stack is independent.
+        self.expected = None
         self.last = None
         plan = plan_change(self.profile, self.effective(), op)
         self.last = plan
@@ -215,6 +221,10 @@ class Session:
             self.raw = clean(self.device.read(key))
             output, label = self.raw, self.tr("原生输出，未转换", "native output, untranslated")
             if key == "brief":
+                if self.strict_queries and self.device.inventory_warning:
+                    raise Error("E4002", self.device.inventory_warning,
+                                hints=(self.tr("请检查接口摘要的列和完整性",
+                                               "Check the interface summary for missing fields"),))
                 if self.device.brief_rows:
                     output = brief(self.device.brief_rows, self.ctx.syntax)
                     label = self.tr("已解析行，缺失字段为 ?，:raw 查看原文", "parsed rows, ? unknown, :raw for original")
@@ -286,9 +296,14 @@ class Session:
                 return "∅"
             if line == ":diff":
                 return diff(self.last)
-            header = ("PENDING · :apply " + self.code if self.pending else
-                      "DRY-RUN" if self.dry_run else self.tr("最近计划 · 用 :verify 检查状态",
-                                                            "Last plan · check state with :verify"))
+            if self.pending:
+                header = "PENDING · :apply " + self.code
+            elif self.dry_run:
+                header = "DRY-RUN"
+            elif self.expected is None:
+                header = "FAILED · " + self.tr("此计划未通过验证", "Plan not verified")
+            else:
+                header = self.tr("最近计划 · 用 :verify 检查状态", "Last plan · check state with :verify")
             return header + "\n" + info(self.last, self.driver)
         if line == ":discard" or re.fullmatch(":syntax [a-z]+", line):
             arg = line.split()[-1]

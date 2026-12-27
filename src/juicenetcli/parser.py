@@ -217,7 +217,7 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
     if key.startswith("query."):
         return Intent("query", key.split(".")[1])
     if key in ("enable", "global", "interface"):
-        if key == "interface" and not re.fullmatch(r"[A-Za-z][-A-Za-z]*\s*\d+(?:[/.:]\d+)*", value):
+        if key == "interface" and not re.fullmatch(r"[0-9]{0,3}[A-Za-z][-A-Za-z]*\s*\d+(?:[/.:]\d+)*", value):
             raise ValueError("interface <type><number>")
         return Intent("enter", key, target="".join(parts))
     if key in ("end", "exit", "disable"):

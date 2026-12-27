@@ -169,7 +169,7 @@ flowchart TD
 | --- | --- |
 | `:syntax cisco` / `:syntax huawei` / `:syntax native` | 切换后重置到用户视图，保留设备状态。待确认计划或预览需先丢弃 |
 | `:new cisco` / `:new huawei` / `:sessions` / `:use 1` | 新建独立模拟器、列出和切换会话 |
-| `:plan` / `:diff` / `:verify` | 查看最近计划和差异，或比对已验证的状态 |
+| `:plan` / `:diff` / `:verify` | 查看最近计划和差异，或回读当前验证基线。计划执行失败时显示 FAILED，禁止用此前的成功记录代替本次验证 |
 | `:rollback preview` / `:rollback` | 查看反向差异和目标命令，或撤销最近一次已验证变更。成功后回到用户视图 |
 | `:capabilities` / `:compatibility` / `:raw` | 能力、等级、上次查询的脱敏原生结果 |
 | `:history` / `:audit` | 会话历史和最近的审计事件 |
@@ -201,11 +201,32 @@ jncli capabilities --vendor huawei
 
 真实设备不开放写入，即使没有指定 `--dry-run`。能从配置白名单识别唯一现有设备名时可预览改名，其余配置会保守拒绝。未实现在线提权、真实回滚、配置保存、许可证和硬件资源全量发现。配置回显仅保留有限白名单字段。不要把模拟验证状态当作设备选型建议。
 
-IP 摘要中若发现残缺、重复或无法识别状态的接口行，会显示 E4002 和 `inventory UNKNOWN`。可用 `:raw` 对照脱敏回显。摘要查询失败会清空旧清单，避免继续使用过期数据。即使所有行都能解析，IP 摘要也可能没有列出全部二层端口。
+IP 摘要中若发现残缺、重复或无法识别状态的接口行，交互模式会显示 E4002 和 `inventory UNKNOWN`。可用 `:raw` 对照脱敏回显。通过 `--file` 或管道显式查询地址摘要时，如结果为空或不完整，脚本会报 E4002 并以状态码 1 停止。启动时的可选清单探测失败仍允许其他可用的只读查询。即使所有行都能解析，IP 摘要也可能没有列出全部二层端口。
 
 数据目录默认是用户主目录下的 `.juicenetcli`，可通过 `JNCLI_HOME` 调整。`--ephemeral` 使用内存日志。审计范围和保留策略见 [SECURITY.md](SECURITY.md)。
 
-## 6　参与开发
+## 6　离线检查脱敏回显
+
+`jncli replay` 从本地文件检查版本标识、IP 接口摘要和可选的设备名字段。它不会启动 SSH、写入审计库或显示原始配置。在项目根目录试用以下两组合成样本。
+
+```sh
+jncli replay --vendor cisco --version-file examples/replay/cisco-version.txt --brief-file examples/replay/cisco-brief.txt --config-file examples/replay/cisco-config.txt
+jncli replay --vendor huawei --version-file examples/replay/huawei-version.txt --brief-file examples/replay/huawei-brief.txt --config-file examples/replay/huawei-config.txt
+```
+
+| 输入 | Cisco IOS | Huawei VRP |
+| --- | --- | --- |
+| `--version-file` | `show version` | `display version` |
+| `--brief-file` | `show ip interface brief` | `display ip interface brief` |
+| `--config-file`（可省略） | 只含 `hostname` 的脱敏片段 | 只含 `sysname` 的脱敏片段 |
+
+每个文件使用 UTF-8，最大 2 MiB。请只使用已授权、已脱敏的样本。建议将自有样本放在 Git 忽略的 `captures/` 目录。示例文件随源码分发，安装 wheel 后可以直接指定自己的文件路径。
+
+结果为一行 JSON。`ok: true` 表示识别出的厂商符合 `--vendor`，型号与版本有可识别字段，至少解析出一个接口且没有可疑数据行。如果传入配置片段，还要识别到唯一设备名。未提供配置片段时 `hostname_unique` 为 `null`。通过返回 0，检查失败返回 1，参数用法错误返回 2。
+
+失败时先看 `stage` 和 `error_code`。`interfaces` 是可解析接口数，`skipped` 是被拒绝的行数，`rejected_lines` 列出前 20 个异常行号，从 1 开始。检查在首个失败阶段停止，后续字段可能为空。通过只能证明样本符合当前解析规则，不能证明接口清单完整、硬件兼容或实际转发正常。
+
+## 7　参与开发
 
 ```sh
 python -m pip install -e ".[dev,terminal]"

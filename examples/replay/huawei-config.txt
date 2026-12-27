@@ -1,0 +1,5 @@
+sysname EXAMPLE-VRP
+#
+interface Vlanif10
+ ip address 198.51.100.1 24
+#

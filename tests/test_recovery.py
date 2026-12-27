@@ -37,6 +37,10 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(len(d.executed_commands), 1)
         self.assertEqual(self.d.snapshot(), self.before)
         self.assertEqual(self.d.trace[-1], "undo port trunk allow-pass vlan 40")
+        audit = self.s.run(":audit")
+        self.assertIn("E5002 restored/verified", audit)
+        self.assertIn(d.correlation_id, audit)
+        self.assertNotIn("allow-pass", audit)
 
     def test_rollback_failure(self):
         self.s.run(self.approve)
@@ -44,6 +48,7 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(Error, "E6002") as e:
             self.s.run(":rollback")
         self.assertEqual(e.exception.d.rollback_state, "failed")
+        self.assertIn("E6002 changed/failed", self.s.run(":audit"))
         self.assertNotEqual(self.d.snapshot(), self.before)
         trace = self.d.trace.copy()
         # The injected fault is one-shot. An unsafe retry would now appear to succeed.
@@ -115,6 +120,89 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(Error, "E6003"):
             self.s.run(self.approve)
         self.assertFalse(self.d.trace)
+
+    def test_external_change_matching_unsent_step_is_never_undone(self):
+        # An independent actor creates precisely the VLAN planned for the next step.
+        def check(hook, external_vid):
+            device = Simulator("huawei")
+            session = Session(device)
+            session.run("system-view")
+            original = getattr(device, hook)
+
+            def interleave(*args):
+                original(*args)
+                if external_vid == 10 or device.count == 1:
+                    device.state.vlans[external_vid] = ""
+
+            with (
+                patch.object(device, hook, side_effect=interleave),
+                self.assertRaisesRegex(Error, "E6003") as e,
+            ):
+                session.run("vlan batch 10 20")
+            self.assertIn(external_vid, device.state.vlans)
+            self.assertEqual(device.trace, [] if external_vid == 10 else ["vlan 10"])
+            self.assertEqual(e.exception.d.configuration_state, "unknown")
+            self.assertEqual(e.exception.d.rollback_state, "unconfirmed")
+            self.assertTrue(session.blocked)
+            self.assertFalse(session.undos)
+
+        check("begin", 10)
+        check("start", 20)
+
+    def test_external_change_entering_rollback_scope_stops_undo(self):
+        self.s.run(self.approve)
+        original = self.d.start
+        trace = self.d.trace.copy()
+
+        def interleave(scope):
+            original(scope)
+            self.d.state.hostname = "External"
+
+        with (
+            patch.object(self.d, "start", side_effect=interleave),
+            self.assertRaisesRegex(Error, "E6003") as e,
+        ):
+            self.s.run(":rollback")
+        self.assertEqual(e.exception.d.configuration_state, "unknown")
+        self.assertTrue(self.s.blocked)
+        self.assertEqual(self.d.trace, trace)
+        self.assertEqual(self.d.state.hostname, "External")
+
+    def test_failed_plan_cannot_verify_an_older_success(self):
+        for fault in ("fail:1", "partial", "verify"):
+            s = Session(Simulator("cisco"), "huawei")
+            s.run("sys")
+            s.run("vlan batch 10")
+            s.run(":verify")
+            s.run(":fault " + fault)
+            with self.assertRaises(Error):
+                s.run("vlan batch 20 30")
+            self.assertEqual(set(s.device.snapshot().vlans), {1, 10})
+            self.assertIn("FAILED", s.run(":plan"))
+            with self.assertRaisesRegex(Error, "E6004"):
+                s.run(":verify")
+            self.assertIn("no vlan 10", s.run(":rollback preview"))
+            s.run(":rollback")
+            s.run(":verify")
+            self.assertEqual(set(s.device.snapshot().vlans), {1})
+
+    def test_failed_manual_apply_invalidates_verification_but_not_undo(self):
+        s = Session(Simulator("huawei"), manual=True)
+        s.run("system-view")
+        s.run("vlan batch 10")
+        s.run(":apply " + s.code)
+        s.run("vlan batch 20")
+        s.run(":fault fail:1")
+        with self.assertRaisesRegex(Error, "E5002"):
+            s.run(":apply " + s.code)
+        with self.assertRaisesRegex(Error, "E6004"):
+            s.run(":verify")
+        self.assertIn("FAILED", s.run(":plan"))
+        self.assertEqual(len(s.undos), 1)
+        s.run("vlan batch 20")
+        s.run(":apply " + s.code)
+        self.assertNotIn("FAILED", s.run(":plan"))
+        s.run(":verify")
 
     def test_stale_rollback(self):
         self.s.run(self.approve)

@@ -45,6 +45,8 @@ def _undo(device: Writable, plan: Plan, count: int) -> None:
             raise Error("E6003")
         device.start(plan.scope)
         try:
+            if device.snapshot() != step.expected:
+                raise Error("E6003")
             for cmd in step.inverse:
                 device.execute(cmd, compensating=True)
         finally:
@@ -78,7 +80,7 @@ def rollback(device: Writable, plan: Plan) -> None:
         except KeyboardInterrupt as exc:
             raise _uncertain(Error("E6002", "interrupted")) from exc
         except Error as exc:
-            if exc.d.error_code.startswith("E2"):
+            if exc.d.error_code.startswith("E2") or exc.d.error_code == "E6003":
                 raise _uncertain(exc)
             err = Error("E6002", exc.d.error_code)
             err.d.configuration_state = "changed" if device.snapshot() == plan.after else "partial"
@@ -94,12 +96,16 @@ def execute(device: Writable, plan: Plan) -> None:
         device.begin()
         done = 0
         for step in plan.steps:
+            issued = False
+            expected = plan.steps[done-1].expected if done else plan.before
             try:
-                expected = plan.steps[done-1].expected if done else plan.before
                 if device.snapshot() != expected:
                     raise Error("E6003")
                 device.start(plan.scope)
                 try:
+                    if device.snapshot() != expected:
+                        raise Error("E6003")
+                    issued = True
                     device.execute(step.command)
                 finally:
                     device.finish()
@@ -112,11 +118,12 @@ def execute(device: Writable, plan: Plan) -> None:
                 d.executed_commands = d.generated_commands[:done]
                 d.failed_command = clean(step.command)
                 d.device_raw_response = clean(d.root_cause)
-                if d.error_code.startswith("E2"):
+                # Matching a planned state is not evidence that this session created it.
+                if d.error_code.startswith("E2") or d.error_code == "E6003":
                     raise _uncertain(err)
                 try:
                     observed = device.snapshot()
-                    if observed == step.expected:
+                    if issued and observed == step.expected:
                         done += 1
                     elif observed != expected:
                         raise _uncertain(err)

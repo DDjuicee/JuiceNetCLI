@@ -1,0 +1,3 @@
+Huawei Versatile Routing Platform
+VRP (R) software, Version 5.0
+Huawei S5700 uptime is 1 day

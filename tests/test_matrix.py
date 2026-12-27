@@ -6,6 +6,30 @@ from juicenetcli.simulator import Simulator
 
 
 class MatrixTests(unittest.TestCase):
+    def test_trunk_replace_and_rollback_over_all_lab_vlan_subsets(self):
+        # Exercise every subset of the five VLANs present in the standard trunk lab.
+        vlans = (1, 10, 20, 30, 40)
+        for vendor, interface in (("cisco", "Gi0/2"), ("huawei", "GE0/0/2")):
+            for mask in range(1 << len(vlans)):
+                target = {v for i, v in enumerate(vlans) if mask & (1 << i)}
+                values = ",".join(map(str, sorted(target))) or "none"
+                cmd = "switchport trunk allowed vlan " + values
+                s = Session(Simulator(vendor, trunk=True), "cisco")
+                before = s.device.snapshot()
+                for line in ("en", "conf t", "int " + interface, cmd):
+                    s.run(line)
+                if s.pending:
+                    s.run(":apply " + s.code)
+                self.assertEqual(s.device.snapshot().ports[s.ctx.target].allowed, target, cmd)
+                trace = s.device.trace.copy()
+                s.run(cmd)
+                self.assertEqual(s.device.trace, trace, cmd)
+                self.assertIsNone(s.pending)
+                if trace:
+                    s.run(":rollback")
+                self.assertEqual(s.device.snapshot(), before, cmd)
+                s.journal.close()
+
     def test_query_pairs(self):
         pairs = [
             ("show version", "display version"), ("show running-config", "display current-configuration"),

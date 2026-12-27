@@ -10,7 +10,7 @@ from typing import Protocol
 
 from .drivers import Driver
 from .errors import Error, clean
-from .model import Intent, Port, Profile, State, Support
+from .model import Intent, Port, Profile, State, Support, Vendor
 from .output import Row, parse_inventory
 from .parser import QUERIES
 
@@ -98,15 +98,20 @@ class OpenSSH:
             if "timed out" in stderr:
                 raise ssh_error("E2001", self.destination, ("检查目标地址、TCP 端口和到设备的路由",))
             raise ssh_error("E2003" if result.returncode == 255 else "E5002", self.destination)
-        text = clean(result.stdout.decode("utf8", "replace").replace("\r", ""))
-        if match := REJECT.search(text):
-            err = Error("E5002", command)
-            err.d.failed_command = command
-            err.d.device_raw_response = clean(text[match.start():].strip().splitlines()[0][:240])
-            raise err
-        if not text.strip() or PAGER.search(text):
-            raise Error("E4002", "empty / paginated output")
-        return text.strip("\n")
+        return checked_output(command, result.stdout.decode("utf8", "replace")).strip("\n")
+
+
+def checked_output(command: str, output: str) -> str:
+    """Apply the same rejection, paging and redaction checks to live and saved output."""
+    text = clean(output.replace("\r\n", "\n").replace("\r", "\n"))
+    if match := REJECT.search(text):
+        err = Error("E5002", command)
+        err.d.failed_command = command
+        err.d.device_raw_response = clean(text[match.start():].strip().splitlines()[0][:240])
+        raise err
+    if not text.strip() or PAGER.search(text):
+        raise Error("E4002", "empty / paginated output")
+    return text
 
 
 def identify(version: str) -> Profile:
@@ -166,6 +171,13 @@ def filtered_config(text: str) -> str:
                       r"(?:undo )?port trunk allow-pass vlan [0-9]+(?: (?:to )?[0-9]+)*)$")
     rows = [line for line in _outside_banners(text) if safe.fullmatch(line.strip())]
     return "[filtered / 仅显示白名单字段]\n" + "\n".join(rows)
+
+
+def unique_hostname(config: str, vendor: Vendor) -> str | None:
+    """Extract a single unambiguous name from the filtered configuration."""
+    keyword = "hostname" if vendor == "cisco" else "sysname"
+    names = re.findall(rf"(?im)^{keyword} ([\w.-]+)$", config)
+    return names[0] if len(names) == 1 else None
 
 
 class Remote:
@@ -229,10 +241,8 @@ class Remote:
             self.inventory_warning = ""
         elif key == "config":
             text = filtered_config(text)
-            keyword = "hostname" if self.profile.vendor == "cisco" else "sysname"
-            names = re.findall(rf"(?im)^{keyword} ([\w.-]+)$", text)
-            if len(names) == 1:
-                self.state.hostname = names[0]
+            if hostname := unique_hostname(text, self.profile.vendor):
+                self.state.hostname = hostname
                 self.profile.features["hostname"] = Support.MAYBE
         self.profile.features[key] = Support.YES
         return text

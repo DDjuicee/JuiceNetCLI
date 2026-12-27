@@ -113,6 +113,31 @@ class SSHTests(unittest.TestCase):
         self.assertEqual(d.profile.support("brief"), Support.YES)
         self.assertFalse(d.inventory_warning)
 
+    def test_script_fails_on_partial_inventory_before_next_command(self):
+        sample = "GE0/0/1 192.0.2.1/24 up up --\nGE0/0/2 unassigned up\n"
+        calls = []
+        transport = LabTransport()
+
+        def reply(command):
+            calls.append(command)
+            if command == "display ip interface brief":
+                return sample
+            return transport.query(command)
+
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch("sys.argv", ["jncli", "connect", transport.host, "--ephemeral"]),
+            patch("sys.stdin", io.StringIO("display ip interface brief\ndisplay version\n")),
+            patch.object(OpenSSH, "query", side_effect=reply),
+            redirect_stdout(out), redirect_stderr(err),
+        ):
+            status = main()
+        self.assertEqual(status, 1)
+        self.assertIn("E4002", err.getvalue())
+        self.assertNotIn("192.0.2.1", err.getvalue())
+        self.assertEqual(calls.count("display version"), 1)
+        self.assertEqual(calls.count("display ip interface brief"), 2)
+
     def test_brief_rejects_shifted_rows_and_preserves_status_flags(self):
         raw = ("GE0/0/1 192.0.2.1/24 up up(s) VPN-A\n"
                "GE0/0/2 192.0.2.2/24 up VPN-B\n"
@@ -122,6 +147,21 @@ class SSHTests(unittest.TestCase):
                          [("GE0/0/1", "up(s)")])
         self.assertFalse(parse_brief("Gi0/1 unassigned YES unset administratively down", "cisco"))
         self.assertFalse(parse_brief("Gi0/2 unassigned YES unset up up trailing", "cisco"))
+
+    def test_numbered_interface_prefixes_survive_inventory_and_navigation(self):
+        transport = LabTransport()
+        device = Remote(transport)
+        sample = ("Vlanif10 192.0.2.1/24 up up --\n"
+                  "10GE1/0/1 unassigned up up --\n100GE1/0/2 unassigned down down --")
+        session = Session(device)
+        with patch.object(transport, "query", return_value=sample):
+            self.assertIn("10GE1/0/1", session.run("display ip interface brief"))
+        self.assertEqual(len(device.snapshot().ports), 3)
+        session.run("system-view")
+        session.run("interface 100GE1/0/2")
+        self.assertEqual(session.ctx.target, "100GE1/0/2")
+        with self.assertRaisesRegex(Error, "E3003"):
+            session.run("shutdown")
 
     def test_config_addresses_and_banner_body(self):
         raw = filtered_config("hostname Lab\nbanner motd ^C\nhostname Fake\ninterface Vlan999\n^C\n"

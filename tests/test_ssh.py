@@ -32,6 +32,18 @@ class LabTransport:
 
 
 class SSHTests(unittest.TestCase):
+    def test_no_gateway_assumptions_on_a_read_only_device(self):
+        transport = LabTransport()
+        session = Session(Remote(transport), "cisco")
+        self.addCleanup(session.journal.close)
+        transport.log.clear()
+        for cmd in ("en", "conf t", "int GE0/0/5"):
+            session.run(cmd)
+        with self.assertRaisesRegex(Error, "E3003"):
+            session.run("standby 1 ip 198.51.100.254")
+        self.assertEqual(session.run(":alternative"), "∅")
+        self.assertFalse(transport.log)
+
     def test_simulation_preview_never_queries_a_remote(self):
         transport = LabTransport()
         session = Session(Remote(transport), "cisco")

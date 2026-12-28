@@ -3,15 +3,15 @@
 **Different Vendors. One Language.**  
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.8.0 · Python 3.11+
+DDjuice · JuiceNet · 0.9.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.8.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.8.0/JuiceNetCLI-v0.8.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.9.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.9.0/JuiceNetCLI-v0.9.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.8.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.9.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -38,7 +38,7 @@ jncli --version
 安装源码时 pip 需要 setuptools 构建环境。离线机器可使用构建好的通用 wheel，核心无第三方运行时依赖。
 
 ```sh
-python -m pip install --no-index --no-deps dist/juicenetcli-0.8.0-py3-none-any.whl
+python -m pip install --no-index --no-deps dist/juicenetcli-0.9.0-py3-none-any.whl
 ```
 
 下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
@@ -217,6 +217,7 @@ flowchart TD
 | `:preview config` / `ports` / `vlans` / `brief` / `routes` | 在 `:preview` 后面选择一项，查看预演后的目标配置、端口、VLAN、地址或路由。不会覆盖 `:raw` |
 | `:rollback preview` / `:rollback` | 查看反向差异和目标命令，或撤销最近一次已验证变更。成功后回到用户视图 |
 | `:route-impact` | 在模拟器的三层接口视图中，列出依赖该接口的静态路由及下一跳。预演时查看候选状态 |
+| `:alternative` | 在华为模拟器拒绝 HSRP 请求后，查看本次请求和当前接口的限制。仅供评估，不生成执行计划 |
 | `:capabilities` / `:compatibility` / `:raw` | 能力、等级、上次查询的脱敏原生结果 |
 | `:history` / `:audit` | 会话历史和最近的审计事件 |
 | `:lang en` / `:lang zh` / `:errors brief` / `:errors standard` / `:errors debug` | 诊断语言和显示级别，默认为中文标准模式 |
@@ -226,6 +227,19 @@ flowchart TD
 错误码按阶段分组。E1 表示输入，E2 表示连接，E3 表示能力和冲突，E4 表示引擎限制，E5 表示执行，E6 表示验证与回滚，E7 表示策略，E9 表示内部异常。详见[错误码](docs/error-codes.md)。
 
 ### 实验中常见的边界
+
+**试一次无法直接转换的命令。** 启动 `jncli simulate --vendor huawei --syntax cisco --dry-run`，在交互窗口逐行输入以下内容。
+
+```text
+enable
+configure terminal
+interface GE0/0/3
+ip address 198.51.100.1 255.255.255.0
+standby 0 ip 198.51.100.254
+:alternative
+```
+
+出现 E3001 符合预期。`:alternative` 会指出虚拟地址在预演的直连网段内，是否被占用仍未知。组号 0 也不能直接用作 VRRP 的 VRID。评估不会生成确认码。下一条设备输入会清除本次说明，脚本则会在 E3001 处停止。
 
 - 在 SSH 只读会话中输入 `:new cisco` 或 `:new huawei` 可进入独立的可写模拟器，沿用当前输入语法。用 `:sessions` 查看编号，`:use 1` 可切回最初的 SSH 会话。模拟变更只保存在内存中，不能提交到 SSH 设备。
 - 从模拟会话执行 `:new` 会保留 `--read-only`、`--dry-run` 和 `--manual` 设置。请先核对会话摘要中的目标和写入权限。

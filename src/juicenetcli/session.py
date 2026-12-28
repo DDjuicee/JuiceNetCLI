@@ -7,6 +7,7 @@ from secrets import token_hex
 from uuid import uuid4
 
 from . import preview
+from .alternative import GatewayReview
 from .audit import Journal
 from .drivers import Driver
 from .errors import Error, clean
@@ -56,7 +57,7 @@ class Session:
         self.last: Plan | None = None
         self.expected: State | None = None
         self.code = ""
-        self.alternative = ""
+        self.alternative: GatewayReview | None = None
         self.raw = ""
         self.closed = False
         self.audit_failed = False
@@ -162,6 +163,9 @@ class Session:
         try:
             if self.closed:
                 raise Error("E2003")
+            if not line.lstrip().startswith(":"):
+                # Even a rejected follow-up request must not display a previous VIP.
+                self.alternative = None
             if len(line) > 1024:
                 raise Error("E1003", "≤ 1024")
             if line.strip().endswith("?"):
@@ -180,17 +184,11 @@ class Session:
                 self.audit_failed = True
             if exc.d.error_code == "E6002" or exc.d.configuration_state in ("unknown", "partial"):
                 self.recovery_failed = True
+                self.alternative = None
                 self.expected = None
             if op and exc.d.source_span == (0, 0):
                 exc.d.source_span = op.span
                 exc.d.ir = clean(f"{op.action} {op.resource} {op.target} {op.prop}")
-            if exc.d.compatibility_level == "L4" and op:
-                self.alternative = (
-                    f"HSRP {op.target} → VRRP ?  VIP {op.value}\n" +
-                    self.tr("仅供评估。协议不能互通，需协调对端、组号、定时器和抢占策略。"
-                            "切换可能导致网关中断。VRRP 能力未验证，禁止执行。",
-                            "Review only. Different protocols. Coordinate peers, group, timers and preemption. "
-                            "Gateway outage possible. VRRP unverified, execution blocked."))
             if self.offline:
                 if not self.strict_queries:
                     exc.d.suggestions += (self.recovery_hint(),)
@@ -209,7 +207,8 @@ class Session:
         finally:
             if self.offline:
                 self.ctx = Context(self.ctx.syntax)
-                self.raw = self.ssh_preview = self.alternative = ""
+                self.raw = self.ssh_preview = ""
+                self.alternative = None
 
     def dispatch(self, op: Intent) -> str:
         if op.action in ("enter", "leave"):
@@ -232,7 +231,14 @@ class Session:
         self.expected = None
         self.last = None
         self.check_preview()
-        plan = plan_change(self.profile, self.effective(), op)
+        baseline = self.effective()
+        try:
+            plan = plan_change(self.profile, baseline, op)
+        except Error as exc:
+            if exc.d.compatibility_level == "L4" and op.prop == "hsrp" and op.target in baseline.ports:
+                self.alternative = GatewayReview(op.target, dict(op.extensions)["group"], str(op.value),
+                                                 baseline.ports[op.target])
+            raise
         self.last = plan
         self.event("plan", plan)
         if self.dry_run:
@@ -330,6 +336,7 @@ class Session:
             audit_error = exc
         rollback(self.device, plan)
         self.expected = self.undos.pop().before
+        self.alternative = None
         self.ctx = Context(self.ctx.syntax)
         self.last = None
         try:
@@ -377,7 +384,15 @@ class Session:
         if line == ":raw":
             return self.raw or "∅"
         if line == ":alternative":
-            return self.alternative or "∅"
+            review = self.alternative
+            if not review or not self.device.simulation or self.ctx.target != review.interface:
+                return "∅"
+            try:
+                self.check_preview()
+                return review.render(self.effective(), self.lang, candidate=self.preview is not None)
+            except Error:
+                self.alternative = None
+                raise
         if line in preview.COMMANDS:
             return self.inspect_preview(line)
         if line == ":route-impact":
@@ -407,7 +422,8 @@ class Session:
             syntax = self.ctx.syntax if line == ":discard" else arg
             self.ctx = Context(self.profile.vendor if syntax == "native" else syntax)
             self.pending = self.preview = self.preview_base = self.last = None
-            self.code = self.raw = self.alternative = self.ssh_preview = ""
+            self.code = self.raw = self.ssh_preview = ""
+            self.alternative = None
             return SYNTAX[self.ctx.syntax] + " · user"
         if line.startswith(":apply"):
             if not self.pending or line != ":apply " + self.code:

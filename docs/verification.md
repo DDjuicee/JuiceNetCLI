@@ -1,8 +1,23 @@
 # JuiceNetCLI 历次本地验收
 
-2026-12-27 · Windows · Python 3.12.16 · 本地工作区
+## 0.4.0　多页接口清单核对
+
+2026-12-28 · Windows · Python 3.12.16 · 合成样本
+
+上一版 [v0.3.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.3.0) 已通过[发布与恢复检查](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52115261406)。本轮未连接真实设备。
+
+| 检查 | 本轮本地结果 |
+| --- | --- |
+| 两份多页样本 | IOS 续页省略表头，VRP 续页保留 VPN 列。均与各自的独立清单相符 |
+| 漏页 | 从三页样本中移除中间页及一个分隔符，余下两页仍能解析。独立清单比对报告缺少一个接口 |
+| 异常回显 | 空尾页、重复接口、表头变化、损坏字符和未完成的分页均未通过 |
+| 只读连接 | 模拟等待翻页超时，保留超时诊断并提示可能的翻页原因。未自动发送按键 |
+| 完整回归 | Ruff 通过，pytest 与 unittest 分别通过相同的 152 项测试 |
+| 独立安装 | 从源码包构建 wheel，在项目外的全新环境中离线安装。两个入口都能核对各自的双页样本，删除最后一条记录后均返回 E4002 和 `empty_page` |
 
 ## 0.3.0　只读重连
+
+2026-12-27 · Windows · Python 3.12.16 · 本地工作区
 
 上一版 [v0.2.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.2.0) 已通过[八组检查并发布](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52114861727)。本版发布后，自动从 GitHub 重新下载并恢复当前及上一版，核对校验值、提交号和文件内容，并运行两个方向的简明演示。重连使用合成设备响应进行验证，未连接真实设备。
 

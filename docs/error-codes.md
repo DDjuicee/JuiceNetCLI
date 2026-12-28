@@ -24,6 +24,9 @@
 
 ### 脚本和离线检查
 
+- `replay --paged-brief` 缺少独立清单时返回 E1003，`stage` 为 `expect`。分页格式异常时返回 E4002，`reason` 可能为 `missing_page_break`、`empty_page`、`missing_header` 或 `inconsistent_header`。`line` 指向原文件中发现问题的行，从 1 开始。整页缺失但格式仍正确时，检查 `compare` 阶段的 E6001 和 `comparison.missing`。
+- `pagination` 表示仍有待处理的分页提示，`truncated` 表示内容被截断，`invalid_terminal_data` 表示存在损坏字符或不支持的终端控制符。请重新采集完整回显。若 SSH 在等待翻页时超时，返回 E2001。
+
 - `SSH OFFLINE` 表示交互会话断开。`:device info` 显示原连接地址。核对无误后可用 `:reconnect` 恢复只读查询，或用 `:disconnect` 关闭。脚本遇到断线立即失败，后续输入不会执行。
 
 - SSH 文件模式与管道输入显式查询 IP 摘要时，E4002 会停止后续命令并返回 1。交互模式仍保留部分结果，便于检查。

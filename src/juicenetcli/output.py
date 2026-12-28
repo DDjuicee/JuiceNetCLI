@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass
 from ipaddress import IPv4Interface
 
+from .capture import CaptureError
 from .drivers import Driver
 from .errors import clean
 from .model import Profile, State, Vendor, vlan_text
@@ -21,6 +22,7 @@ _PORT = re.compile(r"[0-9]{0,3}[a-zA-Z][\w./:-]*\d")
 _ADDRESS_FIELD = re.compile(r"unassigned|(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?:/\S+)?", re.IGNORECASE)
 _STATUS = re.compile(r"\*?(?:up|down)(?:\([a-z]+\))*", re.IGNORECASE)
 _VRP_HEADER = re.compile(r"Interface\s+IP\s+Address/Mask\s+Physical\s+Protocol(?:\s+(VPN))?", re.IGNORECASE)
+_IOS_HEADER = re.compile(r"Interface\s+IP-Address\s+OK\?\s+Method\s+Status\s+Protocol", re.IGNORECASE)
 
 
 def _brief_row(cols: list[str], vendor: Vendor, vpn_column: bool | None) -> Row | None:
@@ -60,13 +62,46 @@ def valid_row(row: Row, vendor: Vendor) -> bool:
                 (vendor == "cisco" and row.physical.casefold() == "administratively down"))
 
 
-def inspect_inventory(raw: str, vendor: Vendor) -> tuple[list[Row], list[int]]:
+def _check_page_layout(raw: str, vendor: Vendor, breaks: list[int]) -> None:
+    """Require one table, a consistent header and at least one data line per page."""
+    if not breaks:
+        raise CaptureError("missing_page_break", 1)
+    lines = raw.split("\n")
+    pattern = _IOS_HEADER if vendor == "cisco" else _VRP_HEADER
+    header = None
+    start = 0
+    for end in [*breaks, len(lines) + 1]:
+        first = True
+        has_data = False
+        for index in range(start, end - 1):
+            line = lines[index].strip()
+            if not line:
+                continue
+            if header is None:
+                if not pattern.fullmatch(line):
+                    raise CaptureError("missing_header", index + 1)
+                header = line.casefold().split()
+            if line.split(None, 1)[0].casefold() == "interface":
+                if not first or line.casefold().split() != header:
+                    raise CaptureError("inconsistent_header", index + 1)
+            else:
+                has_data = True
+            first = False
+        if not has_data:
+            raise CaptureError("empty_page", end if end <= len(lines) else start)
+        start = end
+
+
+def inspect_inventory(raw: str, vendor: Vendor, *,
+                      page_breaks: list[int] | None = None) -> tuple[list[Row], list[int]]:
     """Return recognized rows and one-based line numbers of unreliable data."""
     rows: list[Row] = []
     seen = set()
     rejected = []
     vpn_column = None
-    for number, line in enumerate(raw.splitlines(), 1):
+    if page_breaks is not None:
+        _check_page_layout(raw, vendor, page_breaks)
+    for number, line in enumerate(raw.split("\n"), 1):
         if "[redacted]" in line:
             rejected.append(number)
             continue
@@ -81,7 +116,9 @@ def inspect_inventory(raw: str, vendor: Vendor) -> tuple[list[Row], list[int]]:
             continue
         if not _PORT.fullmatch(cols[0]):
             # A data row with an unfamiliar interface name must not disappear as a header.
-            if len(cols) >= 2 and _ADDRESS_FIELD.fullmatch(cols[1]):
+            if page_breaks is not None and vendor == "cisco" and _IOS_HEADER.fullmatch(line.strip()):
+                continue
+            if page_breaks is not None or (len(cols) >= 2 and _ADDRESS_FIELD.fullmatch(cols[1])):
                 rejected.append(number)
             continue
         row = _brief_row(cols, vendor, vpn_column)

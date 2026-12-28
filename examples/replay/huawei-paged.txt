@@ -1,0 +1,5 @@
+Interface    IP Address/Mask    Physical   Protocol    VPN
+GE0/0/1      unassigned         *down      down        --
+---- More ( Press 'Q' to break ) ----
+Interface    IP Address/Mask    Physical   Protocol    VPN
+Vlanif10     198.51.100.1/24    up         up(s)       EXAMPLE-VPN

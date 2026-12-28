@@ -18,7 +18,8 @@ class ReplayTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / "private-capture.txt"
 
-    def check(self, vendor="cisco", *, version=None, brief=None, config=None, expect=None, error=None):
+    def check(self, vendor="cisco", *, version=None, brief=None, config=None, expect=None, error=None,
+              paged=False):
         argv = ["jncli", "replay", "--vendor", vendor,
                 "--version-file", str(version or SAMPLES / f"{vendor}-version.txt"),
                 "--brief-file", str(brief or SAMPLES / f"{vendor}-brief.txt")]
@@ -26,6 +27,8 @@ class ReplayTests(unittest.TestCase):
             argv += ["--config-file", str(config)]
         if expect is not None:
             argv += ["--expect-file", str(expect)]
+        if paged:
+            argv.append("--paged-brief")
         out, err = io.StringIO(), io.StringIO()
         with (
             patch("sys.argv", argv),
@@ -84,6 +87,119 @@ class ReplayTests(unittest.TestCase):
                               ("% Invalid input private-value", "E5002")):
             self.path.write_text(content, encoding="utf8")
             self.check("huawei", brief=self.path, error=code)
+
+    def test_extended_prompts_and_truncation_never_pass_default_replay(self):
+        source = (SAMPLES / "huawei-brief.txt").read_text("utf8")
+        for marker, reason in (
+            ("---- More ( Press 'Q' to break ) ----", "pagination"),
+            ("--\x1b[7mMore\x1b[0m--", "pagination"),
+            (" - More - ", "pagination"),
+            ("--Mo\u200bre--", "invalid_terminal_data"),
+            ("Press any key to continue...", "pagination"),
+            ("--More-- token=private-value", "pagination"),
+            ("[output truncated]", "truncated"),
+            ("% Output truncated", "truncated"),
+            ("... output truncated ...", "truncated"),
+            ("\x00", "invalid_terminal_data"),
+        ):
+            self.path.write_text(source + marker, encoding="utf8")
+            report = self.check("huawei", brief=self.path, error="E4002")
+            self.assertEqual((report["stage"], report["reason"], report["line"]), ("brief", reason, 4))
+            self.assertNotIn("comparison", report)
+
+    def paged(self, vendor="huawei", *, source=None, error=None):
+        brief = SAMPLES / f"{vendor}-paged.txt"
+        if source is not None:
+            self.path.write_text(source, encoding="utf-8-sig")
+            brief = self.path
+        return self.check(vendor, brief=brief, config=SAMPLES / f"{vendor}-config.txt",
+                          expect=SAMPLES / f"{vendor}-expect.json", paged=True, error=error)
+
+    def test_both_vendors_require_explicit_paged_mode_and_independent_reference(self):
+        for vendor in ("huawei", "cisco"):
+            brief = SAMPLES / f"{vendor}-paged.txt"
+            self.assertEqual(self.check(vendor, brief=brief, error="E4002")["reason"], "pagination")
+            self.assertEqual(self.check(vendor, brief=brief, paged=True, error="E1003")["stage"], "expect")
+            report = self.paged(vendor)
+            self.assertEqual((report["pages"], report["interfaces"]), (2, 2))
+            self.assertTrue(report["comparison"]["ok"])
+
+    def test_page_boundaries_preserve_input_line_numbers_and_detect_duplicates(self):
+        header, first, last = (SAMPLES / "huawei-brief.txt").read_text("utf8").splitlines()
+        for damaged in (first.lower(), "GE0/0/9 unassigned up up", "private-value", "???", "GE0/0/9 invalid"):
+            text = f"{header}\n{first}\n---- More ----\n\n{last}\n{damaged}"
+            report = self.paged(source=text, error="E4002")
+            self.assertEqual(report["rejected_lines"], [6])
+            self.assertNotIn("comparison", report)
+
+    def test_only_standalone_markers_between_complete_pages(self):
+        header, first, last = (SAMPLES / "cisco-brief.txt").read_text("utf8").splitlines()
+        page = f"{header}\n{first}"
+        for text in (f"{page}\n--More--", f"--More--\n{page}", f"{page}\n--More--\n\n--More--\n{last}",
+                     f"{page}\n--More--\n{header}", f"{page}\n--More--\n{header}\n--More--\n{last}",
+                     f"{page} --More--\n{last}", f"{page}\nPress any key to continue...\n{last}",
+                     f"{page}\n--More--\n{last}\n[output truncated]", f"{first}\n--More--\n{last}",
+                     f"{page}\n{last}"):
+            report = self.paged("cisco", source=text, error="E4002")
+            self.assertEqual(report["stage"], "brief")
+            self.assertNotIn("comparison", report)
+
+    def test_color_and_repeated_headers_do_not_change_the_counts(self):
+        header, first, last = (SAMPLES / "cisco-brief.txt").read_text("utf8").splitlines()
+        source = f"{header}\r{first}\r  --\x1b[7mMore\x1b[0m-- \r{header.lower()}\r{last}"
+        report = self.paged("cisco", source=source)
+        self.assertEqual((report["pages"], report["skipped"]), (2, 0))
+
+    def test_changed_vpn_header_cannot_hide_column_loss(self):
+        header, first, last = (SAMPLES / "huawei-brief.txt").read_text("utf8").splitlines()
+        text = "\n".join([header, first, "--More--", header.removesuffix("VPN"), last.split("EXAMPLE")[0]])
+        report = self.paged(source=text, error="E4002")
+        self.assertEqual(report["line"], 4)
+        self.assertNotIn("comparison", report)
+
+    def test_paged_mode_never_skips_reference_differences(self):
+        raw = (SAMPLES / "huawei-paged.txt").read_text("utf8").replace("Vlanif10", "Vlanif20")
+        diff = self.paged(source=raw, error="E6001")["comparison"]
+        self.assertEqual((diff["missing"], diff["unexpected"]), (1, 1))
+
+    def test_three_pages_preserve_header_and_flag_a_missing_middle_port(self):
+        header, first, last = (SAMPLES / "huawei-brief.txt").read_text("utf8").splitlines()
+        middle = first.replace("GE0/0/1", "GE0/0/2")
+        text = f"{header}\n{first}\n--More--\n{middle}\n--More--\n{header}\n{last}"
+        expected = self.expected("huawei")
+        expected["interfaces"].insert(1, {**expected["interfaces"][0], "name": "GE0/0/2"})
+        ref = self.path.with_name("reference.json")
+        ref.write_text(json.dumps(expected), encoding="utf8")
+        self.path.write_text(text, encoding="utf8")
+        opts = {"brief": self.path, "config": SAMPLES / "huawei-config.txt", "expect": ref, "paged": True}
+        result = self.check("huawei", **opts)
+        self.assertEqual((result["pages"], result["interfaces"]), (3, 3))
+        self.path.write_text(text.replace(f"{middle}\n--More--\n", ""), encoding="utf8")
+        result = self.check("huawei", **opts, error="E6001")
+        self.assertEqual(result["comparison"]["missing"], 1)
+        self.assertEqual(result["comparison"]["differences"][0]["expected_index"], 2)
+
+    def test_terminal_prompts_in_a_closed_banner_are_not_real_page_breaks(self):
+        raw = "hostname Lab\nbanner motd #\n--More--\n#\n"
+        self.path.write_text(raw, encoding="utf8")
+        self.assertTrue(self.check(config=self.path)["hostname_unique"])
+        self.path.write_text(raw + "[output truncated]\n", encoding="utf8")
+        result = self.check(config=self.path, error="E4002")
+        self.assertEqual((result["line"], result["reason"]), (5, "truncated"))
+
+    def test_paged_mode_does_not_relax_version_or_config_checks(self):
+        for field in ("version", "config"):
+            body = (SAMPLES / f"cisco-{field}.txt").read_text("utf8")
+            self.path.write_text(body + "--More--\nprivate-value", encoding="utf8")
+            args = {"config": SAMPLES / "cisco-config.txt", field: self.path}
+            report = self.check(paged=True, brief=SAMPLES / "cisco-paged.txt",
+                                expect=SAMPLES / "cisco-expect.json", error="E4002", **args)
+            self.assertEqual((report["stage"], report["reason"]), (field, "pagination"))
+
+    def test_rejection_on_later_page_is_not_a_success(self):
+        text = (SAMPLES / "huawei-paged.txt").read_text("utf8")
+        report = self.paged(source=text + "% Invalid input token=private-value\n", error="E5002")
+        self.assertNotIn("comparison", report)
 
     def test_unrecognized_name_with_an_address_is_not_silently_lost(self):
         self.path.write_text("GE0/0/1 unassigned up up --\n??? 192.0.2.9/24 down down --\n",

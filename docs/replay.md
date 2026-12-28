@@ -2,6 +2,24 @@
 
 只检查文本能否解析时，一份少了最后一行的接口摘要也可能通过。`jncli replay --expect-file` 会把每个解析结果和实验人员独立确认的记录比对。以下示例全部使用合成数据。
 
+## 核对保存的多页摘要
+
+把同一次查询的各页按原顺序保存在一个脱敏的 UTF-8 文件中，保留分页提示。每个文件最多 2 MiB。以下命令在项目根目录运行，不连接设备。
+
+```sh
+jncli replay --vendor cisco --paged-brief --version-file examples/replay/cisco-version.txt --brief-file examples/replay/cisco-paged.txt --config-file examples/replay/cisco-config.txt --expect-file examples/replay/cisco-expect.json
+jncli replay --vendor huawei --paged-brief --version-file examples/replay/huawei-version.txt --brief-file examples/replay/huawei-paged.txt --config-file examples/replay/huawei-config.txt --expect-file examples/replay/huawei-expect.json
+```
+
+两条命令都应返回 0，报告中的 `pages` 和 `interfaces` 均为 2。Cisco 样本的第 2 页直接接着列接口，华为样本重复了表头。
+
+- 第一页以对应厂商的表头开始。后续页可以省略表头，若重复表头，列名和顺序必须相同。每页至少有一个接口，跨页也不能重复。
+- 分隔符须独占一行，例如 `--More--`、`---- More ----` 或 `---- More ( Press 'Q' to break ) ----`。允许颜色标记。最后一行仍停在翻页提示，说明没有收齐，程序会拒绝这份摘要。
+- 多页模式必须提供独立的 `--expect-file`。整页连同分隔符一起丢失时，余下的行可能都合法。只有对照独立记录，才能发现少了哪些接口。`pages` 统计收到的页数，不代表设备原本的总页数。
+- 选项只用于本地 IP 接口摘要。版本和配置片段仍需完整提供。普通回放和 SSH 查询遇到分页时会停止，也不会发送按键继续翻页。
+
+例如，在华为样本的**副本**里删掉最后一条接口记录，保留第二页表头。使用副本再次检查，预期在 `brief` 阶段收到 E4002 和 `empty_page`。若整份摘要只有一页，请先确认内容完整，再省略 `--paged-brief` 并保留独立清单。
+
 ## 试一次缺失接口的检查
 
 在项目根目录运行下列 PowerShell 命令。它把华为样本的前两行写入临时文件，保留表头和一个合法接口，不改动原文件。

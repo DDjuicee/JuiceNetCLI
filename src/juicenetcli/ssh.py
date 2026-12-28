@@ -8,6 +8,7 @@ from ipaddress import IPv6Address
 from pathlib import Path
 from typing import Protocol
 
+from .capture import CaptureError, check_terminal, normalize, pager_prompt
 from .drivers import Driver
 from .errors import Error, clean
 from .model import Intent, Port, Profile, State, Support, Vendor
@@ -17,9 +18,8 @@ from .parser import QUERIES
 ALLOWED = frozenset(q for group in QUERIES.values() for q in group.values())
 CONFIG_QUERIES = frozenset(group["config"] for group in QUERIES.values())
 REJECT = re.compile(
-    r"(?im)^\s*(?:% *(?:invalid|incomplete|ambiguous|authorization|access denied|error|unrecognized)|"
+    r"(?im)^[ \t]*(?:% *(?:invalid|incomplete|ambiguous|authorization|access denied|error|unrecognized)|"
     r"error:|unrecognized command|permission denied|command authorization failed)")
-PAGER = re.compile(r"-+\s*more\s*-+", re.IGNORECASE)
 SSH_CAUSES = {
     "E2001": ("目标可能未开机或地址不可达 / host may be down or unreachable",
               "SSH 服务可能未启用 / SSH service may be disabled",
@@ -85,8 +85,12 @@ class OpenSSH:
             result = subprocess.run([*self.args, command], stdin=subprocess.DEVNULL,
                                     capture_output=True, shell=False, timeout=self.timeout, check=False)
         except subprocess.TimeoutExpired as exc:
-            raise ssh_error("E2001", self.destination,
-                            ("检查目标地址、TCP 端口和到设备的路由",)) from exc
+            # Inspect only the tail for a blocking prompt. Never parse or display a timed-out reply.
+            tail = normalize((exc.stdout or b"")[-1024:].decode("utf8", "replace"))
+            hints = ("检查目标地址、TCP 端口和到设备的路由",)
+            if any(pager_prompt(line.strip()) for line in tail.split("\n")):
+                hints = ("检测到分页提示，未发送按键，已丢弃不完整结果 / Pager detected, partial reply discarded",)
+            raise ssh_error("E2001", self.destination, hints) from exc
         except OSError as exc:
             raise ssh_error("E2003", self.destination, ("确认本机已安装 OpenSSH 客户端",)) from exc
         stderr = result.stderr.decode("utf8", "replace").lower()
@@ -104,18 +108,20 @@ class OpenSSH:
 
 def checked_output(command: str, output: str) -> str:
     """Apply the same rejection, paging and redaction checks to live and saved output."""
-    normalized = output.replace("\r\n", "\n").replace("\r", "\n")
+    normalized = normalize(output)
     if command in CONFIG_QUERIES:
         # Redaction can erase a delimiter or a whole banner directive. Remove the body first.
         normalized = "\n".join(_outside_banners(normalized))
-    text = clean(normalized)
-    if match := REJECT.search(text):
+    check_terminal(normalized)
+    if match := REJECT.search(normalized):
         err = Error("E5002", command)
         err.d.failed_command = command
-        err.d.device_raw_response = clean(text[match.start():].strip().splitlines()[0][:240])
+        # Device-supplied error text may include configuration or other free-form input.
+        err.d.device_raw_response = match.group().strip()
         raise err
-    if not text.strip() or PAGER.search(text):
-        raise Error("E4002", "empty / paginated output")
+    text = clean(normalized)
+    if not text.strip():
+        raise Error("E4002", "empty output")
     return text
 
 
@@ -160,11 +166,12 @@ def identify(version: str) -> Profile:
 def _outside_banners(text: str):
     """Skip common delimited banners. Stop if a banner has no observable boundary."""
     delimiter = ""
-    for line in text.splitlines():
+    for line in text.split("\n"):
         stripped = line.strip()
         if delimiter:
             if stripped.endswith(delimiter):
                 delimiter = ""
+            yield ""  # Preserve line numbers after removing banner bodies.
             continue
         match = re.match(r"(?i)^(?:banner\s+\S+|header\s+\S+\s+information)(?:\s+(.*))?$", stripped)
         if not match:
@@ -240,6 +247,9 @@ class Remote:
                 try:
                     self.profile = identify(transport.query(probe))
                     break
+                except CaptureError:
+                    # A partial response is not evidence that the command syntax was wrong.
+                    raise
                 except Error as exc:
                     if exc.d.error_code not in ("E3003", "E4002", "E5002") or probe == "display version":
                         raise

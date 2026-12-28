@@ -89,6 +89,60 @@ class SSHTests(unittest.TestCase):
         with patch("subprocess.run", return_value=result), self.assertRaisesRegex(Error, "E4002"):
             ssh.query("display ip interface brief")
 
+    def test_incomplete_markers_stop_ssh_once_without_answering_the_prompt(self):
+        ssh = OpenSSH("lab.example.invalid")
+        for suffix in (b"---- More ( Press 'Q' to break ) ----", b"--\x1b[7mMore\x1b[0m--",
+                       b"Press any key to continue...", b"[output truncated]", b"\x00", b"\xff"):
+            reply = subprocess.CompletedProcess([], 0, b"GE0/0/1 unassigned up up\n" + suffix, b"")
+            with patch("subprocess.run", return_value=reply) as child, self.assertRaisesRegex(Error, "E4002"):
+                ssh.query("display ip interface brief")
+            child.assert_called_once()
+            self.assertEqual(child.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_device_names_containing_more_are_not_pagination(self):
+        ssh = OpenSSH("lab.example.invalid")
+        reply = subprocess.CompletedProcess([], 0, b"hostname branch-more-core\n", b"")
+        with patch("subprocess.run", return_value=reply):
+            self.assertEqual(ssh.query("show running-config"), "hostname branch-more-core")
+
+    def test_paginated_identification_does_not_trigger_a_second_vendor_probe(self):
+        reply = subprocess.CompletedProcess([], 0, b"Cisco IOS Software, Version 15.0\n--More--", b"")
+        with patch("subprocess.run", return_value=reply) as child, self.assertRaisesRegex(Error, "E4002"):
+            Remote(OpenSSH("lab.example.invalid"))
+        child.assert_called_once()
+
+    def test_timeout_with_a_pager_stays_a_timeout_without_echoing_partial_data(self):
+        failure = subprocess.TimeoutExpired([], 7, output=b"private-value\n--\x1b[7mMore\x1b[0m--")
+        with patch("subprocess.run", side_effect=failure) as child, self.assertRaisesRegex(Error, "E2001") as err:
+            Remote(OpenSSH("lab.example.invalid"))
+        child.assert_called_once()
+        self.assertIn("分页", err.exception.d.render())
+        self.assertNotIn("private-value", err.exception.d.render(mode="debug"))
+
+    def test_failure_does_not_echo_free_text_from_a_device(self):
+        reply = subprocess.CompletedProcess([], 0, b"% Invalid input private-value", b"")
+        with patch("subprocess.run", return_value=reply), self.assertRaisesRegex(Error, "E5002") as raised:
+            OpenSSH("lab.example.invalid").query("show version")
+        self.assertNotIn("private-value", raised.exception.d.render(mode="debug"))
+
+    def test_bad_live_page_clears_evidence_and_raw_cache(self):
+        def reply(data):
+            return subprocess.CompletedProcess([], 0, data.encode(), b"")
+
+        version = reply("Cisco IOS XE Software, Version 17.9.1\nModel Number : C9200L")
+        body = "Gi0/1 unassigned YES unset up up\n"
+        data = [version, reply(body), reply("hostname Lab"), reply(body),
+                reply(body + "Press any key to continue...\n")]
+        with patch("subprocess.run", side_effect=data) as child:
+            session = Session(Remote(OpenSSH("lab.example.invalid")))
+            self.assertIn("Gi0/1", session.run("show ip interface brief"))
+            with self.assertRaisesRegex(Error, "E4002"):
+                session.run("show ip interface brief")
+            self.assertEqual(session.run(":raw"), "∅")
+            self.assertFalse(session.device.snapshot().ports)
+            self.assertEqual(session.profile.support("brief"), Support.UNKNOWN)
+            self.assertEqual(child.call_count, 5)
+
     def test_partial_brief_never_silently_looks_complete(self):
         t = LabTransport()
         d = Remote(t)

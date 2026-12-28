@@ -44,6 +44,15 @@ jobs:
           --brief-file examples/replay/huawei-brief.txt
           --config-file examples/replay/huawei-config.txt
           --expect-file examples/replay/huawei-expect.json
+      - name: Verify saved multi-page IOS and VRP summaries
+        shell: bash
+        run: |
+          for vendor in cisco huawei; do
+            sample="examples/replay/$vendor"
+            jncli replay --vendor "$vendor" --paged-brief \
+              --version-file "$sample-version.txt" --brief-file "$sample-paged.txt" \
+              --config-file "$sample-config.txt" --expect-file "$sample-expect.json"
+          done
       - run: jncli simulate --vendor huawei --syntax cisco --file examples/cisco-to-huawei.jncli --ephemeral
       - run: jncli simulate --vendor cisco --syntax huawei --file examples/huawei-to-cisco.jncli --ephemeral
 

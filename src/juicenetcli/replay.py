@@ -1,6 +1,7 @@
 """Offline checks for sanitized CLI captures. No transport, journal or raw output."""
 from pathlib import Path
 
+from .capture import CaptureError, separate_pages
 from .errors import Error
 from .expectations import compare, parse_expected
 from .model import Vendor
@@ -25,7 +26,7 @@ def _read_text(path: Path) -> str:
 
 
 def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | None = None,
-                     expect: Path | None = None) -> dict:
+                     expect: Path | None = None, *, paged_brief: bool = False) -> dict:
     """Describe parsing evidence only. No file names, addresses, hostnames or device text."""
     commands = QUERIES[vendor]
     result = {
@@ -35,6 +36,8 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
     }
     stage = "expect"
     try:
+        if paged_brief and expect is None:
+            raise Error("E1003")
         expected = parse_expected(_read_text(expect), vendor, config is not None) if expect else None
         stage = "version"
         profile = identify(checked_output(commands["version"], _read_text(version)))
@@ -45,7 +48,16 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
             raise Error("E3003")
 
         stage = "brief"
-        rows, rejected = inspect_inventory(checked_output(commands["brief"], _read_text(brief)), vendor)
+        raw = _read_text(brief)
+        breaks = None
+        if paged_brief:
+            raw, breaks = separate_pages(raw)
+        text = checked_output(commands["brief"], raw)
+        if paged_brief and text.count("\n") != raw.count("\n"):
+            raise Error("E4002")
+        rows, rejected = inspect_inventory(text, vendor, page_breaks=breaks)
+        if breaks:
+            result["pages"] = len(breaks) + 1
         result.update(interfaces=len(rows), skipped=len(rejected), rejected_lines=rejected[:20])
         if not rows or rejected:
             raise Error("E4002")
@@ -65,6 +77,8 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
                 raise Error("E6001")
     except Error as exc:
         result.update(stage=stage, error_code=exc.d.error_code)
+        if isinstance(exc, CaptureError):
+            result.update(reason=exc.reason, line=exc.line)
     else:
         result["ok"] = True
     return result

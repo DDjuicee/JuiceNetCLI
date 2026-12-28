@@ -32,6 +32,17 @@ class LabTransport:
 
 
 class SSHTests(unittest.TestCase):
+    def test_simulation_preview_never_queries_a_remote(self):
+        transport = LabTransport()
+        session = Session(Remote(transport), "cisco")
+        self.addCleanup(session.journal.close)
+        transport.log.clear()
+        self.assertFalse(session.complete(":pre"))
+        for cmd in (":preview", ":preview config", ":preview ports"):
+            with self.assertRaisesRegex(Error, "E1002"):
+                session.run(cmd)
+        self.assertFalse(transport.log)
+
     def test_new_lab_is_writable_without_changing_ssh_session(self):
         transport = LabTransport()
         ssh = Session(Remote(transport), "cisco", lang="en")

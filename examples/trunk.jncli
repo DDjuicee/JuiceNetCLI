@@ -5,6 +5,8 @@ interface GE0/0/2
 switchport trunk allowed vlan 10,40
 :plan
 :diff
+:preview
+:preview ports
 end
 show interfaces
 :exit

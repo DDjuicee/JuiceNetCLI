@@ -6,6 +6,7 @@ from collections import deque
 from secrets import token_hex
 from uuid import uuid4
 
+from . import preview
 from .audit import Journal
 from .drivers import Driver
 from .errors import Error, clean
@@ -50,6 +51,7 @@ class Session:
         self.history: deque[str] = deque(maxlen=100)
         self.undos: deque[Plan] = deque(maxlen=32)
         self.preview: State | None = None
+        self.preview_base: State | None = None
         self.pending: Plan | None = None
         self.last: Plan | None = None
         self.expected: State | None = None
@@ -79,6 +81,28 @@ class Session:
 
     def effective(self) -> State:
         return self.preview if self.preview is not None else self.device.snapshot()
+
+    def management_commands(self) -> tuple[str, ...]:
+        if self.dry_run and self.device.simulation:
+            return MANAGEMENT + preview.COMMANDS
+        return MANAGEMENT
+
+    def check_preview(self) -> None:
+        if self.preview_base is not None and self.device.snapshot() != self.preview_base:
+            raise Error("E6003", hints=(":discard",))
+
+    def inspect_preview(self, command: str) -> str:
+        if not self.dry_run or not self.device.simulation:
+            raise Error("E1002", hints=("simulate --dry-run",))
+        if self.preview is None or self.preview_base is None:
+            raise Error("E6004", hints=(self.tr("请先预演一条配置命令", "Preview a change first"),))
+        self.check_preview()
+        header = "SIM DRY-RUN · " + self.tr("累计预演，未执行", "Cumulative preview, not applied")
+        key = command.partition(" ")[2]
+        if not key:
+            return header + "\n" + preview.changes(self.preview_base, self.preview, self.lang)
+        return f"[{header}] {self.driver.query(key)}\n" + simulated(
+            key, self.preview, self.profile, self.ctx.syntax)
 
     def prompt(self) -> str:
         if self.offline:
@@ -110,7 +134,7 @@ class Session:
         if self.offline:
             return [s for s in OFFLINE_COMMANDS if s.startswith(prefix.lstrip())]
         if prefix.lstrip().startswith(":"):
-            opts = list(MANAGEMENT)
+            opts = list(self.management_commands())
             if self.pending:
                 opts.append(":apply " + self.code)
             return [s for s in opts if s.startswith(prefix.lstrip())]
@@ -192,10 +216,13 @@ class Session:
         # Verification belongs to the latest change attempt. The undo stack is independent.
         self.expected = None
         self.last = None
+        self.check_preview()
         plan = plan_change(self.profile, self.effective(), op)
         self.last = plan
         self.event("plan", plan)
         if self.dry_run:
+            if self.preview_base is None:
+                self.preview_base = plan.before
             self.preview = plan.after
             self.enter_vlan(op)
             return "DRY-RUN · " + self.tr("仅预览，未修改", "preview only, unchanged") + "\n" + info(plan, self.driver)
@@ -244,6 +271,8 @@ class Session:
             self.raw = simulated(key, state, self.profile, self.profile.vendor)
             output = simulated(key, state, self.profile, self.ctx.syntax)
             label = "SIM · native" if key == "config" else "SIM"
+            if self.preview is not None:
+                label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
         else:
             try:
                 self.raw = clean(self.device.read(key))
@@ -315,7 +344,7 @@ class Session:
         if line == ":help" and self.offline:
             return self.recovery_hint() + "\n" + "\n".join(OFFLINE_COMMANDS)
         if line == ":help":
-            return ("\n".join(MANAGEMENT) + "\n:apply <code>   ·   ? / Tab\n" +
+            return ("\n".join(self.management_commands()) + "\n:apply <code>   ·   ? / Tab\n" +
                     self.tr(":rollback 只撤销最近一次已验证变更，可先用 :rollback preview 查看",
                             ":rollback undoes only the last verified change. Inspect with :rollback preview"))
         if line == ":device info":
@@ -334,6 +363,8 @@ class Session:
             return self.raw or "∅"
         if line == ":alternative":
             return self.alternative or "∅"
+        if line in preview.COMMANDS:
+            return self.inspect_preview(line)
         if line in (":plan", ":diff"):
             if not self.device.simulation:
                 return self.ssh_preview or "∅"
@@ -358,7 +389,7 @@ class Session:
                 raise Error("E7003", hints=(":discard",))
             syntax = self.ctx.syntax if line == ":discard" else arg
             self.ctx = Context(self.profile.vendor if syntax == "native" else syntax)
-            self.pending = self.preview = self.last = None
+            self.pending = self.preview = self.preview_base = self.last = None
             self.code = self.raw = self.alternative = self.ssh_preview = ""
             return SYNTAX[self.ctx.syntax] + " · user"
         if line.startswith(":apply"):

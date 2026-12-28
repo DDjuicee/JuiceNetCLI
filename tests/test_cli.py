@@ -43,6 +43,9 @@ class TerminalTests(unittest.TestCase):
         out = self.launch("simulate", "--vendor", "huawei", "--syntax", "cisco", "--trunk", "--dry-run",
                           "--file", "examples/trunk.jncli")
         self.assertIn("keep = 10   + 40   − 20,30", out)
+        self.assertIn("10,20,30 → 10,40", out)
+        self.assertIn("allowed 10,40", out)
+        self.assertIn("实际状态", out)
         self.assertIn("allowed 10,20,30", out)
 
     def test_error_script(self):

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import __version__
 from .audit import Journal
+from .check import run_checks
 from .errors import Error
 from .model import SYNTAX
 from .session import Session
@@ -25,6 +26,9 @@ def arguments() -> argparse.ArgumentParser:
     sub = root.add_subparsers(dest="action", required=True)
     menu = sub.add_parser("start", help="Open the offline demo and practice menu")
     menu.add_argument("--lang", choices=("zh", "en"), default="zh")
+    check = sub.add_parser("check", help="Run offline checks for this simulator installation")
+    check.add_argument("--lang", choices=("zh", "en"), default="zh")
+    check.add_argument("--json", action="store_true", help="Print a machine-readable summary")
     demo = sub.add_parser("demo", help="Run a self-contained, in-memory cross-vendor lab")
     demo.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     demo.add_argument("--lang", choices=("zh", "en"), default="zh")
@@ -78,6 +82,8 @@ def main() -> int:
     lang = getattr(args, "lang", "zh")
     path = Path(os.environ.get("JNCLI_HOME", Path.home() / ".juicenetcli")) / "audit.sqlite3"
     try:
+        if args.action == "check":
+            return run_checks(lang, as_json=args.json)
         with ExitStack() as stack:
             ephemeral = getattr(args, "ephemeral", False) or args.action in ("capabilities", "demo", "start")
             log = Journal(None if ephemeral else path)

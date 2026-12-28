@@ -3,15 +3,15 @@
 **Different Vendors. One Language.**  
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.7.0 · Python 3.11+
+DDjuice · JuiceNet · 0.8.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.7.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.7.0/JuiceNetCLI-v0.7.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.8.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.8.0/JuiceNetCLI-v0.8.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.7.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.8.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -38,14 +38,24 @@ jncli --version
 安装源码时 pip 需要 setuptools 构建环境。离线机器可使用构建好的通用 wheel，核心无第三方运行时依赖。
 
 ```sh
-python -m pip install --no-index --no-deps dist/juicenetcli-0.7.0-py3-none-any.whl
+python -m pip install --no-index --no-deps dist/juicenetcli-0.8.0-py3-none-any.whl
 ```
 
 下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
 
 ## 2　马上试一遍
 
-安装后，直接在交互终端运行 `jncli` 即可打开中文菜单。也可以用 `jncli start` 打开菜单，或用 `jncli start --lang en` 切换到英文。选 1 或 2 看演示，选 3 至 5 自己练习。所有菜单选项只使用内存，退出后不保存练习进度。
+安装后，直接在交互终端运行 `jncli` 即可打开中文菜单。也可以用 `jncli start` 打开菜单，或用 `jncli start --lang en` 切换到英文。选 1 或 2 看演示，选 3 至 5 自己练习，选 **6** 做离线自检。所有菜单选项只使用内存，退出后不保存练习进度。
+
+**检查刚安装或恢复的版本**，双击 `JuiceNetCLI.cmd`，输入 `6` 后按回车。程序会检查双向转换与撤销、预演隔离、故障恢复、静态路由依赖和管理端口保护。看到 `6/6 项通过`，说明当前模拟器通过了这六项检查。失败时保留版本号、失败项和错误码。自检不会连接设备或写入本地审计文件，不能替代硬件验收。
+
+```sh
+jncli check
+jncli check --lang en
+jncli check --json
+```
+
+`--json` 输出一行结果，包含 `version`、`scope`、`ok` 和逐项的 `checks`。每项都有固定的 `id`、`ok` 和 `error_code`，不包含命令回显。全部通过返回 0，任一项失败返回 1。
 
 只看三步演示时可以跳过菜单。
 

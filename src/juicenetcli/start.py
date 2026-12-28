@@ -4,6 +4,7 @@ from io import StringIO
 
 from . import __version__
 from .audit import Journal
+from .check import run_checks
 from .errors import Error
 from .executor import verify
 from .model import SYNTAX, Vendor
@@ -78,12 +79,14 @@ def start(lang: str, journal: Journal) -> int:
   3  自己练习    用思科命令操作华为
   4  自己练习    用华为命令操作思科
   5  进阶练习    用思科命令调整华为 Trunk 端口
+  6  离线自检    检查双向转换、预演、故障恢复和端口保护
   0  退出""" if zh else """
   1  Guided demo    Cisco commands on Huawei
   2  Guided demo    Huawei commands on Cisco
   3  Practice       Cisco commands on Huawei
   4  Practice       Huawei commands on Cisco
   5  Advanced       Cisco commands on a Huawei trunk
+  6  Offline check  Translation, preview, recovery and port protection
   0  Exit"""
     print(f"JuiceNetCLI v{__version__}   /   " + ("本机练习" if zh else "Offline lab"))
     print("所有选项都使用模拟器，不会连接真实设备。" if zh else "All options use an offline simulator.")
@@ -97,8 +100,14 @@ def start(lang: str, journal: Journal) -> int:
             return 0
         if choice in ("0", "q", "exit", ":exit"):
             return 0
-        if choice not in ("1", "2", "3", "4", "5"):
-            print("请输入 0 到 5 之间的编号。" if zh else "Choose a number from 0 to 5.")
+        if choice not in ("1", "2", "3", "4", "5", "6"):
+            print("请输入 0 到 6 之间的编号。" if zh else "Choose a number from 0 to 6.")
+            continue
+        if choice == "6":
+            if run_checks(lang):
+                return 1
+            print(menu)
+            default = "0"
             continue
         vendor = "cisco" if choice in ("2", "4") else "huawei"
         if choice in ("1", "2"):

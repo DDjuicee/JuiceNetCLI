@@ -1,6 +1,7 @@
 """Vendor-neutral values and typed boundaries between translation stages."""
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from ipaddress import IPv4Interface
@@ -115,23 +116,25 @@ class Plan:
         return self.steps[-1].expected if self.steps else self.before
 
 
-def vlan_text(values: frozenset[int] | set[int], vendor: Vendor = "cisco") -> str:
-    """Compress long consecutive runs without changing membership."""
-    result = []
+def vlan_runs(values: frozenset[int] | set[int], vendor: Vendor) -> Iterator[tuple[range, str]]:
+    """Yield sorted runs together with their exact native representation."""
     items = sorted(values)
     i = 0
     sep = " to " if vendor == "huawei" else "-"
+    joiner = " " if vendor == "huawei" else ","
     while i < len(items):
         start = end = items[i]
         i += 1
         while i < len(items) and items[i] == end + 1:
             end = items[i]
             i += 1
-        if end == start + 1:
-            result.extend((str(start), str(end)))
-        else:
-            result.append(str(start) if start == end else f"{start}{sep}{end}")
-    return (" " if vendor == "huawei" else ",").join(result)
+        between = joiner if end == start + 1 else sep
+        yield range(start, end + 1), str(start) if start == end else f"{start}{between}{end}"
+
+
+def vlan_text(values: frozenset[int] | set[int], vendor: Vendor = "cisco") -> str:
+    """Compress long consecutive runs without changing membership."""
+    return (" " if vendor == "huawei" else ",").join(text for _, text in vlan_runs(values, vendor))
 
 
 def address_text(value: str) -> str:

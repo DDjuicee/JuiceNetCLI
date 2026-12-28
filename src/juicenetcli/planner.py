@@ -94,16 +94,15 @@ def _trunk(plan: Plan, driver: Driver, profile: Profile, p: Port) -> None:
     # Add first to preserve connectivity, then prune. A transient superset also carries risk.
     if add and remove:
         plan.notes.append("W3003 · transient superset / check isolation")
-    for adding, ids in ((True, add), (False, remove)):
-        if not ids:
-            continue
-        state = deepcopy(plan.after)
-        q = state.ports[op.target]
-        q.allowed = q.allowed | ids if adding else q.allowed - ids
-        command = driver.allowed(adding, ids)
-        if len(command) > 240:
-            raise Error("E3004", "VLAN list too long", hints=("split into smaller batches",))
-        plan.steps.append(Step(command, (driver.allowed(not adding, ids),), state))
+    for adding, delta in ((True, add), (False, remove)):
+        for ids in driver.allowed_batches(delta):
+            state = deepcopy(plan.after)
+            q = state.ports[op.target]
+            q.allowed = q.allowed | ids if adding else q.allowed - ids
+            command = driver.allowed(adding, ids)
+            plan.steps.append(Step(command, (driver.allowed(not adding, ids),), state))
+    if len(plan.steps) > bool(add) + bool(remove):
+        plan.notes.append(f"执行时逐批回读 / planned batches = {len(plan.steps)}")
 
 
 def dependent_routes(state: State, port: Port) -> list[str]:

@@ -3,15 +3,15 @@
 **Different Vendors. One Language.**  
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.6.0 · Python 3.11+
+DDjuice · JuiceNet · 0.7.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.6.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.6.0/JuiceNetCLI-v0.6.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.7.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.7.0/JuiceNetCLI-v0.7.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.6.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.7.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -38,7 +38,7 @@ jncli --version
 安装源码时 pip 需要 setuptools 构建环境。离线机器可使用构建好的通用 wheel，核心无第三方运行时依赖。
 
 ```sh
-python -m pip install --no-index --no-deps dist/juicenetcli-0.6.0-py3-none-any.whl
+python -m pip install --no-index --no-deps dist/juicenetcli-0.7.0-py3-none-any.whl
 ```
 
 下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
@@ -160,6 +160,14 @@ undo port trunk allow-pass vlan 20 30
 ```
 
 先增后删能保留原通路，期间放行范围暂时增大。此示例的 PVID 为 1，原允许列表已排除 VLAN 1。移除 VLAN 会触发高风险确认。按本次提示输入 `:apply` 和随机确认码，随后使用 `:verify` 检查、`:rollback` 撤回。也可用 `:discard` 取消并返回用户视图。确认码仅对当前会话的当前计划有效。
+
+**较长的列表会自动分批。** 试试下面的例子。原列表中的 10 保留，100 到 226 之间的 64 个偶数 VLAN 分两批加入，最后一批移除 20 和 30。使用 `:preview ports` 查看预演结果，普通查询仍会显示 10、20、30。
+
+```sh
+jncli simulate --vendor huawei --syntax cisco --trunk --dry-run --file examples/trunk-batches.jncli
+```
+
+整组差量共用一个计划。实际执行时每批都会回读，成功后一次 `:rollback` 可以撤销整组。若中途失败，程序只在回读状态与已知步骤一致时尝试恢复。如果状态不明，会停止写入。每条生成的允许列表命令及其反向命令均不超过模拟器设定的 240 个字符。原始输入仍限 1024 个字符，创建 VLAN 每次最多 128 个。
 
 如需演练故障，在确认前输入 `:fault partial`。第二步会失败，引擎仅撤销已验证的第一步，并回读原始状态。用 `:fault disconnect` 可以验证丢失回执后显示未知且停止发送。其他选项见 `:fault`。
 

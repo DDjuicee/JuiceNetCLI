@@ -1,8 +1,9 @@
 """Native configuration writers. Never interpolate arbitrary user commands."""
+from collections.abc import Iterator
 from dataclasses import dataclass
 from ipaddress import IPv4Network
 
-from .model import Vendor, address_text, vlan_text
+from .model import Vendor, address_text, vlan_runs, vlan_text
 from .parser import QUERIES
 
 
@@ -56,6 +57,22 @@ class Driver:
         else:
             cmd = ("" if add else "undo ") + "port trunk allow-pass vlan "
         return cmd + vlan_text(ids, self.vendor)
+
+    def allowed_batches(self, ids: frozenset[int]) -> Iterator[frozenset[int]]:
+        """Keep both directions within the simulator's 240-character line limit."""
+        overhead = max(len(self.allowed(add, frozenset())) for add in (True, False))
+        batch: set[int] = set()
+        used = overhead
+        for run, text in vlan_runs(ids, self.vendor):
+            # Both native list separators occupy one character. Never split a run.
+            if batch and used + 1 + len(text) > 240:
+                yield frozenset(batch)
+                batch.clear()
+                used = overhead
+            used += len(text) + int(bool(batch))
+            batch.update(run)
+        if batch:
+            yield frozenset(batch)
 
     def route(self, network: str, hop: str, add: bool) -> str:
         net = IPv4Network(network)

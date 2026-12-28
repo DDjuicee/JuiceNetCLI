@@ -38,6 +38,17 @@ class TerminalTests(unittest.TestCase):
                               "--file", "examples/" + name + ".jncli")
             self.assertIn(expected, out)
             self.assertIn("已回读验证", out)
+            if name == "routing":
+                self.assertIn("静态路由依赖", out)
+
+    def test_batch_stops_before_blackholing_a_route(self):
+        out = self.launch("simulate", "--vendor", "cisco", "--syntax", "huawei", "--ephemeral",
+                          data="system-view\nint Gi0/3\nip address 198.51.100.1 24\nquit\n"
+                               "ip route-static 203.0.113.0 24 198.51.100.2\nint Gi0/3\n"
+                               "shutdown\ndescription should-not-run\n", status=1)
+        self.assertIn("E3004", out)
+        self.assertIn(":route-impact", out)
+        self.assertNotIn("should-not-run", out)
 
     def test_trunk(self):
         out = self.launch("simulate", "--vendor", "huawei", "--syntax", "cisco", "--trunk", "--dry-run",

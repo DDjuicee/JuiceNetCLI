@@ -14,7 +14,7 @@ from .executor import Device, check_rollback, execute, rollback, verify
 from .model import SYNTAX, Context, Intent, Plan, State
 from .output import brief, simulated
 from .parser import offers, parse
-from .planner import commands, diff, plan_change
+from .planner import commands, dependent_routes, diff, plan_change
 from .views import navigate
 
 MANAGEMENT = (
@@ -83,9 +83,24 @@ class Session:
         return self.preview if self.preview is not None else self.device.snapshot()
 
     def management_commands(self) -> tuple[str, ...]:
-        if self.dry_run and self.device.simulation:
-            return MANAGEMENT + preview.COMMANDS
-        return MANAGEMENT
+        if not self.device.simulation:
+            return MANAGEMENT
+        commands = MANAGEMENT + (":route-impact",)
+        return commands + preview.COMMANDS if self.dry_run else commands
+
+    def route_impact(self) -> str:
+        if not self.device.simulation or self.ctx.view != "interface":
+            raise Error("E1002", hints=("simulate · interface <id>",))
+        self.check_preview()
+        state = self.effective()
+        port = state.ports[self.ctx.target]
+        if port.layer != 3:
+            raise Error("E3002", "L3 required", level="L5")
+        affected = dependent_routes(state, port)
+        mode = "SIM DRY-RUN" if self.preview is not None else "SIM"
+        label = self.tr("静态路由依赖", "Static route dependencies")
+        header = f"[{mode}] {self.ctx.target} · {label} ({len(affected)})"
+        return "\n".join([header, *affected])
 
     def check_preview(self) -> None:
         if self.preview_base is not None and self.device.snapshot() != self.preview_base:
@@ -365,6 +380,8 @@ class Session:
             return self.alternative or "∅"
         if line in preview.COMMANDS:
             return self.inspect_preview(line)
+        if line == ":route-impact":
+            return self.route_impact()
         if line in (":plan", ":diff"):
             if not self.device.simulation:
                 return self.ssh_preview or "∅"

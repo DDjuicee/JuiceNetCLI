@@ -5,6 +5,8 @@ interface GigabitEthernet0/3
 ip address 198.51.100.1 24
 quit
 ip route-static 203.0.113.0 24 198.51.100.2
+interface GigabitEthernet0/3
+:route-impact
 return
 display ip interface brief
 display ip routing-table

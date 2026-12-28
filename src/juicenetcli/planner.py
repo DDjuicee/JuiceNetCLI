@@ -106,12 +106,32 @@ def _trunk(plan: Plan, driver: Driver, profile: Profile, p: Port) -> None:
         plan.steps.append(Step(command, (driver.allowed(not adding, ids),), state))
 
 
-def _check_ip(plan: Plan, old: str, new: str) -> None:
+def dependent_routes(state: State, port: Port) -> list[str]:
+    """The simulator supports direct next hops only, on non-overlapping L3 networks."""
+    if not port.address or port.layer != 3:
+        return []
+    network = IPv4Interface(port.address).network
+    return sorted(f"{dest} via {hop}" for dest, hop in state.routes if IPv4Address(hop) in network)
+
+
+def _guard_routes(plan: Plan, port: Port) -> None:
+    affected = dependent_routes(plan.before, port)
+    if affected:
+        sample = ", ".join(affected[:3])
+        error = Error("E3004", f"{plan.intent.target} · static routes ({len(affected)}) · {sample}",
+                      hints=(":route-impact",), level="L3")
+        error.d.risk_level = "high"
+        error.d.possible_causes = (
+            "静态路由的下一跳依赖此接口，请先核对路由 / Static routes depend on this interface. Review them first.",
+        )
+        raise error
+
+
+def _check_ip(plan: Plan, port: Port, new: str) -> None:
+    old = port.address
     if old and old != new:
         plan.risk = "high"
-        for _, hop in plan.before.routes:
-            if IPv4Address(hop) in IPv4Interface(old).network:
-                raise Error("E3004", f"next-hop {hop} → {old}")
+        _guard_routes(plan, port)
     if new:
         ip = IPv4Interface(new)
         for name, p in plan.before.ports.items():
@@ -156,9 +176,10 @@ def _interface(plan: Plan, driver: Driver, profile: Profile) -> None:
                                "trunk-to-access migration is not supported"))
         plan.notes.append(f"target trunk default = {vlan_text(p.allowed)}")
     if prop == "address":
-        _check_ip(plan, old, str(value))
+        _check_ip(plan, p, str(value))
     if prop == "enabled" and not value:
         plan.risk = "high"
+        _guard_routes(plan, p)
     state = deepcopy(plan.before)
     setattr(state.ports[op.target], prop, value)
     plan.steps.append(Step(driver.port(prop, value), (driver.port(prop, old),), state))

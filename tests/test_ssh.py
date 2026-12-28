@@ -38,7 +38,7 @@ class SSHTests(unittest.TestCase):
         self.addCleanup(session.journal.close)
         transport.log.clear()
         self.assertFalse(session.complete(":pre"))
-        for cmd in (":preview", ":preview config", ":preview ports"):
+        for cmd in (":preview", ":preview config", ":preview ports", ":route-impact"):
             with self.assertRaisesRegex(Error, "E1002"):
                 session.run(cmd)
         self.assertFalse(transport.log)

@@ -120,7 +120,7 @@ class OfflineCheckTests(unittest.TestCase):
             paths = os.pathsep.join([str(Path(__file__).resolve().parents[1] / "src"), tmp])
             result = subprocess.run(
                 [sys.executable, "-P", "-S", "-m", "juicenetcli", "doctor", "--json"],
-                cwd=tmp, capture_output=True, encoding="utf8", timeout=20,
+                cwd=tmp, capture_output=True, encoding="utf8", timeout=20, check=False,
                 env={**os.environ, "PYTHONPATH": paths, "PYTHONUTF8": "1"})
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             report = json.loads(result.stdout)

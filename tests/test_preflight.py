@@ -75,6 +75,50 @@ class PreflightTests(unittest.TestCase):
         self.assertNotIn("5000", out)
         self.assertNotIn(failed.name, out)
 
+    def test_optional_net_change_keeps_operation_counts_and_default_json(self):
+        query = self.file("show vlan")
+        undo = self.file("en\nconf t\nvlan 42\n:rollback", "undo.jncli")
+        edited = self.file("en\nconf t\nvlan 42\nexit\nvlan 42", "edited.jncli")
+        args = ("--vendor", "cisco", "--file", query, undo, edited)
+        default = json.loads(self.cli(*args, "--json"))
+        self.assertEqual(default["passed"], 3)
+        self.assertNotIn("require_change", default)
+        for row in default["files"]:
+            self.assertNotIn("changed_from_start", row)
+            self.assertNotIn("reason", row)
+        strict = json.loads(self.cli(*args, "--require-change", "--json", status=1))
+        self.assertTrue(strict["require_change"])
+        self.assertEqual(strict["passed"], 1)
+        a, b, c = strict["files"]
+        self.assertEqual([a["changed_from_start"], b["changed_from_start"], c["changed_from_start"]],
+                         [False, False, True])
+        self.assertEqual((b["changes"], b["rollbacks"], c["no_ops"]), (1, 1, 1))
+        for row in (a, b):
+            self.assertEqual((row["reason"], row["line"], row["error_code"]), ("no_net_change", None, None))
+        self.assertIsNone(c["reason"])
+        text = self.cli(*args, "--require-change", status=1)
+        self.assertIn("文件 2 · 未通过，最终状态与初始状态相同", text)
+        self.assertIn("文件 3 · 通过", text)
+        self.assertNotIn(undo.name, text)
+        english = self.cli(*args, "--require-change", "--lang", "en", status=1)
+        self.assertIn("File 1 · Failed. No net change.", english)
+
+    def test_net_change_uses_last_candidate_and_never_masks_an_error(self):
+        block = "en\nconf t\nint GE0/0/2\nsw tr al vl 10,40\n:discard\n"
+        discard = self.file(block)
+        files = ("--file", EXAMPLES / "trunk.jncli", discard, EXAMPLES / "diagnostic.jncli")
+        options = ("--vendor", "huawei", "--syntax", "cisco", "--trunk", "--require-change", "--json")
+        result = json.loads(self.cli(*options, "--dry-run", *files, status=1))
+        self.assertEqual(result["passed"], 1)
+        self.assertEqual([r["changed_from_start"] for r in result["files"]], [True, False, None])
+        _, b, c = result["files"]
+        self.assertEqual((b["changes"], b["steps"], b["high_risk_lines"]), (1, 2, [4]))
+        self.assertEqual((c["reason"], c["error_code"], c["line"]), ("script_failed", "E1003", 4))
+        blocked = json.loads(self.cli(*options, *files, status=1))["files"][1]
+        self.assertEqual((blocked["error_code"], blocked["line"], blocked["changed_from_start"]), ("E7003", 4, None))
+        changed = self.file(block + "en\nconf t\nvlan 88\n")
+        self.assertTrue(json.loads(self.cli(*options, "--dry-run", "--file", changed))["ok"])
+
     def test_independent_files_no_ops_and_rollback(self):
         first = self.file("en\nconf t\nvlan 80\nexit\nvlan 80\nend\n:verify\n")
         second = self.file("en\nconf t\nint Gi0/1\nsw acc vlan 80\n", "second.jncli")

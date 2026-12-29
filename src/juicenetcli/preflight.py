@@ -118,24 +118,34 @@ def inspect_run(path: Path, index: int, vendor: Vendor, syntax: str, *,
     return result, None
 
 
-def inspect_script(path: Path, index: int, vendor: Vendor, syntax: str, *, trunk=False, dry_run=False) -> dict:
-    report, _ = inspect_run(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run)
+def inspect_script(path: Path, index: int, vendor: Vendor, syntax: str, *, trunk=False, dry_run=False,
+                   require_change=False) -> dict:
+    report, final = inspect_run(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run)
+    if require_change:
+        if final is None:
+            report.update(changed_from_start=None, reason="script_failed")
+        else:
+            changed = final != Simulator(vendor, trunk=trunk).snapshot()
+            report.update(changed_from_start=changed, ok=changed, reason=None if changed else "no_net_change")
     return report
 
 
 def run_preflight(paths: list[Path], vendor: Vendor, syntax: str, *, trunk: bool, dry_run: bool,
-                  lang: str, as_json: bool) -> int:
+                  lang: str, as_json: bool, require_change: bool = False) -> int:
     if not 1 <= len(paths) <= MAX_FILES:
         raise Error("E1003")
-    results = [inspect_script(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run)
+    results = [inspect_script(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run, require_change=require_change)
                for index, path in enumerate(paths, 1)]
     passed = sum(row["ok"] for row in results)
     ok = passed == len(paths)
     if as_json:
-        print(json.dumps({"schema_version": 1, "version": __version__, "mode": "offline",
-                          "vendor": vendor, "syntax": vendor if syntax == "native" else syntax,
-                          "trunk": trunk, "dry_run": dry_run, "ok": ok, "passed": passed,
-                          "total": len(paths), "files": results}, sort_keys=True))
+        report = {"schema_version": 1, "version": __version__, "mode": "offline",
+                  "vendor": vendor, "syntax": vendor if syntax == "native" else syntax,
+                  "trunk": trunk, "dry_run": dry_run, "ok": ok, "passed": passed,
+                  "total": len(paths), "files": results}
+        if require_change:
+            report["require_change"] = True
+        print(json.dumps(report, sort_keys=True))
         return 0 if ok else 1
     zh = lang == "zh"
     title = ("离线脚本检查" if zh else "Offline script check") + (" · DRY-RUN" if dry_run else " · SIM")
@@ -150,6 +160,8 @@ def run_preflight(paths: list[Path], vendor: Vendor, syntax: str, *, trunk: bool
             if code == "E7003":
                 print("  需要交互确认。可用 --dry-run 预演。" if zh else
                       "  Interactive confirmation required. Preview with --dry-run.")
+        elif row.get("reason") == "no_net_change":
+            print(prefix + (" · 未通过，最终状态与初始状态相同" if zh else " · Failed. No net change."))
         elif zh:
             print(f"{prefix} · 通过 · 变更 {row['changes']} · 无需变更 {row['no_ops']} · 撤销 {row['rollbacks']}")
         else:

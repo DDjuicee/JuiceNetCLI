@@ -113,7 +113,7 @@ jobs:
         run: |
           jncli preflight --vendor huawei --syntax cisco --json --file examples/cisco-to-huawei.jncli examples/compatibility.jncli
           juicenetcli preflight --vendor cisco --syntax huawei --json --file examples/huawei-to-cisco.jncli examples/routing.jncli
-          jncli preflight --vendor huawei --syntax cisco --trunk --dry-run --json --file examples/trunk.jncli examples/trunk-batches.jncli
+          jncli preflight --vendor huawei --syntax cisco --trunk --dry-run --json --require-change --file examples/trunk.jncli examples/trunk-batches.jncli
       - name: Keep the installed and tested universal wheel
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && github.event_name == 'push' && github.ref == 'refs/heads/review-fixes'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

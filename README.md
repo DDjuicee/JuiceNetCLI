@@ -4,15 +4,15 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.27.1 · Python 3.11+
+DDjuice · JuiceNet · 0.28.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.27.1.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.27.1/JuiceNetCLI-v0.27.1.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.28.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.28.0/JuiceNetCLI-v0.28.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.27.1 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.28.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -42,26 +42,26 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.27.1)下载 `juicenetcli-0.27.1-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.28.0)下载 `juicenetcli-0.28.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.27.1
-.\.venv-0.27.1\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.27.1-py3-none-any.whl
-.\.venv-0.27.1\Scripts\jncli.exe --version
-.\.venv-0.27.1\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.27.1\Scripts\jncli.exe start
+python -m venv .venv-0.28.0
+.\.venv-0.28.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.28.0-py3-none-any.whl
+.\.venv-0.28.0\Scripts\jncli.exe --version
+.\.venv-0.28.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.28.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.27.1
-.venv-0.27.1/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.27.1-py3-none-any.whl
-.venv-0.27.1/bin/jncli --version
-.venv-0.27.1/bin/jncli doctor --require-metadata
-.venv-0.27.1/bin/jncli start
+python3 -m venv .venv-0.28.0
+.venv-0.28.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.28.0-py3-none-any.whl
+.venv-0.28.0/bin/jncli --version
+.venv-0.28.0/bin/jncli doctor --require-metadata
+.venv-0.28.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `start` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -381,6 +381,14 @@ jncli preflight --vendor huawei --syntax cisco --trunk --dry-run --json --file e
 默认在临时模拟器中执行并回读，适合含 `:verify` 或 `:rollback` 的练习。若脚本需要人工确认，检查在对应行以 E7003 停止。用 `--dry-run` 可检查含高风险变更的累计预演，此时 `:verify` 和 `:rollback` 不适用。仅通过模拟检查无法确认真实设备上的效果。
 
 每次最多 32 个 UTF-8 文件，每份最多 256 KiB、512 条命令，每行命令最多 1024 个字符。允许设备命令、查询、预演查看和基本练习操作。交互帮助、切换会话、注入故障、手动确认和恢复点命令会被拒绝。退出后若还有命令，会报告第一条未执行命令的行号。
+
+**要确认脚本确实改了配置**，可以增加 `--require-change`。例如检查放行列表的预演结果。
+
+```sh
+jncli preflight --vendor huawei --syntax cisco --trunk --dry-run --require-change --file examples/trunk.jncli
+```
+
+每个文件独立判断。单纯查询、改完又撤销或丢弃全部预演，都会报告没有净变化并返回 1。选项开启后，JSON 的 `changed_from_start` 分别用 `true`、`false`、`null` 表示最终有变化、无变化和脚本失败无法判断。`reason` 区分 `no_net_change` 与 `script_failed`。`changes` 仍统计发生过的前向变更。默认检查仍允许查询和回滚练习。
 
 报告按文件顺序编号，不回显路径、命令、配置或确认码。`--json` 的 `files` 记录通过与否、首个错误码和行号、命令数、变更数、前向步骤数、无需变更数、撤销数和高风险行号。变更数包含随后撤销的操作。全部通过退出码为 0，任何文件未通过返回 1，命令行参数错误返回 2。
 

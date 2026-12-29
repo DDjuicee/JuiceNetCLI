@@ -75,6 +75,18 @@
 | [v0.26.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.26.0) | 比对差异可以定位到两份脚本的原始行 | [733e688](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52523489172) |
 | [v0.26.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.26.1) | 一次在两个目标厂商上比对同一对脚本 | [f5ef453](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52524198871) |
 | [v0.26.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.26.2) | 比较演示，解释两个目标为什么会给出不同结论 | [c2e0d73](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52524910982) |
+| [v0.27.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.27.0) | 逐步注入批量 VLAN 故障并验证补偿 | [2a2e36e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52525675766) |
+| [v0.27.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.27.1) | 故障恢复后验证同一会话还能继续工作 | [13daccc](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52526418754) |
+
+### v0.27.1　批量故障和检查点复用
+
+[Windows 3.12 安装包运行日志](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52526418754/job/162508534148) 记录了 2,400.02 秒的单进程测试。四种语法与目标组合共完成 727,688 轮恢复，核对 2,910,752 次前向变更，拒绝 727,688 次过期确认。每轮都检查恢复后的完整状态。
+
+在使用过的内存审计库上另做了 2,843 次故障演示。每次在第二步故意失败，验证第一步被撤销后，端口允许列表和模拟器状态都回到原值。
+
+批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
+
+测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
 
 ### v0.25.0　故障演示与长会话恢复
 

@@ -200,11 +200,12 @@ def display(text: str, interactive: bool) -> None:
         print(line)
 
 
-def shell(session: Session, stream: TextIO, *, basic: bool = False) -> int:
+def shell(session: Session, stream: TextIO, *, basic: bool = False, file_input: bool = False) -> int:
     workspace = Workspace(session)
     interactive = stream is sys.stdin and stream.isatty()
     read = reader(workspace, basic=basic) if interactive else None
     line_number = 0
+    saw_command = False
     pending_lines: dict[str, int] = {}
     print(session.summary())
     print("  ?   :help   :plan   :diff   :exit\n")
@@ -223,8 +224,11 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False) -> int:
                 line = line.rstrip("\r\n")
                 if not line.strip() or line.lstrip().startswith("#"):
                     continue
-                print(prompt + clean(line))
                 command_line = line_number
+                saw_command = True
+                if line.rstrip().endswith("?"):
+                    raise Error("E7002", hints=(s.tr("请在交互模式使用 ?", "Use ? interactively"),))
+                print(prompt + clean(line))
             output = workspace.send(line)
             if not interactive:
                 if s.pending is None:
@@ -248,6 +252,18 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False) -> int:
             print("^C")
             if not interactive:
                 return 130
+    if file_input and not saw_command:
+        print(Error("E1003", hints=(session.tr("脚本中没有命令", "No commands in file"),)).d.render(
+            session.lang, session.errors), file=sys.stderr)
+        return 1
+    if file_input and not workspace.sessions:
+        # Only inspect finite files. A live pipe can stay open after :exit.
+        for number, remaining in enumerate(stream, line_number + 1):
+            if remaining.strip() and not remaining.lstrip().startswith("#"):
+                print(session.tr(f"脚本第 {number} 行", f"Script line {number}"), file=sys.stderr)
+                hint = session.tr("会话已结束，仍有未执行的命令", "Unexecuted command after session exit")
+                print(Error("E1002", hints=(hint,)).d.render(session.lang, session.errors), file=sys.stderr)
+                return 1
     pending = [(key, item) for key, item in workspace.sessions.items() if item.pending]
     if pending:
         for key, item in pending:

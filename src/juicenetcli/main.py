@@ -41,7 +41,8 @@ def arguments() -> argparse.ArgumentParser:
     preflight = sub.add_parser("preflight", help="Check independent scripts in disposable offline simulators")
     preflight.add_argument("--vendor", choices=("cisco", "huawei"), required=True)
     preflight.add_argument("--syntax", choices=("cisco", "huawei", "native"), default="native")
-    preflight.add_argument("--file", type=Path, required=True, nargs="+", help="1 to 32 UTF-8 scripts")
+    preflight.add_argument("--file", type=Path, required=True, nargs="+", action="extend",
+                           help="1 to 32 UTF-8 scripts in total, repeatable")
     preflight.add_argument("--trunk", action="store_true", help="Use the preconfigured trunk fixture")
     preflight.add_argument("--dry-run", action="store_true", help="Check cumulative previews only")
     preflight.add_argument("--lang", choices=("zh", "en"), default="zh")
@@ -75,7 +76,7 @@ def arguments() -> argparse.ArgumentParser:
         item.add_argument("--no-banner", action="store_true", default=argparse.SUPPRESS)
         item.add_argument("--lang", choices=("zh", "en"), default="zh")
         item.add_argument("--errors", choices=("brief", "standard", "debug"), default="standard")
-        item.add_argument("--file", type=Path, help="UTF-8 command file, fail fast")
+        item.add_argument("--file", type=Path, action="append", help="One UTF-8 command file, fail fast")
         item.add_argument("--ephemeral", action="store_true", help="In-memory audit only")
     caps = sub.add_parser("capabilities", help="List a simulation profile")
     caps.add_argument("--vendor", choices=("huawei", "cisco"), default="huawei")
@@ -102,7 +103,10 @@ def main() -> int:
         print(json.dumps(report, sort_keys=True))
         return 0 if report["ok"] else 1
     lang = getattr(args, "lang", "zh")
-    path = Path(os.environ.get("JNCLI_HOME", Path.home() / ".juicenetcli")) / "audit.sqlite3"
+    if args.action in ("simulate", "connect") and args.file:
+        if len(args.file) != 1:
+            parser.error("--file accepts only one script for this command")
+        args.file = args.file[0]
     try:
         if args.action == "preflight":
             from .preflight import MAX_FILES, run_preflight
@@ -117,7 +121,11 @@ def main() -> int:
             return run_checks(lang, as_json=args.json, vlan_range=bounds, trunk_range=trunk_bounds)
         with ExitStack() as stack:
             ephemeral = getattr(args, "ephemeral", False) or args.action in ("capabilities", "demo", "start")
-            log = Journal(None if ephemeral else path)
+            path = None
+            if not ephemeral:
+                home = os.environ.get("JNCLI_HOME")
+                path = (Path(home) if home else Path.home() / ".juicenetcli") / "audit.sqlite3"
+            log = Journal(path)
             stack.callback(log.close)
             if args.action == "devices":
                 print(log.devices())
@@ -151,7 +159,8 @@ def main() -> int:
                               lang=lang, journal=log,
                               strict_queries=args.file is not None or not stream.isatty())
             session.errors = args.errors
-            return shell(session, stream, basic=args.basic_terminal)
+            return shell(session, stream, basic=args.basic_terminal,
+                         file_input=args.file is not None and stream.seekable())
     except Error as exc:
         print(exc.d.render(lang, getattr(args, "errors", "standard")), file=sys.stderr)
         return 1

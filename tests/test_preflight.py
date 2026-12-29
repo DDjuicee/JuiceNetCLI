@@ -41,6 +41,21 @@ class PreflightTests(unittest.TestCase):
         self.assertFalse(home.exists())
         return out.getvalue()
 
+    def test_repeated_file_groups_are_aggregated_and_limited_together(self):
+        invalid = self.file("en\nconf t\nvlan 5000")
+        valid = EXAMPLES / "cisco-to-huawei.jncli"
+        result = json.loads(self.cli("--vendor", "huawei", "--syntax", "cisco", "--json",
+                                     "--file", invalid, valid, "--file", valid, status=1))
+        self.assertEqual([row["error_code"] for row in result["files"]], ["E1003", None, None])
+        self.assertEqual(result["passed"], 2)
+        with self.assertRaises(SystemExit) as caught:
+            self.cli("--vendor", "cisco", "--file", *([invalid] * 32), "--file", valid)
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_preflight_needs_no_home_directory(self):
+        with patch.object(Path, "home", side_effect=AssertionError("home lookup")):
+            self.assertIn("1/1", self.cli("--vendor", "huawei", "--file", self.file("display vlan")))
+
     def test_first_error_line_and_next_script(self):
         failed = self.file("\ufeff# example\r\n\r\nen\r\nconf t\r\nvlan 5000\r\nvlan 25\r\n")
         out = self.cli("--vendor", "huawei", "--syntax", "cisco", "--file", failed,

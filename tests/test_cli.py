@@ -29,6 +29,32 @@ class TerminalTests(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         return result.stdout + result.stderr
 
+    def test_script_cannot_silently_skip_commands_or_be_empty(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "input.jncli"
+            args = ("simulate", "--vendor", "cisco", "--file", str(path), "--lang", "en")
+            path.write_bytes(b":exit\r\n# ignored\r\n\r\n   private-tail\r\n")
+            out = self.launch(*args, status=1)
+            self.assertIn("Script line 4", out)
+            self.assertIn("E1002", out)
+            self.assertNotIn("private-tail", out)
+            path.write_text(":exit\n  # done\n\n", encoding="utf-8")
+            self.launch(*args)
+            path.write_text("# empty\n", encoding="utf-8")
+            self.assertIn("E1003", self.launch(*args, status=1))
+
+    def test_duplicate_file_is_rejected_before_opening_a_session(self):
+        for args in (("simulate", "--vendor", "huawei"), ("connect", "invalid host")):
+            out = self.launch(*args, "--file", "first", "--file", "second", status=2)
+            self.assertIn("--file accepts only one script", out)
+
+    def test_completion_is_interactive_only(self):
+        out = self.launch("simulate", "--vendor", "cisco",
+                          data="en\nconf t\nvlan 5000?  \nnever-run\n", status=1)
+        self.assertIn("脚本第 3 行", out)
+        self.assertIn("E7002", out)
+        self.assertNotIn("never-run", out)
+
     def test_examples(self):
         for vendor, syntax, name, expected in [
             ("huawei", "cisco", "cisco-to-huawei", "port default vlan 10"),

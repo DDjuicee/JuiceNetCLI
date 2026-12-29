@@ -18,6 +18,17 @@ from juicenetcli.terminal import Workspace, reader
 ROOT = Path(__file__).parents[1]
 
 
+def probe_phase(stderr: bytes | str | None) -> str:
+    """Only report a fixed stage name. TimeoutExpired may carry bytes even in text mode."""
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode("utf8", errors="replace")
+    stages = {"imports", "pipe", "reader", "first-input", "history", "completion", "ctrl-z", "cleanup", "done"}
+    for line in reversed((stderr or "").splitlines()):
+        if line.startswith("JNCLI_PROBE ") and (name := line.removeprefix("JNCLI_PROBE ")) in stages:
+            return name
+    return "startup"
+
+
 class TerminalTests(unittest.TestCase):
     def launch(self, *args, status=0, data=""):
         with tempfile.TemporaryDirectory() as home:
@@ -282,6 +293,12 @@ class TerminalTests(unittest.TestCase):
             self.assertIn("已回读验证", out)
             self.assertIn("回滚成功", out)
 
+    def test_timeout_stage_has_no_process_or_input_data(self):
+        self.assertEqual(probe_phase(None), "startup")
+        self.assertEqual(probe_phase("JNCLI_PROBE private-value"), "startup")
+        body = b"JNCLI_PROBE pipe\r\nJNCLI_PROBE reader\r\ntrace with private-value \xff"
+        self.assertEqual(probe_phase(body), "reader")
+
     @unittest.skipUnless(find_spec("prompt_toolkit"), "optional terminal dependency")
     def test_prompt_toolkit_completion_history_and_ctrl_z(self):
         # Some restricted Windows environments stall while asyncio sets up its event loop.
@@ -291,8 +308,9 @@ class TerminalTests(unittest.TestCase):
                                                   "PYTHONUTF8": "1"},
                                     stdin=subprocess.DEVNULL, capture_output=True, encoding="utf8",
                                     timeout=20, check=False)
-        except subprocess.TimeoutExpired:
-            self.fail("Optional terminal timed out after 20s. Try jncli start --basic-terminal.")
+        except subprocess.TimeoutExpired as exc:
+            phase = probe_phase(exc.stderr)
+            self.fail(f"Optional terminal timed out after 20s at {phase}. Try jncli start --basic-terminal.")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_basic_reader_skips_optional_terminal(self):

@@ -271,7 +271,7 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False, file_input: 
             print("^C")
             if not interactive:
                 return 130
-    if file_input and not saw_command:
+    if not interactive and not saw_command:
         print(Error("E1003", hints=(session.tr("脚本中没有命令", "No commands in file"),)).d.render(
             session.lang, session.errors), file=sys.stderr)
         return 1

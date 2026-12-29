@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import stat
 import sys
 from contextlib import ExitStack
 from pathlib import Path
@@ -84,6 +85,14 @@ def arguments() -> argparse.ArgumentParser:
     return root
 
 
+def _regular_file(stream) -> bool:
+    # Windows pipes may advertise seekability. Only a real file has a finite tail to inspect.
+    try:
+        return stat.S_ISREG(os.fstat(stream.fileno()).st_mode)
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure") and not stream.isatty():
@@ -108,6 +117,9 @@ def main() -> int:
             parser.error("--file accepts only one script for this command")
         args.file = args.file[0]
     try:
+        if (args.action in ("simulate", "connect", "start") and not getattr(args, "file", None)
+                and hasattr(sys.stdin, "reconfigure") and not sys.stdin.isatty()):
+            sys.stdin.reconfigure(encoding="utf-8-sig", errors="strict", newline=None)
         if args.action == "preflight":
             from .preflight import MAX_FILES, run_preflight
 
@@ -138,9 +150,6 @@ def main() -> int:
             if args.action == "start":
                 return start(lang, log, basic=args.basic_terminal)
             stream = stack.enter_context(args.file.open(encoding="utf-8-sig")) if args.file else sys.stdin
-            if not args.file and hasattr(stream, "reconfigure") and not stream.isatty():
-                # A redirected UTF-8 script must not depend on the console code page.
-                stream.reconfigure(encoding="utf-8-sig", errors="strict", newline=None)
             if not args.no_banner:
                 print(BRAND + "\n")
             if args.action == "simulate":
@@ -163,7 +172,7 @@ def main() -> int:
                               strict_queries=args.file is not None or not stream.isatty())
             session.errors = args.errors
             return shell(session, stream, basic=args.basic_terminal,
-                         file_input=args.file is not None and stream.seekable())
+                         file_input=_regular_file(stream))
     except Error as exc:
         print(exc.d.render(lang, getattr(args, "errors", "standard")), file=sys.stderr)
         return 1

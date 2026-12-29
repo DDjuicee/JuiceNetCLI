@@ -50,6 +50,36 @@ class TerminalTests(unittest.TestCase):
                     self.assertIn("Script line 4", text)
                     self.assertIn("E1003", text)
 
+    def test_stdin_empty_or_only_comments_does_not_succeed(self):
+        for value in ("", "# note\n\n"):
+            out = self.launch("simulate", "--vendor", "cisco", data=value, status=1)
+            self.assertIn("E1003", out)
+
+    def test_file_redirected_to_stdin_reports_a_tail_without_echoing_it(self):
+        with tempfile.TemporaryFile("w+b") as source:
+            source.write(b":exit\r\n# note\r\nnever-echo\r\n")
+            source.seek(0)
+            result = subprocess.run(
+                [sys.executable, "-m", "juicenetcli", "simulate", "--vendor", "cisco",
+                 "--ephemeral", "--lang", "en"], stdin=source, cwd=ROOT, check=False,
+                env={**os.environ, "PYTHONPATH": str(ROOT / "src")}, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"E1002", result.stderr)
+        self.assertIn(b"Script line 3", result.stderr)
+        self.assertNotIn(b"never-echo", result.stdout + result.stderr)
+
+    def test_nonseekable_pipe_keeps_the_immediate_exit_behavior(self):
+        out = self.launch("simulate", "--vendor", "cisco", data=":exit\nno-more-input\n")
+        self.assertNotIn("no-more-input", out)
+
+    def test_bom_in_redirected_menu_runs_the_first_choice(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "juicenetcli", "start", "--lang", "en"],
+            env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONIOENCODING": "cp1252"},
+            cwd=ROOT, check=False, input=b"\xef\xbb\xbf6\r\n0\r\n", capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"basic checks passed", result.stdout)
+
     def test_pipe_accepts_a_bom_before_the_first_command(self):
         out = self.launch("simulate", "--vendor", "cisco", "--ephemeral",
                           data="\ufeffen\nconf t\nvlan 67\n:verify\n")

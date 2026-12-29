@@ -7,6 +7,7 @@ from .audit import Journal
 from .errors import Error
 from .session import Session
 from .simulator import Simulator
+from .vlan_check import check_range
 
 
 def _require(condition: bool) -> None:
@@ -107,7 +108,7 @@ CHECKS = (
 )
 
 
-def run_checks(lang: str, *, as_json: bool = False) -> int:
+def run_checks(lang: str, *, as_json: bool = False, vlan_range: tuple[int, int] | None = None) -> int:
     zh = lang == "zh"
     if not as_json:
         print(f"JuiceNetCLI {__version__} · " + ("离线自检，未连接真实设备" if zh else "Offline simulator checks"))
@@ -127,10 +128,22 @@ def run_checks(lang: str, *, as_json: bool = False) -> int:
             print(f"  [{status}] {chinese if zh else english}")
     count = sum(item["ok"] for item in results)
     passed = count == len(results)
+    report = {"version": __version__, "scope": "simulation", "ok": passed, "checks": results}
+    if vlan_range is not None:
+        extra = check_range(*vlan_range, quiet=as_json)
+        report["vlan_range"] = extra
+        passed = passed and extra["passed"] == extra["expected"]
+        report["ok"] = passed
+        if not as_json:
+            print(f"VLAN {extra['first']}–{extra['last']}   {extra['passed']}/{extra['expected']}")
+            if failure := extra["failure"]:
+                vid = failure["vlan"]
+                print(f"{failure['error_code']} · VLAN {vid} · {failure['syntax']} → {failure['target']}")
+                print(f"jncli check --vlan-range {vid} {vid}")
     if as_json:
-        print(json.dumps({"version": __version__, "scope": "simulation", "ok": passed, "checks": results}))
+        print(json.dumps(report))
     else:
-        print(f"\n{count}/{len(results)} " + ("项通过" if zh else "checks passed"))
+        print(f"\n{count}/{len(results)} " + ("项基础检查通过" if zh else "basic checks passed"))
         if not passed:
             print("请保留版本号、失败项目和错误码。" if zh else "Keep the version, failed checks and error codes.")
     return 0 if passed else 1

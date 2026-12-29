@@ -77,7 +77,8 @@ class Checkpoint:
                 return s.tr("SIM · 已设置恢复点", "SIM · checkpoint set") + " · :restore preview"
             preview = line in (":restore", ":restore preview")
             if not preview and (not ticket or line != ":restore " + ticket):
-                raise Error("E7003", hints=(":restore preview",))
+                reason = s.tr("恢复确认码无效或已过期", "Invalid or expired restore confirmation")
+                raise Error("E7003", reason, hints=(":restore preview",))
             plans = self._chain(s)
             count = len(plans)
             if preview:

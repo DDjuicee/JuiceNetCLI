@@ -35,7 +35,7 @@ CODES = {
     "E6004": ("没有可验证或可回滚的记录", "No eligible verification or undo record"),
     "E7001": ("权限不足或会话只读", "Insufficient permission or read-only session"),
     "E7002": ("安全策略拒绝操作", "Operation blocked by safety policy"),
-    "E7003": ("确认码无效或计划已失效", "Invalid confirmation or expired plan"),
+    "E7003": ("请核对计划或预演", "Check the plan or preview"),
     "E7004": ("本地审计不可用，停止后续写入", "Local audit unavailable, writes suspended"),
     "E9000": ("兼容层内部异常，请保留事件 ID", "Internal engine error, retain the event ID"),
 }

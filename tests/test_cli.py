@@ -418,6 +418,8 @@ class TerminalTests(unittest.TestCase):
                 w.send(":exit")
             detail = blocked.exception.d
             self.assertEqual(detail.suggestions, (":sessions", ":use 1", ":plan"))
+            self.assertIn("会话 1" if lang == "zh" else "session 1", detail.render(lang))
+            self.assertNotIn("无效" if lang == "zh" else "Invalid", detail.render(lang))
             for value in (code, "FutureLab"):
                 self.assertNotIn(value, "\n".join(rows) + detail.render(lang, "standard"))
             self.assertIs(w.current, other)
@@ -438,6 +440,24 @@ class TerminalTests(unittest.TestCase):
             self.assertFalse(s.device.trace or other.device.trace)
             w.send(":exit")
             self.assertFalse(w.sessions)
+
+    def test_apply_confirmation_errors_distinguish_missing_and_pending_plans(self):
+        for lang, missing, rejected in (("zh", "没有待确认", "执行确认码无效"),
+                                       ("en", "No plan is awaiting", "Invalid apply confirmation")):
+            s = Session(Simulator("cisco"), lang=lang, manual=True)
+            self.addCleanup(s.journal.close)
+            with self.assertRaisesRegex(Error, "E7003") as empty:
+                s.run(":apply wrong")
+            self.assertIn(missing, empty.exception.d.render(lang))
+            for command in ("en", "conf t", "vlan 42"):
+                s.run(command)
+            plan = s.pending
+            with self.assertRaisesRegex(Error, "E7003") as bad:
+                s.run(":apply wrong")
+            self.assertIn(rejected, bad.exception.d.render(lang))
+            self.assertIsNotNone(plan)
+            self.assertIs(s.pending, plan)
+            self.assertFalse(s.device.trace)
 
     def test_live_session_numbers_are_visible_and_complete_without_switching(self):
         s = Session(Simulator("cisco"))

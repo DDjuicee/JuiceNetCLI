@@ -460,7 +460,9 @@ class Session:
             return SYNTAX[self.ctx.syntax] + " · user"
         if line.startswith(":apply"):
             if not self.pending or line != ":apply " + self.code:
-                raise Error("E7003", hints=(":plan",))
+                reason = self.tr("执行确认码无效", "Invalid apply confirmation") if self.pending else self.tr(
+                    "当前没有待确认的计划", "No plan is awaiting confirmation")
+                raise Error("E7003", reason, hints=(":plan",))
             plan, self.pending, self.code = self.pending, None, ""
             return self.apply(plan)
         if line == ":verify":

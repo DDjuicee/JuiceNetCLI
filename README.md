@@ -4,15 +4,15 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.33.0 · Python 3.11+
+DDjuice · JuiceNet · 0.33.1 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.33.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.33.0/JuiceNetCLI-v0.33.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.33.1.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.33.1/JuiceNetCLI-v0.33.1.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.33.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.33.1 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -42,26 +42,26 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.0)下载 `juicenetcli-0.33.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.1)下载 `juicenetcli-0.33.1-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.33.0
-.\.venv-0.33.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.33.0-py3-none-any.whl
-.\.venv-0.33.0\Scripts\jncli.exe --version
-.\.venv-0.33.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.33.0\Scripts\jncli.exe start
+python -m venv .venv-0.33.1
+.\.venv-0.33.1\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.33.1-py3-none-any.whl
+.\.venv-0.33.1\Scripts\jncli.exe --version
+.\.venv-0.33.1\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.33.1\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.33.0
-.venv-0.33.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.33.0-py3-none-any.whl
-.venv-0.33.0/bin/jncli --version
-.venv-0.33.0/bin/jncli doctor --require-metadata
-.venv-0.33.0/bin/jncli start
+python3 -m venv .venv-0.33.1
+.venv-0.33.1/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.33.1-py3-none-any.whl
+.venv-0.33.1/bin/jncli --version
+.venv-0.33.1/bin/jncli doctor --require-metadata
+.venv-0.33.1/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `start` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -423,7 +423,7 @@ jncli preflight --vendor both --syntax cisco --require-change --explain --file e
 jncli preflight --vendor both --syntax huawei --dry-run --require-change --file examples/compare/vrp.jncli
 ```
 
-每个输入路径只读取一次。程序把同一份内容分别交给独立的 Cisco 和 Huawei 模拟器。只有在两个目标都通过的脚本才计入总通过数。某个文件或目标失败时仍会检查其余项，最终返回 1。使用 `--json` 时，`passed` 是两边均通过的文件数，`total` 是提交的文件数，`targets` 按 Cisco、Huawei 顺序给出各自的明细。`--require-change` 要求每份脚本在每个目标上都留下净变化。
+同一拼写的路径只读取一次。双目标预检和比对都区分路径的大小写，以免在区分大小写的目录里漏掉另一份文件。程序把同一份内容分别交给独立的 Cisco 和 Huawei 模拟器。只有在两个目标都通过的脚本才计入总通过数。某个文件或目标失败时仍会检查其余项，最终返回 1。使用 `--json` 时，`passed` 是两边均通过的文件数，`total` 是提交的文件数，`targets` 按 Cisco、Huawei 顺序给出各自的明细。`--require-change` 要求每份脚本在每个目标上都留下净变化。
 
 双目标预检按 JN-SIM-4 的固定端口序号映射，例如 `Gi0/1` 对应 `GE0/0/1`。管理口仍受保护。两个目标都通过只能说明脚本分别满足检查条件，目标的默认配置可能不同。若要比对两份不同语法脚本的最终配置，请使用 `compare`。
 

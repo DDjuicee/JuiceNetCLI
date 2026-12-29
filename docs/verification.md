@@ -93,6 +93,7 @@
 | [v0.32.5](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.5) | 拒绝悄悄覆盖已指定的自检范围 | [008536b](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52551441775) |
 | [v0.32.6](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.6) | 阻止管道练习中断后误报成功 | [8d4b605](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52553249815) |
 | [v0.32.7](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.7) | 识别 Windows 的空输入设备 | [5be72de](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52554148377) |
+| [v0.33.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.0) | 一份脚本同时在两个模拟器上预检 | [f9b9f26](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52554982492) |
 
 ### v0.27.1　批量故障和检查点复用
 

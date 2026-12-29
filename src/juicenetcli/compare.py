@@ -123,7 +123,7 @@ def _example_target(vendor: Vendor, fix: str) -> tuple[str, str, str]:
     allowed = []
     for index, (syntax, lines) in enumerate((("cisco", ios), ("huawei", vrp), ("cisco", [*ios, fix])), 1):
         key = Path(f"example-{index}")
-        report, state = inspect_run(key, index, vendor, syntax, dry_run=True, lab_inputs={key: lines})
+        report, state = inspect_run(key, index, vendor, syntax, dry_run=True, lab_inputs={str(key): lines})
         if not report["ok"] or state is None:
             raise Error(report["error_code"] or "E6001")
         port = state.ports.get("GigabitEthernet0/1" if vendor == "cisco" else "GigabitEthernet0/0/1")

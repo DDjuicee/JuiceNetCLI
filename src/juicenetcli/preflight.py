@@ -35,21 +35,26 @@ def _read(path: Path) -> list[str]:
     return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
-LabInputs = dict[Path, list[str] | str]
+LabInputs = dict[str, list[str] | str]
 
 
 def read_lab_inputs(*paths: Path) -> LabInputs:
     """Use the same contents and read failures on both targets, even if a file changes."""
     result: LabInputs = {}
-    for path in dict.fromkeys(paths):
+    for path in paths:
+        # WindowsPath equality folds case even in a case-sensitive directory.
+        # Do not silently substitute the first script for another spelling.
+        key = str(path)
+        if key in result:
+            continue
         try:
-            result[path] = _read(path)
+            result[key] = _read(path)
         except Error as exc:
-            result[path] = exc.d.error_code
+            result[key] = exc.d.error_code
         except (OSError, UnicodeError):
-            result[path] = "E1005"
+            result[key] = "E1005"
         except Exception:  # noqa: BLE001 - Isolate unexpected read errors without exposing file details.
-            result[path] = "E9000"
+            result[key] = "E9000"
     return result
 
 
@@ -108,7 +113,7 @@ def inspect_run(path: Path, index: int, vendor: Vendor, syntax: str, *,
     if explain:
         result["events"] = []
     try:
-        lines = _read(path) if lab_inputs is None else lab_inputs[path]
+        lines = _read(path) if lab_inputs is None else lab_inputs[str(path)]
         if isinstance(lines, str):
             raise Error(lines)
         with closing(Journal()) as journal:

@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
 from juicenetcli import preflight
@@ -130,6 +130,17 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(self.compare("--json", "--explain")["source_lines"], [])
         self.write("en\nconf t\nvlan 5000", "display vlan")
         self.assertIsNone(self.compare("--json", "--explain", status=1)["source_lines"])
+
+    def test_dual_comparison_reads_case_distinct_windows_paths_separately(self):
+        self.ios, self.vrp = PureWindowsPath("private-Lab.jncli"), PureWindowsPath("private-lab.jncli")
+        with (patch("juicenetcli.main.Path", PureWindowsPath),
+              patch.object(preflight, "_read", side_effect=[
+                  ["enable", "configure terminal", "vlan 10"],
+                  ["system-view", "vlan 10"],
+              ]) as read):
+            report = self.compare("--json", "--dry-run", "--require-change", vendor="both")
+        self.assertEqual([str(c.args[0]) for c in read.call_args_list], [str(self.ios), str(self.vrp)])
+        self.assertTrue(all(t["same_state"] and t["ok"] for t in report["targets"]))
 
     def test_both_targets_use_the_same_two_inputs_and_keep_aliases_local(self):
         self.write("en\nconf t\nvlan 10\nexit\nint Gi0/1\nsw acc vlan 10",

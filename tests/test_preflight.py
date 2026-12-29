@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
 from juicenetcli.main import main
@@ -63,6 +63,25 @@ class PreflightTests(unittest.TestCase):
                 self.assertEqual(row["events"][0]["status"], "verified")
         single = self.cli("--vendor", "huawei", "--syntax", "cisco", "--file", path, "--json", status=1)
         self.assertEqual(json.loads(single)["files"][0]["error_code"], "E3002")
+
+    def test_windows_case_variants_never_reuse_another_scripts_success(self):
+        # Model a case-sensitive directory on any runner without changing filesystem settings.
+        paths = ("Lab.jncli", "lab.jncli", "LAB.jncli", "Lab.jncli")
+        self.assertEqual(PureWindowsPath(paths[0]), PureWindowsPath(paths[1]))
+        with (patch("juicenetcli.main.Path", PureWindowsPath),
+              patch("juicenetcli.preflight._read", side_effect=[
+                  ["enable", "configure terminal", "vlan 10"],
+                  ["enable", "configure terminal", "vlan 5000"],
+                  FileNotFoundError("private path"),
+              ]) as read):
+            raw = self.cli("--vendor", "both", "--syntax", "cisco", "--json", "--file", *paths, status=1)
+        self.assertEqual([str(c.args[0]) for c in read.call_args_list], list(paths[:3]))
+        self.assertNotIn("lab.jncli", raw.lower())
+        self.assertNotIn("private path", raw)
+        report = json.loads(raw)
+        self.assertEqual((report["passed"], report["total"]), (2, 4))
+        for target in report["targets"]:
+            self.assertEqual([r["error_code"] for r in target["files"]], [None, "E1003", "E1005", None])
 
     def test_both_targets_count_intersection_not_the_smaller_pass_total(self):
         a = self.file("en\nconf t\nhostname Switch")

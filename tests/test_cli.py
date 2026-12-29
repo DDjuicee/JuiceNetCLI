@@ -1,8 +1,10 @@
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
@@ -130,6 +132,42 @@ class TerminalTests(unittest.TestCase):
             self.launch(*args)
             path.write_text("# empty\n", encoding="utf-8")
             self.assertIn("E1003", self.launch(*args, status=1))
+
+    def test_duplicate_target_and_syntax_stop_before_dispatch(self):
+        from juicenetcli.main import main
+
+        for action, extra, option, first in (
+            ("compare", ["--cisco-file", "first", "--huawei-file", "second"], "--vendor", "both"),
+            ("preflight", ["--file", "unused", "--syntax", "huawei"], "--vendor", "both"),
+            ("replay", ["--version-file", "version", "--brief-file", "brief"], "--vendor", "huawei"),
+            ("simulate", [], "--vendor", "huawei"),
+            ("demo", [], "--vendor", "huawei"),
+            ("practice", [], "--vendor", "huawei"),
+            ("capabilities", [], "--vendor", "huawei"),
+            ("simulate", ["--vendor", "cisco"], "--syntax", "native"),
+            ("connect", ["invalid host"], "--syntax", "native"),
+            ("preflight", ["--vendor", "cisco", "--file", "unused"], "--syntax", "native"),
+        ):
+            for value in (first, "cisco"):
+                argv = ["jncli", action, *extra, option, first, f"{option}={value}"]
+                with (self.subTest(action=action, option=option, value=value),
+                      patch.object(sys, "argv", argv), redirect_stderr(io.StringIO()) as err,
+                      patch("juicenetcli.main.Journal") as audit, patch("juicenetcli.ssh.OpenSSH") as ssh,
+                      patch("juicenetcli.preflight._read") as read, self.assertRaises(SystemExit) as caught):
+                    main()
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn(f"{option} accepts only one value", err.getvalue())
+                audit.assert_not_called()
+                ssh.assert_not_called()
+                read.assert_not_called()
+
+    def test_implicit_vendor_and_syntax_keep_their_original_defaults(self):
+        for args in (("demo", "--simple"), ("capabilities",)):
+            self.assertEqual(self.launch(*args), self.launch(*args, "--vendor", "huawei"))
+        for vendor, query in (("cisco", "show vlan"), ("huawei", "display vlan")):
+            args = ("simulate", "--vendor", vendor, "--ephemeral")
+            data = query + "\n:exit\n"
+            self.assertEqual(self.launch(*args, data=data), self.launch(*args, "--syntax", vendor, data=data))
 
     def test_duplicate_file_is_rejected_before_opening_a_session(self):
         for args in (("simulate", "--vendor", "huawei"), ("connect", "invalid host")):

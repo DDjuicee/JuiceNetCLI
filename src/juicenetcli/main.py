@@ -69,12 +69,14 @@ def arguments() -> argparse.ArgumentParser:
     doctor.add_argument("--require-metadata", action="store_true", help="Fail if no package record is visible")
     exercise = sub.add_parser("practice", help="Practice an access-port change or a trunk preview step by step")
     exercise.add_argument("--lesson", choices=("access", "trunk"), default="access")
-    exercise.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
+    exercise.add_argument("--vendor", choices=("cisco", "huawei"), action=_SingleOption,
+                          help="Target simulator (default: huawei)")
     exercise.add_argument("--lang", choices=("zh", "en"), default="zh")
     recovery = sub.add_parser("recovery-demo", help="Watch a simulated partial change recover and verify")
     recovery.add_argument("--lang", choices=("zh", "en"), default="zh")
     demo = sub.add_parser("demo", help="Run a self-contained, in-memory cross-vendor lab")
-    demo.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
+    demo.add_argument("--vendor", choices=("cisco", "huawei"), action=_SingleOption,
+                      help="Target simulator (default: huawei)")
     demo.add_argument("--lang", choices=("zh", "en"), default="zh")
     demo.add_argument("--simple", action="store_true", help="Explain each step and restore the entire lab")
     demo_check = sub.add_parser("preflight-demo", help="Preview and fix one script on two offline simulators")
@@ -82,7 +84,7 @@ def arguments() -> argparse.ArgumentParser:
     example = sub.add_parser("compare-demo", help="See why two scripts agree on only one simulator")
     example.add_argument("--lang", choices=("zh", "en"), default="zh")
     compare = sub.add_parser("compare", help="Compare the final simulated configurations of two scripts")
-    compare.add_argument("--vendor", choices=("cisco", "huawei", "both"), required=True,
+    compare.add_argument("--vendor", choices=("cisco", "huawei", "both"), action=_SingleOption, required=True,
                          help="One simulator or both JN-SIM-4 targets with matching lab port numbers")
     compare.add_argument("--cisco-file", type=Path, required=True, action="append", help="One Cisco IOS script")
     compare.add_argument("--huawei-file", type=Path, required=True, action="append", help="One Huawei VRP script")
@@ -109,7 +111,8 @@ def arguments() -> argparse.ArgumentParser:
     suite.add_argument("--json", action="store_true", help="Print a machine-readable offline report")
     suite.add_argument("--lang", choices=("zh", "en"), default="zh")
     replay = sub.add_parser("replay", help="Check sanitized UTF-8 outputs offline and print JSON")
-    replay.add_argument("--vendor", choices=("cisco", "huawei"), required=True, help="Expected vendor")
+    replay.add_argument("--vendor", choices=("cisco", "huawei"), action=_SingleOption, required=True,
+                        help="Expected vendor")
     replay.add_argument("--version-file", type=Path, action=_SinglePath, required=True, help="Version output")
     replay.add_argument("--brief-file", type=Path, action=_SinglePath, required=True, help="IP interface summary")
     replay.add_argument("--config-file", type=Path, action=_SinglePath, help="Optional sanitized configuration excerpt")
@@ -117,7 +120,7 @@ def arguments() -> argparse.ArgumentParser:
     replay.add_argument("--paged-brief", action="store_true",
                         help="Check a saved multi-page interface summary (requires --expect-file)")
     sim = sub.add_parser("simulate", help="Stateful in-memory lab")
-    sim.add_argument("--vendor", choices=("cisco", "huawei"), required=True)
+    sim.add_argument("--vendor", choices=("cisco", "huawei"), action=_SingleOption, required=True)
     sim.add_argument("--trunk", action="store_true", help="Preconfigure trunk port 2 and VLANs 10,20,30,40")
     sim.add_argument("--fault", choices=FAULTS)
     sim.add_argument("--read-only", action="store_true")
@@ -136,7 +139,7 @@ def arguments() -> argparse.ArgumentParser:
                               help="Use prompt_toolkit if installed (default on other platforms)")
         item.set_defaults(basic_terminal=os.name == "nt")
     for item in (sim, ssh):
-        item.add_argument("--syntax", choices=("cisco", "huawei", "native"), default="native")
+        item.add_argument("--syntax", choices=("cisco", "huawei", "native"), action=_SingleOption)
         item.add_argument("--dry-run", action="store_true")
         item.add_argument("--no-banner", action="store_true", default=argparse.SUPPRESS)
         item.add_argument("--lang", choices=("zh", "en"), default="zh")
@@ -144,7 +147,8 @@ def arguments() -> argparse.ArgumentParser:
         item.add_argument("--file", type=Path, action="append", help="One UTF-8 command file, fail fast")
         item.add_argument("--ephemeral", action="store_true", help="In-memory audit only")
     caps = sub.add_parser("capabilities", help="List a simulation profile")
-    caps.add_argument("--vendor", choices=("huawei", "cisco"), default="huawei")
+    caps.add_argument("--vendor", choices=("huawei", "cisco"), action=_SingleOption,
+                      help="Target simulator (default: huawei)")
     sub.add_parser("devices", help="Local SSH inventory").add_argument("operation", choices=["list"])
     return root
 
@@ -163,6 +167,11 @@ def main() -> int:
             stream.reconfigure(encoding="utf-8")
     parser = arguments()
     args = parser.parse_args(["start"] if len(sys.argv) == 1 and is_console(sys.stdin) else None)
+    # Apply implicit choices only after rejecting repeated explicit selections.
+    if args.action in ("practice", "demo", "capabilities") and args.vendor is None:
+        args.vendor = "huawei"
+    if args.action in ("simulate", "connect", "preflight") and args.syntax is None:
+        args.syntax = "native"
     if args.action == "check" and args.vlan_range and not 1 <= args.vlan_range[0] <= args.vlan_range[1] <= 4094:
         parser.error("--vlan-range requires 1 <= FIRST <= LAST <= 4094")
     if (args.action == "check" and args.failure_range
@@ -212,8 +221,6 @@ def main() -> int:
         if args.action == "preflight":
             from .preflight import MAX_FILES, run_preflight
 
-            if args.syntax is None:
-                args.syntax = "native"
             if args.vendor == "both" and args.syntax == "native":
                 parser.error("preflight --vendor both requires --syntax cisco or --syntax huawei")
             if len(args.file) > MAX_FILES:

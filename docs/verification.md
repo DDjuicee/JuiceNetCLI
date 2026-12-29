@@ -95,6 +95,7 @@
 | [v0.32.7](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.7) | 识别 Windows 的空输入设备 | [5be72de](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52554148377) |
 | [v0.33.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.0) | 一份脚本同时在两个模拟器上预检 | [f9b9f26](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52554982492) |
 | [v0.33.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.1) | 双目标检查保留路径的大小写 | [fbef639](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52556128458) |
+| [v0.33.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.2) | 菜单 14 演示一份脚本在两种模拟器上的预检与修正 | [4ed224e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52557157679) |
 
 ### v0.27.1　批量故障和检查点复用
 
@@ -105,6 +106,12 @@
 批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
+
+### v0.33.2　菜单 14 和历史版本选择
+
+[本次发布](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52557157679) 在八个 Python 环境中从项目目录外运行 `jncli preflight-demo --lang en`，全部显示华为模拟器第 8 行的 E3004、补充放行的命令和两个目标预演通过的结果。测试还模拟了报错位置偏移、修正后端口状态不符和预演失败，三种情况均未输出成功结论。
+
+Windows 下载并解压两份 ZIP，用 `JuiceNetCLI.cmd` 分别验证了菜单 14。通过 `Versions.cmd` 逐个选择 99 个版本后，又用编号 1 进入当时的最新版并完成中文演示，用编号 99 回到 v0.1.0 查询 VLAN。编号随合集变化，长期回退请记录版本号。
 
 ### v0.33.0 和 v0.33.1　同一份脚本预检两个目标
 

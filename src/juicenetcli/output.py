@@ -63,6 +63,15 @@ def valid_row(row: Row, vendor: Vendor) -> bool:
                 (vendor == "cisco" and row.physical.casefold() == "administratively down"))
 
 
+def _looks_like_header(cols: list[str]) -> bool:
+    """A clipped first column must not make an explicit column order disappear."""
+    if cols[0].casefold() == "interface":
+        return True
+    labels = {word.casefold() for word in cols}
+    return ("protocol" in labels and not labels.isdisjoint(("physical", "status"))
+            and not labels.isdisjoint(("ip-address", "address/mask")))
+
+
 def _check_page_layout(raw: str, vendor: Vendor, breaks: list[int]) -> None:
     """Require one table, a consistent header and at least one data line per page."""
     if not breaks:
@@ -82,7 +91,7 @@ def _check_page_layout(raw: str, vendor: Vendor, breaks: list[int]) -> None:
                 if not pattern.fullmatch(line):
                     raise CaptureError("missing_header", index + 1)
                 header = line.casefold().split()
-            if line.split(None, 1)[0].casefold() == "interface":
+            if _looks_like_header(line.split()):
                 if not first or line.casefold().split() != header:
                     raise CaptureError("inconsistent_header", index + 1)
             else:
@@ -107,13 +116,10 @@ def inspect_inventory(raw: str, vendor: Vendor, *,
     if page_breaks is not None:
         _check_page_layout(raw, vendor, page_breaks)
     for number, line in enumerate(raw.split("\n"), 1):
-        if "[redacted]" in line:
-            rejected.append(number)
-            continue
         cols = line.split()
         if not cols:
             continue
-        if cols[0].casefold() == "interface":
+        if _looks_like_header(cols):
             pattern = _VRP_HEADER if vendor == "huawei" else _IOS_HEADER
             header = pattern.fullmatch(line.strip())
             if not header or (page_breaks is None and (header_seen or rows)):
@@ -125,7 +131,7 @@ def inspect_inventory(raw: str, vendor: Vendor, *,
                 if vendor == "huawei":
                     vpn_column = header.group(1) is not None
             continue
-        if invalid_header:
+        if invalid_header or "[redacted]" in line:
             rejected.append(number)
             continue
         if not _PORT.fullmatch(cols[0]):

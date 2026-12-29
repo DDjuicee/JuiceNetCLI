@@ -465,6 +465,19 @@ class SSHTests(unittest.TestCase):
         self.assertFalse(device.snapshot().ports)
         self.assertIn("Protocol Physical", session.run(":raw"))
 
+    def test_clipped_header_does_not_reuse_or_replace_cached_ports(self):
+        device = Remote(LabTransport())
+        session = Session(device, "cisco", strict_queries=True)
+        self.addCleanup(session.journal.close)
+        self.assertTrue(device.snapshot().ports)
+        sample = "IP Address/Mask Protocol Physical VPN\nGE0/0/1 192.0.2.1/24 up down --"
+        with (patch.object(device.transport, "query", return_value=sample),
+              self.assertRaisesRegex(Error, "E4002")):
+            session.run("show ip interface brief")
+        self.assertFalse(device.snapshot().ports)
+        self.assertEqual(device.profile.support("brief"), Support.UNKNOWN)
+        self.assertIn("Protocol Physical", session.run(":raw"))
+
     def test_vpn_and_protocol_are_independent_fields(self):
         header = "Interface IP Address/Mask Physical Protocol VPN\n"
         rows = parse_brief(header + "GE0/0/1 unassigned up up --\nGE0/0/2 192.0.2.1/24 up up(s) LAB", "huawei")

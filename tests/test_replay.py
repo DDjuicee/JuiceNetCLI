@@ -79,6 +79,19 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(report["interfaces"], 0)
             self.assertEqual(report["rejected_lines"], [1, 2])
 
+    def test_clipped_first_header_column_cannot_reverse_status_meanings(self):
+        for vendor, header, row in (
+            ("cisco", "IP-Address OK? Method Protocol Status", "Gi0/1 unassigned YES unset up down"),
+            ("huawei", "IP Address/Mask Protocol Physical VPN", "GE0/0/1 unassigned up down --"),
+        ):
+            with self.subTest(vendor=vendor):
+                self.path.write_text(f"{header.lower()}\n{row}", encoding="utf8")
+                report = self.check(vendor, brief=self.path, error="E4002")
+                self.assertEqual((report["interfaces"], report["rejected_lines"]), (0, [1, 2]))
+                self.assertNotIn("comparison", report)
+                self.path.write_text("IP brief summary\n" + row, encoding="utf8")
+                self.assertEqual(self.check(vendor, brief=self.path)["interfaces"], 1)
+
     def test_incomplete_rows_after_start_are_never_silently_dropped(self):
         for vendor in ("cisco", "huawei"):
             sample = (SAMPLES / f"{vendor}-brief.txt").read_text(encoding="utf8")

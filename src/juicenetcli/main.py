@@ -17,6 +17,7 @@ from .simulator import FAULTS, Simulator
 from .start import run_demo, start
 from .terminal import shell
 from .trunk_check import TOTAL as TRUNK_CASES
+from .vlan_check import FAILURE_STEPS
 
 BRAND = f"JuiceNetCLI {__version__}   /   Different Vendors. One Language.\nDeveloped by DDjuice"
 
@@ -42,6 +43,8 @@ def arguments() -> argparse.ArgumentParser:
     check.add_argument("--json", action="store_true", help="Print a machine-readable summary")
     check.add_argument("--vlan-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
                        help="Also exercise each VLAN in the inclusive range, 1 to 4094")
+    check.add_argument("--failure-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
+                       help=f"Reject each VLAN batch step in a simulation, 1 to {FAILURE_STEPS}")
     check.add_argument("--route-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
                        help="Check IPv4 route destination prefix lengths, 0 to 32 inclusive")
     check.add_argument("--trunk-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
@@ -142,6 +145,9 @@ def main() -> int:
     args = parser.parse_args(["start"] if len(sys.argv) == 1 and sys.stdin.isatty() else None)
     if args.action == "check" and args.vlan_range and not 1 <= args.vlan_range[0] <= args.vlan_range[1] <= 4094:
         parser.error("--vlan-range requires 1 <= FIRST <= LAST <= 4094")
+    if (args.action == "check" and args.failure_range
+            and not 1 <= args.failure_range[0] <= args.failure_range[1] <= FAILURE_STEPS):
+        parser.error(f"--failure-range requires 1 <= FIRST <= LAST <= {FAILURE_STEPS}")
     if args.action == "check" and args.route_range and not 0 <= args.route_range[0] <= args.route_range[1] <= 32:
         parser.error("--route-range requires 0 <= FIRST <= LAST <= 32")
     if (args.action == "check" and args.trunk_range
@@ -194,8 +200,9 @@ def main() -> int:
             bounds = tuple(args.vlan_range) if args.vlan_range else None
             trunk_bounds = tuple(args.trunk_range) if args.trunk_range else None
             route_bounds = tuple(args.route_range) if args.route_range else None
+            failure_bounds = tuple(args.failure_range) if args.failure_range else None
             return run_checks(lang, as_json=args.json, vlan_range=bounds, trunk_range=trunk_bounds,
-                              route_range=route_bounds)
+                              route_range=route_bounds, failure_range=failure_bounds)
         with ExitStack() as stack:
             ephemeral = getattr(args, "ephemeral", False) or args.action in (
                 "capabilities", "demo", "start", "practice", "recovery-demo")

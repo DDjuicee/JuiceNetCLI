@@ -12,7 +12,7 @@ from .session import Session
 from .simulator import Simulator
 from .sweep import deny, require
 from .trunk_check import check_trunks
-from .vlan_check import check_range
+from .vlan_check import check_failures, check_range
 
 
 def _vlan_table(s: Session, query: str, expected: list[list[str]]) -> None:
@@ -184,7 +184,8 @@ def basic_checks(lang: str, *, quiet: bool) -> list[dict]:
 
 
 def run_checks(lang: str, *, as_json: bool = False, vlan_range: tuple[int, int] | None = None,
-               trunk_range: tuple[int, int] | None = None, route_range: tuple[int, int] | None = None) -> int:
+               trunk_range: tuple[int, int] | None = None, route_range: tuple[int, int] | None = None,
+               failure_range: tuple[int, int] | None = None) -> int:
     zh = lang == "zh"
     if not as_json:
         print(f"JuiceNetCLI {__version__} · " + ("离线自检，未连接真实设备" if zh else "Offline simulator checks"))
@@ -194,7 +195,8 @@ def run_checks(lang: str, *, as_json: bool = False, vlan_range: tuple[int, int] 
     report = {"version": __version__, "scope": "simulation", "ok": passed, "checks": results}
     for key, label, bounds, run in (("vlan", "VLAN", vlan_range, check_range),
                                     ("trunk", "Trunk", trunk_range, check_trunks),
-                                    ("route", "IPv4", route_range, check_routes)):
+                                    ("route", "IPv4", route_range, check_routes),
+                                    ("failure", "故障恢复" if zh else "Recovery", failure_range, check_failures)):
         if bounds is None:
             continue
         extra = run(*bounds, quiet=as_json)
@@ -204,7 +206,7 @@ def run_checks(lang: str, *, as_json: bool = False, vlan_range: tuple[int, int] 
         if not as_json:
             print(f"{label} {extra['first']}–{extra['last']}   {extra['passed']}/{extra['expected']}")
             if failure := extra["failure"]:
-                number = failure[{"vlan": "vlan", "trunk": "case", "route": "prefix"}[key]]
+                number = failure[{"vlan": "vlan", "trunk": "case", "route": "prefix", "failure": "step"}[key]]
                 print(f"{failure['error_code']} · {label} {number} · {failure['syntax']} → {failure['target']}")
                 if key == "trunk":
                     print(f"  {failure['original']} → {failure['requested']}")

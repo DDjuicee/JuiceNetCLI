@@ -72,6 +72,9 @@
 | [v0.25.4](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.4) | 配置比对拒绝截断的 VLAN 列表与错误接口归属 | [ba0e390](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52521103333) |
 | [v0.25.5](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.5) | 预演过期时停止展示旧计划和差异 | [51228a7](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52522100159) |
 | [v0.25.6](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.6) | 离线回退入口检查和版本隔离 | [03ee683](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52522805927) |
+| [v0.26.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.26.0) | 比对差异可以定位到两份脚本的原始行 | [733e688](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52523489172) |
+| [v0.26.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.26.1) | 一次在两个目标厂商上比对同一对脚本 | [f5ef453](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52524198871) |
+| [v0.26.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.26.2) | 比较演示，解释两个目标为什么会给出不同结论 | [c2e0d73](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52524910982) |
 
 ### v0.25.0　故障演示与长会话恢复
 

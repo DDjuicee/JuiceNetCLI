@@ -2,10 +2,65 @@
 from contextlib import closing
 
 from .audit import Journal
+from .errors import Error
 from .model import Vendor
 from .session import Session
 from .simulator import Simulator
 from .sweep import deny, require, sweep
+
+FAILURE_STEPS = 128
+
+
+def _reject_at(number: int, syntax: Vendor, target: Vendor, *, delete: bool) -> None:
+    """Verify the exact prefix and inverses independently of the planner and driver."""
+    ids = range(200, 200 + FAILURE_STEPS)
+    device = Simulator(target, trunk=True)
+    if delete:
+        device.state.vlans.update({vid: f"Lab{vid}" for vid in ids})
+    original = device.snapshot()
+    native_remove = "no vlan " if target == "cisco" else "undo vlan "
+    forward = [(native_remove if delete else "vlan ") + str(vid) for vid in ids[:number]]
+    undo = []
+    for vid in reversed(ids[:number - 1]):
+        if delete:
+            undo.extend((f"vlan {vid}", f"name Lab{vid}"))
+        else:
+            undo.append(native_remove + str(vid))
+    if syntax == "cisco":
+        command = ("no " if delete else "") + f"vlan {ids[0]}-{ids[-1]}"
+    else:
+        command = ("undo " if delete else "") + f"vlan batch {ids[0]} to {ids[-1]}"
+    with closing(Journal()) as log:
+        s = Session(device, syntax, journal=log)
+        for cmd in (("en", "conf t") if syntax == "cisco" else ("system-view",)):
+            s.run(cmd)
+        s.run(":checkpoint")
+        s.run(f":fault fail:{number}")
+        if delete:
+            s.run(command)
+            require(s.pending is not None and not device.trace and device.snapshot() == original)
+            command = ":apply " + s.code
+        try:
+            s.run(command)
+        except Error as exc:
+            if exc.d.error_code != "E5002":
+                raise
+            outcome = ("unchanged", "not needed") if number == 1 else ("restored", "verified")
+            require((exc.d.configuration_state, exc.d.rollback_state) == outcome)
+            require(exc.d.failed_command == forward[-1] and list(exc.d.executed_commands) == forward[:-1])
+        else:
+            raise Error("E6001")
+        require(device.trace == forward + undo and device.snapshot() == original)
+        require(s.pending is None and not s.blocked and not s.undos and s.point.depth == 0)
+
+
+def _failure(number: int, syntax: Vendor, target: Vendor) -> None:
+    for delete in (False, True):
+        _reject_at(number, syntax, target, delete=delete)
+
+
+def check_failures(first: int, last: int, *, quiet=False) -> dict:
+    return sweep(first, last, limit=FAILURE_STEPS, key="step", exercise=_failure, quiet=quiet)
 
 
 def _exercise(vid: int, syntax: Vendor, target: Vendor) -> None:

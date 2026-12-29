@@ -129,6 +129,34 @@ class OfflineCheckTests(unittest.TestCase):
             self.assertIn(__version__, report["installed_versions"])
             self.assertNotIn(tmp, result.stdout + result.stderr)
 
+    def test_batch_failure_sweep_verifies_first_middle_and_last_step(self):
+        for number in ("1", "65", "128"):
+            report = json.loads(self.launch("check", "--failure-range", number, number, "--json"))
+            self.assertTrue(report["ok"])
+            self.assertEqual(report["failure_range"], {
+                "first": int(number), "last": int(number), "expected": 4, "passed": 4, "failure": None})
+        self.assertIn("Recovery 2–3   8/8", self.launch("check", "--failure-range", "2", "3", "--lang", "en"))
+        for first, last in (("0", "1"), ("128", "129"), ("10", "9")):
+            with self.assertRaises(SystemExit) as bad:
+                self.launch("check", "--failure-range", first, last)
+            self.assertEqual(bad.exception.code, 2)
+
+    def test_failure_sweep_rejects_missing_name_restoration_and_reports_reproduction(self):
+        execute = Simulator.execute
+
+        def lose_name(device, cmd, *, compensating=False):
+            if compensating and cmd == "name Lab200":
+                return
+            return execute(device, cmd, compensating=compensating)
+
+        with patch.object(Simulator, "execute", lose_name):
+            args = ("check", "--failure-range", "1", "3")
+            report = json.loads(self.launch(*args, "--json", status=1))
+            self.assertFalse(report["ok"])
+            self.assertEqual(report["failure_range"]["passed"], 4)
+            self.assertEqual(report["failure_range"]["failure"]["step"], 2)
+            self.assertIn("jncli check --failure-range 2 2", self.launch(*args, status=1))
+
     def test_menu_option_six_and_exit(self):
         out = self.launch("start", data="6\n\n")
         self.assertIn("离线自检", out)

@@ -42,7 +42,7 @@ jobs:
       - name: Self-check the installed simulator outside the checkout
         run: jncli check --json
         working-directory: ${{ runner.temp }}
-      - name: Verify VLANs, Trunk transitions and IPv4 routes in one installed process
+      - name: Verify VLANs, Trunk transitions, IPv4 routes and fault recovery in one installed process
         if: github.event_name == 'push' && github.ref == 'refs/heads/review-fixes'
         working-directory: ${{ runner.temp }}
         timeout-minutes: 15
@@ -58,8 +58,10 @@ jobs:
           trunk_last=$((1024 * (JOB_INDEX + 1) / JOB_TOTAL))
           route_first=$((33 * JOB_INDEX / JOB_TOTAL))
           route_last=$((33 * (JOB_INDEX + 1) / JOB_TOTAL - 1))
+          fault_first=$((128 * JOB_INDEX / JOB_TOTAL + 1))
+          fault_last=$((128 * (JOB_INDEX + 1) / JOB_TOTAL))
           jncli check --vlan-range "$first" "$last" --trunk-range "$trunk_first" "$trunk_last" \
-            --route-range "$route_first" "$route_last" --json
+            --route-range "$route_first" "$route_last" --failure-range "$fault_first" "$fault_last" --json
       - run: jncli compare-demo --lang en
         working-directory: ${{ runner.temp }}
       - run: jncli recovery-demo --lang en

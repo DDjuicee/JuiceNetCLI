@@ -28,9 +28,9 @@ def deny(session: Session, command: str, code: str) -> None:
     require(session.device.snapshot() == before and session.device.trace == trace and session.pending is None)
 
 
-def sweep(first: int, last: int, *, limit: int, key: Literal["vlan", "case", "prefix"],
+def sweep(first: int, last: int, *, limit: int, key: Literal["vlan", "case", "prefix", "step"],
           exercise: Callable[[int, Vendor, Vendor], None], quiet: bool) -> dict:
-    label = {"vlan": "VLAN", "case": "Trunk", "prefix": "IPv4"}[key]
+    label = {"vlan": "VLAN", "case": "Trunk", "prefix": "IPv4", "step": "Recovery"}[key]
     lower = 0 if key == "prefix" else 1
     if not lower <= first <= last <= limit:
         raise Error("E1003")

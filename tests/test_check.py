@@ -141,6 +141,20 @@ class OfflineCheckTests(unittest.TestCase):
                 self.launch("check", "--failure-range", first, last)
             self.assertEqual(bad.exception.code, 2)
 
+    def test_failure_sweep_rejects_unusable_checkpoint_after_compensation(self):
+        execute = Simulator.execute
+
+        def ignore_followup(device, cmd, *, compensating=False):
+            if cmd == "vlan 88":
+                return
+            return execute(device, cmd, compensating=compensating)
+
+        with patch.object(Simulator, "execute", ignore_followup):
+            report = json.loads(self.launch("check", "--failure-range", "2", "2", "--json", status=1))
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["failure_range"]["passed"], 0)
+        self.assertEqual(report["failure_range"]["failure"]["step"], 2)
+
     def test_failure_sweep_rejects_missing_name_restoration_and_reports_reproduction(self):
         execute = Simulator.execute
 

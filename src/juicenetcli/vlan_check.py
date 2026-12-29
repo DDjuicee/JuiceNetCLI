@@ -52,6 +52,19 @@ def _reject_at(number: int, syntax: Vendor, target: Vendor, *, delete: bool) -> 
             raise Error("E6001")
         require(device.trace == forward + undo and device.snapshot() == original)
         require(s.pending is None and not s.blocked and not s.undos and s.point.depth == 0)
+        require(not s.code and not device.fault and not s.point.ticket)
+        # A compensated command must leave the original checkpoint usable.
+        s.run("vlan 88")
+        expected = original.clone()
+        expected.vlans[88] = ""
+        require(s.point.depth == 1 and device.snapshot() == expected)
+        s.run(":restore preview")
+        require(bool(s.point.ticket) and device.trace == [*forward, *undo, "vlan 88"])
+        s.run(":restore " + s.point.ticket)
+        s.run(":verify")
+        require(device.trace == [*forward, *undo, "vlan 88", native_remove + "88"])
+        require(device.snapshot() == original and not s.blocked and not s.undos and not s.point.ticket)
+        require(s.point.depth == 0 and s.ctx.view == "user")
 
 
 def _failure(number: int, syntax: Vendor, target: Vendor) -> None:

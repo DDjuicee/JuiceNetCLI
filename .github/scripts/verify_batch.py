@@ -125,18 +125,29 @@ def cycle(session, baseline, number):
             f"Recovery mismatch at {number}")
 
 
+def fault_case(index, limit):
+    """Alternate the two ends of a batch, testing all four syntax/target pairs at each step."""
+    offset, pair = divmod(index, 4)
+    offset %= limit
+    position = limit - offset // 2 if offset % 2 else 1 + offset // 2
+    vendors = ("cisco", "huawei")
+    return position, vendors[pair // 2], vendors[pair % 2]
+
+
 def endurance(minutes):
     counts = observe()
     from juicenetcli.audit import Journal
     from juicenetcli.check import _recovery
     from juicenetcli.session import Session
     from juicenetcli.simulator import Simulator
+    from juicenetcli.vlan_check import FAILURE_STEPS, _failure
 
     start = time.monotonic()
     deadline, next_report = start + minutes * 60, start + 60
     sessions = weakref.WeakSet()
     rounds = 0
     recoveries = 0
+    visited = set()
     vendors = ("cisco", "huawei")
     while True:
         # Exercise long-lived sessions and verify that replaced ones can be collected.
@@ -162,6 +173,9 @@ def endurance(minutes):
             # Exercise the same failure, compensation and readback as menu 10 in a used journal.
             scenario = _recovery(db)
             require(scenario.before == scenario.after != scenario.proposed, "Recovery demo drift")
+            case = fault_case(recoveries, FAILURE_STEPS)
+            _failure(*case)
+            visited.add(case)
             recoveries += 1
         del lab, labs
         gc.collect()
@@ -169,10 +183,15 @@ def endurance(minutes):
         require(not any(counts.values()), f"Unexpected event during endurance test {counts}")
         if time.monotonic() >= deadline:
             break
+    if minutes >= 40:
+        expected = set(product(range(1, FAILURE_STEPS + 1), vendors, vendors))
+        require(visited == expected, f"Incomplete fault coverage {len(visited)}/{len(expected)}")
     print(json.dumps({"pid": os.getpid(), "duration_seconds": round(time.monotonic() - start, 2),
                       "verified_cycles": rounds * 4, "verified_changes": rounds * 16,
                       "expired_confirmations_rejected": rounds * 4,
                       "verified_fault_recoveries": recoveries,
+                      "unique_batch_fault_cases": len(visited),
+                      "verified_post_failure_restores": recoveries * 2,
                       "retained_sessions": len(sessions), "events": counts}), flush=True)
 
 

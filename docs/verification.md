@@ -263,11 +263,12 @@
 
 ## 如何重跑
 
-先按 README 安装。Windows 可直接在根目录使用以下命令。
+先按 README 在源码根目录创建 `.venv`。Windows PowerShell 中第一行安装开发测试工具，通常需要联网。日常模拟无需额外安装。
 
 ```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,terminal]"
 .\.venv\Scripts\python.exe -m ruff check src tests .github/scripts
-.\.venv\Scripts\jncli.exe check --vlan-range 1 4094 --trunk-range 1 1024 --json
+.\.venv\Scripts\jncli.exe check --vlan-range 1 4094 --trunk-range 1 1024 --route-range 0 32 --failure-range 1 128 --json
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -I -m unittest discover -s tests -v
 .\.venv\Scripts\jncli.exe demo

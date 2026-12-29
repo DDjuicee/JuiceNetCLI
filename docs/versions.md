@@ -18,6 +18,10 @@
 
 ## Windows 上使用旧版
 
+**恢复首版 v0.1.0** 时，请按上节说明用最新合集里的 `Versions.cmd` 输入 `v0.1.0`。首版只有 Git 标签，未单独发布下载包。合集选择器会打开临时模拟会话，结束后不会写入审计文件。首版原始启动菜单与后续版本不同。
+
+**从 v0.2.0 开始**，也可以单独下载所需版本。
+
 1. 打开 [GitHub 版本列表](https://github.com/DDjuicee/JuiceNetCLI/releases)，按功能名称选择版本。预览版标有 Pre-release。
 2. 在 Assets 下选择 `JuiceNetCLI-vX.Y.Z.zip`，将 X.Y.Z 换为要使用的版本号。解压到新文件夹并保留当前版本。名称以 `-history.zip` 结尾的是多版本合集，启动入口见上节。
 3. 双击新文件夹中的 `JuiceNetCLI.cmd`，核对菜单第一行的版本号。需要 Python 3.11 或更高版本。以后要换回来，打开原文件夹即可。

@@ -372,6 +372,33 @@ class TerminalTests(unittest.TestCase):
                 self.assertFalse(arguments().parse_args([*args, "--enhanced-terminal"]).basic_terminal)
                 self.assertEqual(arguments().parse_args(args).basic_terminal, os.name == "nt")
 
+    def test_windows_history_draft_and_completion_without_console_io(self):
+        from types import SimpleNamespace
+
+        from juicenetcli.terminal import _windows_input
+
+        s = Session(Simulator("cisco"))
+        self.addCleanup(s.journal.close)
+
+        def edit(keys):
+            console = SimpleNamespace(getwch=iter(keys + "\r").__next__)
+            with patch.dict(sys.modules, {"msvcrt": console}), patch("builtins.print"):
+                return _windows_input(s, "> ")
+
+        self.assertEqual(edit("sho\xe0P"), "sho")
+        self.assertEqual(edit("sho\xe0H"), "sho")
+        s.run("show vlan")
+        original = list(s.history)
+        self.assertEqual(edit("sho vlan" + "\xe0K" * 5 + "\xe0H\xe0Pw"), "show vlan")
+        self.assertEqual(edit("show ver\xe0H\xe0P"), "show ver")
+        self.assertEqual(edit("vla\xe0Gshow \xe0On"), "show vlan")
+        self.assertEqual(edit("show vlan\xe0K\xe0K\t"), "show vlan ")
+        self.assertEqual(edit("sho vlan" + "\xe0K" * 5 + "\t"), "show vlan")
+        self.assertEqual(edit("show vlx\xe0K\t"), "show vlx")
+        self.assertEqual(edit("  :new h\t"), "  :new huawei ")
+        self.assertEqual(edit("\xe0H!\xe0H"), "show vlan!")
+        self.assertEqual(list(s.history), original)
+
     def test_terminal_modes_are_mutually_exclusive(self):
         out = self.launch("start", "--enhanced-terminal", "--basic-terminal", status=2)
         self.assertIn("--enhanced-terminal", out)

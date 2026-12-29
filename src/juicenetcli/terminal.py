@@ -82,12 +82,30 @@ class Workspace:
                     self.detached = s
 
 
+def _fill_word(line: str, pos: int, match: str) -> tuple[str, int] | None:
+    """Complete just this token. Preserve unmatched input to the right of the cursor."""
+    prefix = line[:pos]
+    if prefix.lstrip().startswith(":"):
+        start = len(prefix) - len(prefix.lstrip())
+    else:
+        start = pos
+        while start and not line[start - 1].isspace():
+            start -= 1
+    end = pos
+    while end < len(line) and not line[end].isspace():
+        end += 1
+    if end > pos and not match.casefold().startswith(line[start:end].casefold()):
+        return None
+    suffix = line[end:] or " "
+    return line[:start] + match + suffix, start + len(match) + 1
+
+
 def _windows_input(s: Session, prompt: str) -> str:
     """Minimal editable line for offline Windows installations."""
     import msvcrt
 
     line, pos = "", 0
-    history = list(s.history) + [""]
+    history = [(entry, len(entry)) for entry in s.history] + [("", 0)]
     index = len(history)-1
     print(prompt, end="", flush=True)
     while True:
@@ -96,8 +114,14 @@ def _windows_input(s: Session, prompt: str) -> str:
         if key in ("\0", "\xe0"):
             special = msvcrt.getwch()
             if special in ("H", "P"):
-                index = min(len(history)-1, max(0, index + (-1 if special == "H" else 1)))
-                line = history[index]
+                target = index + (-1 if special == "H" else 1)
+                if 0 <= target < len(history):
+                    history[index] = line, pos
+                    index = target
+                    line, pos = history[index]
+            elif special == "G":
+                pos = 0
+            elif special == "O":
                 pos = len(line)
             elif special == "K":
                 pos = max(0, pos-1)
@@ -121,12 +145,12 @@ def _windows_input(s: Session, prompt: str) -> str:
             pos -= 1
         elif key in ("?", "\t"):
             opts = s.complete(line[:pos])
-            if key == "\t" and len(opts) == 1 and not opts[0].startswith("<"):
-                start = 0 if line.startswith(":") else line.rfind(" ", 0, pos) + 1
-                line = line[:start] + opts[0] + " " + line[pos:]
-                pos = start + len(opts[0]) + 1
+            unique = key == "\t" and len(opts) == 1 and not opts[0].startswith("<")
+            filled = _fill_word(line, pos, opts[0]) if unique else None
+            if filled:
+                line, pos = filled
             else:
-                print("\n" + "  ".join(opts))
+                print("\n" + ("  ".join(opts) or "∅"))
         elif key.isprintable():
             line = line[:pos] + key + line[pos:]
             pos += 1

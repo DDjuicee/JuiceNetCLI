@@ -76,6 +76,40 @@ class RecoveryTests(unittest.TestCase):
         s.run(":apply " + s.code)
         s.run(":verify")
 
+    def test_confirmed_failure_points_to_original_command_not_the_consumed_code(self):
+        source = "sw tr al vl 10,40"
+        self.s.run(":fault fail:2")
+        with self.assertRaisesRegex(Error, "E5002") as caught:
+            self.s.run(self.approve)
+        diagnostic = caught.exception.d
+        self.assertEqual(diagnostic.original_command, source)
+        self.assertEqual(source[slice(*diagnostic.source_span)], "10,40")
+        self.assertIn("allowed", diagnostic.ir)
+        self.assertIn("失败步骤 2/2 · 此前已验证 1 步", diagnostic.render())
+        self.assertIn("Failed step 2/2 · 1 previously verified", diagnostic.render("en"))
+        self.assertIn("undo port trunk allow-pass vlan 20 30", diagnostic.render())
+        self.assertNotIn(self.approve, diagnostic.render("en", "debug"))
+        self.assertFalse(self.s.code)
+
+    def test_rejected_confirmation_does_not_claim_that_the_plan_ran(self):
+        with self.assertRaisesRegex(Error, "E7003") as caught:
+            self.s.run(":apply invalid")
+        self.assertFalse(caught.exception.d.failed_command)
+        self.assertFalse(self.d.trace)
+        self.assertTrue(self.s.pending)
+        self.s.run(self.approve)
+        self.s.run(":verify")
+
+    def test_automatic_failure_counts_from_one(self):
+        s = Session(Simulator("cisco"), "huawei")
+        self.addCleanup(s.journal.close)
+        s.run("sys")
+        s.run(":fault fail:1")
+        with self.assertRaisesRegex(Error, "E5002") as caught:
+            s.run("vlan batch 200 201")
+        self.assertIn("Failed step 1/2 · 0 previously verified", caught.exception.d.render("en"))
+        self.assertEqual(caught.exception.d.original_command, "vlan batch 200 201")
+
     def test_partial(self):
         self.d.fault = "partial"
         with self.assertRaisesRegex(Error, "E5002") as e:

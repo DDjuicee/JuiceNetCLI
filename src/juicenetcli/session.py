@@ -179,6 +179,9 @@ class Session:
                 return "  ".join(self.complete(line.rstrip()[:-1])) or "∅"
             self.history.append(clean(line))
             if line.strip().startswith(":"):
+                # A valid confirmation consumes the plan before any native step can fail.
+                if self.pending and line.strip() == ":apply " + self.code:
+                    op = self.pending.intent
                 return clean(self.manage(line.strip(), ticket), simulated_output=self.device.simulation)
             if self.offline:
                 raise Error("E2003")
@@ -206,7 +209,8 @@ class Session:
                     exc.d.suggestions += (self.recovery_hint(),)
             elif exc.d.error_code.startswith("E2") and not self.device.connected:
                 self.closed = True
-            exc.bind(line[:1024], self.ctx, self.profile)
+            source = op.source if op is not None and op.source else line
+            exc.bind(source[:1024], self.ctx, self.profile)
             if exc.d.error_code != "E7004":
                 try:
                     result = exc.d.error_code

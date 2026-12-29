@@ -141,8 +141,10 @@ class Diagnostic:
             elif self.processing_stage:
                 lines.append(f"{self.processing_stage} ({self.responsibility}) {self.risk_level}".strip())
             if self.failed_command:
-                lines.append(f"[{len(self.executed_commands)}/{len(self.generated_commands)}] "
-                             f"{self.failed_command} {self.device_raw_response}")
+                done, total = len(self.executed_commands), len(self.generated_commands)
+                label = (f"失败步骤 {done + 1}/{total} · 此前已验证 {done} 步" if zh else
+                         f"Failed step {done + 1}/{total} · {done} previously verified")
+                lines.append(f"{label} · {self.failed_command} {self.device_raw_response}".rstrip())
             lines.append("ID " + self.correlation_id)
         if mode == "debug":
             lines.append(str(asdict(self)))

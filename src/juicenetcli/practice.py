@@ -93,12 +93,19 @@ def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str]
             if answer in ("?", ":hint"):
                 print(tr("示例", "Example"), example)
                 continue
+            if file_input and (not answer or answer.startswith("#")):
+                continue
+            code = "E1003"
             try:
                 if answer and _matches(session, answer, example):
                     break
             except Error as error:
                 code = error.d.error_code
-                print(code, CODES[code][0 if lang == "zh" else 1])
+                if not file_input:
+                    print(code, CODES[code][0 if lang == "zh" else 1])
+            if file_input:
+                print(tr(f"脚本第 {consumed} 行", f"Script line {consumed}"), file=sys.stderr)
+                raise Error(code, hints=(tr("请核对本步示例", "Check the example for this step"),))
             print(tr("未执行，请按本步目标再试。输入 ? 查看示例。",
                      "No command sent. Try this step again or type ? for an example."))
 

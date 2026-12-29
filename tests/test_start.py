@@ -173,6 +173,25 @@ class StartTests(unittest.TestCase):
             self.assertIn(expected, out)
             self.assertIn("SIMULATION", out)
 
+    def test_file_menu_and_practice_reject_bad_lines_even_before_valid_answers(self):
+        answers = ("en\nconf t\nvlan 10\nexit\nint GE0/0/1\nsw acc vlan 10\n"
+                   ":verify\n:rollback preview\n:rollback\n:rollback\n")
+        for action, data, number in (
+            ("start", "private-tail\n", 1),
+            ("start", "6\n# comment\nprivate-tail\n0\n", 3),
+            ("start", "7\n" + answers + "private-tail\n0\n", 12),
+            ("start", "7\n?\n# comment\nprivate-tail\n" + answers, 4),
+            ("practice", "show vlan\n" + answers, 1),
+        ):
+            with self.subTest(action=action, number=number), patch("juicenetcli.main._regular_file", return_value=True):
+                out, err = self.launch(action, data=data, status=1)
+                self.assertIn(f"脚本第 {number} 行", err)
+                self.assertNotIn("private-tail", out + err)
+        with patch("juicenetcli.main._regular_file", return_value=True):
+            out, err = self.launch("start", data="# note\n7\n# note\n\n" + answers + "# note\n0\n")
+            self.assertIn("练习通过", out)
+            self.assertEqual(err, "")
+
     def test_invalid_menu_input_and_eof(self):
         out, _ = self.launch("start", data="connect example.invalid\n")
         self.assertNotIn("example.invalid", out)

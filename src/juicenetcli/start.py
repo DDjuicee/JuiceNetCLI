@@ -116,9 +116,14 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
             choice = ask(prompt).strip().casefold() or default
         except EOFError:
             return 0
+        if file_input and choice.startswith("#"):
+            continue
         if choice in ("0", "q", "exit", ":exit"):
             return check_tail(sys.stdin, consumed, lang) if file_input else 0
         if choice not in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10"):
+            if file_input:
+                print(f"脚本第 {consumed} 行" if zh else f"Script line {consumed}", file=sys.stderr)
+                raise Error("E1003")
             print("请输入 0 到 10 之间的编号。" if zh else "Choose a number from 0 to 10.")
             continue
         if choice in ("7", "8"):

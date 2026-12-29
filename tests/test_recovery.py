@@ -149,6 +149,69 @@ class RecoveryTests(unittest.TestCase):
         check("begin", 10)
         check("start", 20)
 
+    def test_matching_external_change_during_a_rejected_command_is_never_undone(self):
+        for rejected in (10, 20):
+            device = Simulator("huawei")
+            session = Session(device)
+            self.addCleanup(session.journal.close)
+            session.run("system-view")
+            execute = device.execute
+
+            def race(cmd, *, compensating=False, selected=rejected, lab=device, send=execute):
+                if not compensating and cmd == f"vlan {selected}":
+                    lab.state.vlans[selected] = ""
+                    raise Error("E5002", "rejected")
+                send(cmd, compensating=compensating)
+
+            with patch.object(device, "execute", race), self.assertRaisesRegex(Error, "E5002") as caught:
+                session.run("vlan batch 10 20")
+            self.assertEqual(device.trace, [] if rejected == 10 else ["vlan 10"])
+            self.assertIn(rejected, device.state.vlans)
+            self.assertEqual(caught.exception.d.configuration_state, "unknown")
+            self.assertEqual(caught.exception.d.rollback_state, "unconfirmed")
+            self.assertTrue(session.recovery_failed)
+            self.assertFalse(session.undos)
+
+    def test_interruption_before_acknowledgement_does_not_imply_ownership(self):
+        device = Simulator("cisco")
+        session = Session(device)
+        self.addCleanup(session.journal.close)
+        session.run("en")
+        session.run("conf t")
+        execute = device.execute
+
+        def interrupted(cmd, *, compensating=False):
+            execute(cmd, compensating=compensating)
+            if not compensating:
+                raise KeyboardInterrupt
+
+        with patch.object(device, "execute", interrupted), self.assertRaisesRegex(Error, "E5002") as caught:
+            session.run("vlan 81")
+        self.assertIn(81, device.state.vlans)
+        self.assertEqual(device.trace, ["vlan 81"])
+        self.assertEqual(caught.exception.d.rollback_state, "unconfirmed")
+        self.assertTrue(session.blocked)
+
+    def test_acknowledged_change_can_be_verified_and_undone_after_finish_failure(self):
+        device = Simulator("huawei")
+        session = Session(device)
+        self.addCleanup(session.journal.close)
+        session.run("system-view")
+        before = device.snapshot()
+        finish = device.finish
+
+        def fail_once():
+            finish()
+            if len(device.trace) == 1:
+                raise Error("E5002")
+
+        with patch.object(device, "finish", fail_once), self.assertRaisesRegex(Error, "E5002") as caught:
+            session.run("vlan 81")
+        self.assertEqual(device.snapshot(), before)
+        self.assertEqual(device.trace, ["vlan 81", "undo vlan 81"])
+        self.assertEqual(caught.exception.d.rollback_state, "verified")
+        self.assertFalse(session.blocked)
+
     def test_external_change_entering_rollback_scope_stops_undo(self):
         self.s.run(self.approve)
         original = self.d.start

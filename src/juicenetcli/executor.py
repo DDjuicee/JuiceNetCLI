@@ -112,7 +112,7 @@ def execute(device: Writable, plan: Plan) -> None:
         device.begin()
         done = 0
         for step in plan.steps:
-            issued = False
+            acknowledged = False
             expected = plan.steps[done-1].expected if done else plan.before
             try:
                 if device.snapshot() != expected:
@@ -120,8 +120,8 @@ def execute(device: Writable, plan: Plan) -> None:
                 device.start(plan.scope)
                 try:
                     _guard(device, profile, expected, plan.scope or "global")
-                    issued = True
                     device.execute(step.command)
+                    acknowledged = True
                 finally:
                     device.finish()
                 verify(device, step.expected)
@@ -138,7 +138,8 @@ def execute(device: Writable, plan: Plan) -> None:
                     raise _uncertain(err)
                 try:
                     observed = device.snapshot()
-                    if issued and observed == step.expected:
+                    # A rejected or interrupted command may race an identical external change.
+                    if acknowledged and observed == step.expected:
                         done += 1
                     elif observed != expected:
                         raise _uncertain(err)

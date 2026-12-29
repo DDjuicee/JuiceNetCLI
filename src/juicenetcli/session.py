@@ -6,7 +6,7 @@ from collections import deque
 from secrets import token_hex
 from uuid import uuid4
 
-from . import preview
+from . import checkpoint, preview
 from .alternative import GatewayReview
 from .audit import Journal
 from .drivers import Driver
@@ -51,6 +51,7 @@ class Session:
         self.journal = journal or Journal()
         self.history: deque[str] = deque(maxlen=100)
         self.undos: deque[Plan] = deque(maxlen=32)
+        self.point = checkpoint.Checkpoint()
         self.preview: State | None = None
         self.preview_base: State | None = None
         self.pending: Plan | None = None
@@ -87,6 +88,8 @@ class Session:
         if not self.device.simulation:
             return MANAGEMENT
         commands = MANAGEMENT + (":route-impact",)
+        if not self.dry_run and self.profile.writable:
+            commands += checkpoint.COMMANDS
         return commands + preview.COMMANDS if self.dry_run else commands
 
     def route_impact(self) -> str:
@@ -159,6 +162,7 @@ class Session:
     def run(self, line: str) -> str:
         if not line.strip():
             return ""
+        ticket, self.point.ticket = self.point.ticket, ""
         op = None
         try:
             if self.closed:
@@ -172,7 +176,7 @@ class Session:
                 return "  ".join(self.complete(line.rstrip()[:-1])) or "∅"
             self.history.append(clean(line))
             if line.strip().startswith(":"):
-                return clean(self.manage(line.strip()), simulated_output=self.device.simulation)
+                return clean(self.manage(line.strip(), ticket), simulated_output=self.device.simulation)
             if self.offline:
                 raise Error("E2003")
             if self.pending:
@@ -272,6 +276,7 @@ class Session:
             exc.d.compatibility_level, exc.d.risk_level = plan.level, plan.risk
             raise
         self.undos.append(plan)
+        self.point.advance(1, len(self.undos))
         self.expected = plan.after
         self.enter_vlan(plan.intent)
         try:
@@ -336,6 +341,7 @@ class Session:
             audit_error = exc
         rollback(self.device, plan)
         self.expected = self.undos.pop().before
+        self.point.advance(-1, len(self.undos))
         self.alternative = None
         self.ctx = Context(self.ctx.syntax)
         self.last = None
@@ -348,7 +354,9 @@ class Session:
             raise audit_error
         return self.tr("SIM · 回滚成功，已验证 · user", "SIM · rollback verified · user")
 
-    def manage(self, line: str) -> str:
+    def manage(self, line: str, ticket: str = "") -> str:
+        if line in checkpoint.COMMANDS or line.startswith(":restore "):
+            return self.point.handle(self, line, ticket)
         if line in (":exit", ":disconnect"):
             self.closed = True
             return ""

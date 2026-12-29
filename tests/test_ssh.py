@@ -32,6 +32,17 @@ class LabTransport:
 
 
 class SSHTests(unittest.TestCase):
+    def test_checkpoint_commands_never_contact_an_ssh_device(self):
+        transport = LabTransport()
+        session = Session(Remote(transport))
+        self.addCleanup(session.journal.close)
+        transport.log.clear()
+        self.assertFalse(session.complete(":check"))
+        for cmd in (":checkpoint", ":checkpoint clear", ":restore preview", ":restore 000000"):
+            with self.assertRaisesRegex(Error, "E7001"):
+                session.run(cmd)
+        self.assertFalse(transport.log)
+
     def test_no_gateway_assumptions_on_a_read_only_device(self):
         transport = LabTransport()
         session = Session(Remote(transport), "cisco")

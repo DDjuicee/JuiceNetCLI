@@ -24,6 +24,9 @@ class Workspace:
     def send(self, line: str) -> str:
         s = self.current
         command = line.strip()
+        if command and not command.startswith(":restore "):
+            # Workspace commands such as :use bypass Session.run.
+            s.point.ticket = ""
         if command == ":sessions":
             return "\n".join(f"{'*' if n == self.active else ' '} {n}  {v.mode}  {v.prompt()}"
                              for n, v in self.sessions.items())

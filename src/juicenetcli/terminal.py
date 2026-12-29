@@ -16,14 +16,26 @@ class Workspace:
         self.sessions = {1: first}
         self.active = 1
         self.serial = 1
+        self.detached: Session | None = None
 
     @property
     def current(self) -> Session:
-        return self.sessions[self.active]
+        # Keep the failed session only as a source of language and diagnostic context.
+        return self.detached or self.sessions[self.active]
+
+    def prompt(self) -> str:
+        if self.detached:
+            return self.detached.tr("已断开 · :sessions / :use 编号 >",
+                                    "Disconnected · :sessions / :use number >")
+        return self.current.prompt()
 
     def send(self, line: str) -> str:
         s = self.current
         command = line.strip()
+        if self.detached and command not in (":sessions", ":exit") and not command.startswith(":use "):
+            if not command:
+                return ""
+            raise Error("E1006", hints=(":sessions", ":use <number>"))
         if command and not command.startswith(":restore "):
             # Workspace commands such as :use bypass Session.run.
             s.point.ticket = ""
@@ -46,6 +58,7 @@ class Workspace:
             if command[5:] not in {str(n) for n in self.sessions}:
                 raise Error("E1003", hints=(":sessions",))
             self.active = int(command[5:])
+            self.detached = None
             return self.current.summary()
         if command == ":exit":
             if any(item.pending for item in self.sessions.values()):
@@ -54,13 +67,19 @@ class Workspace:
             return ""
         if command == ":disconnect" and s.pending:
             raise Error("E7003", hints=(":discard",))
+        completed = False
         try:
-            return s.run(line)
+            result = s.run(line)
+            completed = True
+            return result
         finally:
             if s.closed:
                 del self.sessions[self.active]
-                if self.sessions:
+                if self.sessions and completed:
                     self.active = next(iter(self.sessions))
+                elif self.sessions:
+                    self.active = 0
+                    self.detached = s
 
 
 def _windows_input(s: Session, prompt: str) -> str:
@@ -213,7 +232,7 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False, file_input: 
         s = workspace.current
         command_line = None
         try:
-            prompt = s.prompt() + " "
+            prompt = workspace.prompt() + " "
             if read:
                 line = read(prompt)
             else:

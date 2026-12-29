@@ -14,6 +14,8 @@ CODES = {
     "E1003": ("参数无效或超出范围", "Invalid parameter or range"),
     "E1004": ("缩写有歧义", "Ambiguous abbreviation"),
     "E1005": ("本地文件或输入输出失败", "Local file or I/O failure"),
+    "E1006": ("会话已断开，请用 :sessions 查看并用 :use 编号选择",
+              "Disconnected. List sessions with :sessions and select one with :use <number>"),
     "E2001": ("SSH 连接超时，请检查地址、端口和网络", "SSH timed out, check host, port and network"),
     "E2002": ("SSH 身份认证失败，请检查账号与密钥", "SSH authentication failed, check account and key"),
     "E2003": ("连接中断或无法建立，请检查网络和 SSH 服务", "Connection failed or lost, check network and SSH"),

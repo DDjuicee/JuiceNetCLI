@@ -137,6 +137,35 @@ class TerminalTests(unittest.TestCase):
         self.assertIn("pending plan discarded", out)
         self.assertNotIn("已回读验证", out)
 
+    def test_disconnect_cannot_redirect_commands_to_another_simulator(self):
+        original = Session(Simulator("cisco"))
+        self.addCleanup(original.journal.close)
+        workspace = Workspace(original)
+        for line in ("en", "conf t", "vlan 11", "exit", ":new cisco", "en", "conf t", ":fault disconnect"):
+            workspace.send(line)
+        self.assertEqual(workspace.current.prompt(), original.prompt())
+        state = original.device.snapshot()
+        trace = list(original.device.trace)
+        undo_count = len(original.undos)
+        with self.assertRaisesRegex(Error, "E2003"):
+            workspace.send("vlan 22")
+        self.assertNotIn(workspace.active, workspace.sessions)
+        self.assertIn(":use", workspace.prompt())
+        self.assertNotIn("*", workspace.send(":sessions"))
+        self.assertEqual(workspace.current.complete(":"), [":sessions", ":use", ":exit"])
+        with self.assertRaisesRegex(Error, "E1003"):
+            workspace.send(":use 2")
+        for command in (":rollback", "vlan 33", ":apply 1234", ":disconnect", ":new cisco", "show vlan"):
+            with self.assertRaisesRegex(Error, "E1006"):
+                workspace.send(command)
+        self.assertEqual(original.device.snapshot(), state)
+        self.assertEqual(original.device.trace, trace)
+        self.assertEqual(len(original.undos), undo_count)
+        workspace.send(":use 1")
+        self.assertIs(workspace.current, original)
+        workspace.send(":rollback")
+        self.assertNotIn(11, original.device.snapshot().vlans)
+
     def test_multi_session(self):
         w = Workspace(Session(Simulator("cisco")))
         w.send("en")

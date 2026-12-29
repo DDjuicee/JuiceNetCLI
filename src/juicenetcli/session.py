@@ -150,6 +150,8 @@ class Session:
             raise
 
     def complete(self, prefix: str) -> list[str]:
+        if self.closed:
+            return [s for s in (":sessions", ":use", ":exit") if s.startswith(prefix.lstrip())]
         if self.offline:
             return [s for s in OFFLINE_COMMANDS if s.startswith(prefix.lstrip())]
         if prefix.lstrip().startswith(":"):

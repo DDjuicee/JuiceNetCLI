@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.18.1 兼容性矩阵
+# JuiceNetCLI 0.18.2 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -45,6 +45,7 @@
 
 - `replay` 与 SSH 复用版本识别、回显检查、接口摘要和设备名解析。内置 IOS 与 VRP 文本均为合成样本。可识别 `10GE1/0/1`、`100GE1/0/2` 形式的接口名，仍须存在于目标清单中，不推断端口硬件能力。
 - 地址摘要的重复、残缺、被脱敏或无法识别名称的数据行会让清单保持 UNKNOWN。显式脚本查询失败时返回非零状态，交互模式保留可解析的行和警告。
+- Cisco 模拟端口初始允许集合包括全部编号。保留原有成员时无需对应的 VLAN 对象。例如重复执行 `switchport trunk allowed vlan all` 只回读。移除成员仍需确认，普通命令重新加入时需要先创建该 VLAN。回滚则按此前验证的原始允许集合恢复。
 - Trunk 替换测试覆盖两个目标上 5 个实验 VLAN 的全部 32 种子集，包括空集和原集合。逐项核对最终集合、重复执行不下发命令，以及发生变更后回滚到原状态。
 
 - Cisco 官方 [VLAN Trunks](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst3650/software/release/16-8/configuration_guide/vlan/b_168_vlan_3650_cg/b_168_vlan_3650_cg_chapter_010.html) 和 [Catalyst 9200 配置指南](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9200/software/release/17-5/configuration_guide/vlan/b_175_vlan_9200_cg.pdf) 用于核对 Trunk 列表语法、默认值及增删行为。

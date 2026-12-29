@@ -12,6 +12,49 @@ class TrunkBatchTests(unittest.TestCase):
     current = frozenset(range(1000, 1210, 2))
     target = frozenset(range(1001, 1211, 2))
 
+    def test_cisco_default_all_repeated_in_both_syntaxes_only_reads_back(self):
+        for syntax, lines, repeated in (
+            ("cisco", ("en", "conf t", "int Gi0/1", "switchport mode trunk"),
+             ("switchport trunk allowed vlan all", "switchport trunk allowed vlan add 4000")),
+            ("huawei", ("system-view", "interface Gi0/1", "port link-type trunk"),
+             ("port trunk allow-pass vlan 4000",)),
+        ):
+            s = Session(Simulator("cisco"), syntax)
+            self.addCleanup(s.journal.close)
+            for line in lines:
+                s.run(line)
+            before = s.device.snapshot()
+            trace = list(s.device.trace)
+            undo_count = len(s.undos)
+            self.assertNotIn(4000, before.vlans)
+            self.assertEqual(before.ports[s.ctx.target].allowed, ALL)
+            for line in repeated:
+                self.assertIn("无需变更", s.run(line))
+                self.assertFalse(s.last.steps)
+            self.assertEqual(s.device.snapshot(), before)
+            self.assertEqual(s.device.trace, trace)
+            self.assertEqual(len(s.undos), undo_count)
+
+    def test_pruning_dormant_member_does_not_authorize_readding_it(self):
+        s = Session(Simulator("cisco"))
+        self.addCleanup(s.journal.close)
+        for line in ("en", "conf t", "int Gi0/1", "sw mode trunk"):
+            s.run(line)
+        before = s.device.snapshot()
+        s.run("switchport trunk allowed vlan 1-4093")
+        self.assertTrue(s.pending)
+        self.assertEqual(s.device.snapshot(), before)
+        s.run(":apply " + s.code)
+        changed = s.device.snapshot()
+        self.assertNotIn(4094, changed.ports[s.ctx.target].allowed)
+        for line in ("sw tr al vl all", "sw tr al vl add 4094"):
+            with self.assertRaisesRegex(Error, "E3004"):
+                s.run(line)
+        self.assertEqual(s.device.snapshot(), changed)
+        self.assertFalse(s.pending)
+        s.run(":rollback")
+        self.assertEqual(s.device.snapshot(), before)
+
     def test_example_includes_all_even_vlans_and_preserves_vlan_ten(self):
         s = Session(Simulator("huawei", trunk=True), "cisco", dry_run=True)
         self.addCleanup(s.journal.close)

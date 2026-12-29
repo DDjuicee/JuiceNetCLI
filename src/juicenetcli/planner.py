@@ -85,8 +85,11 @@ def _trunk(plan: Plan, driver: Driver, profile: Profile, p: Port) -> None:
     current, requested = p.allowed, op.value
     target = {"replace": requested, "add": current | requested,
               "remove": current - requested}[op.action]
-    _check_ids(profile, plan.before, requested, op.action != "remove")
+    # A default permit list may already include IDs with no VLAN object.
+    _check_ids(profile, plan.before, requested, exists=False)
     add, remove = target - current, current - target
+    if add:
+        _check_ids(profile, plan.before, add)
     plan.level = "L3"
     plan.notes.append(f"keep = {vlan_text(current & target) or '∅'}   "
                       f"+ {vlan_text(add) or '∅'}   − {vlan_text(remove) or '∅'}   PVID = {p.native}")

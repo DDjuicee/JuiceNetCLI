@@ -46,6 +46,21 @@
 | [v0.22.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.22.0) | 一条命令核验全部 IPv4 路由前缀 | [3da276c](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52480498097) |
 | [v0.23.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.0) | Windows 合集一键选择历史版本 | [b27db03](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52481015158) |
 | [v0.23.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.1) | 在反复恢复配置时检验过期确认码 | [9ea0123](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52481536822) |
+| [v0.23.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.2) | Windows 逐版验证历史合集 | [fc35e46](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52488618066) |
+| [v0.23.3](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.3) | 拦截丢失首列的接口摘要表头 | [6698117](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52490084744) |
+| [v0.23.4](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.4) | 等待可选终端启动后再送入测试按键 | [ffa2e64](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52490589089) |
+| [v0.23.5](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.5) | 从菜单进入练习后仍按原文件定位错误 | [1ce5b60](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52491316231) |
+| [v0.23.6](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.6) | 脚本失败时定位之前未确认的操作 | [dec43f3](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52491931488) |
+| [v0.23.7](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.7) | 精确标出 VLAN 列表中的错误编号 | [b1ebb87](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52492644563) |
+| [v0.23.8](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.8) | Windows 默认使用内置交互终端 | [b99e747](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52493322621) |
+
+### v0.23.3 至 v0.23.7　从接口回显到脚本定位
+
+表中这五次发布逐次通过 8 个系统与 Python 版本组合、发布任务和两项下载恢复任务。按每次运行的 JSON 结果检查，VLAN 1 至 4094、Trunk 组合 1 至 1024、IPv4 前缀 0 至 32 的分段首尾连续。每版运行 16,376 个 VLAN 场景、4,096 个 Trunk 场景和 132 个 IPv4 路由场景。
+
+[v0.23.7 运行记录](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52492644563) 中，Windows 四组各通过 338 项测试，Ubuntu 四组各通过 334 项并跳过 4 项 Windows 专用测试。每组另有 46 项子测试通过。下载后核对了 55 个标签、4,936 个文件，Windows 通过 `Versions.cmd` 逐版打开全部 55 个版本。
+
+本地 Windows 曾在可选增强终端的首次输入前间歇性超时。诊断栈显示当时 Python 的异步事件循环正在创建内部通信通道，尚未送入测试按键。托管测试通过不能排除特定电脑的启动问题，栈记录也无法判断 Windows 授权弹窗来自哪个进程。
 
 ### v0.23.1 单进程恢复长测
 

@@ -19,10 +19,13 @@ def verified(path: Path) -> Path:
 
 def launch(folder: Path, tag: str) -> None:
     result = subprocess.run(["cmd.exe", "/d", "/c", "JuiceNetCLI.cmd", "--basic-terminal", "--lang", "en"],
-                            cwd=folder, check=True, input="\n0\n", capture_output=True,
+                            cwd=folder, check=True, input="\n9\n0\n", capture_output=True,
                             encoding="utf8", errors="replace", timeout=40)
     if f"JuiceNetCLI {tag}" not in result.stdout or "Restored and verified" not in result.stdout:
         raise SystemExit(f"Failed to launch the downloaded {tag} demo")
+    if "Offline installation check" not in result.stdout or "6/6 simulator checks passed" not in result.stdout:
+        raise SystemExit(f"Failed to check the downloaded {tag} installation from the menu")
+    print(f"Verified menu option 9 in {folder.name}")
     print(f"Restored {tag} using {folder.name}/JuiceNetCLI.cmd")
 
 
@@ -78,6 +81,7 @@ def main() -> None:
             if out.strip() != f"JuiceNetCLI {version}":
                 raise SystemExit(f"Installed {command} version mismatch")
             subprocess.run([exe, "check", "--json"], cwd=clean, timeout=60, check=True)
+            subprocess.run([exe, "doctor", "--require-metadata", "--json"], cwd=clean, timeout=60, check=True)
         print(f"Verified Windows offline installation of {wheel.name}")
 
 

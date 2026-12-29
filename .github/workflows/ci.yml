@@ -36,6 +36,9 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: python -I "$GITHUB_WORKSPACE/.github/scripts/verify_batch.py"
       - run: juicenetcli --version
+      - name: Compare the installed package records with the runtime outside the checkout
+        run: jncli doctor --require-metadata --json
+        working-directory: ${{ runner.temp }}
       - name: Self-check the installed simulator outside the checkout
         run: jncli check --json
         working-directory: ${{ runner.temp }}
@@ -261,6 +264,9 @@ jobs:
               if test -f juicenetcli/check.py; then
                 python3 -S -m juicenetcli check --json
               fi
+              if test -f juicenetcli/doctor.py; then
+                python3 -S -m juicenetcli doctor --json
+              fi
               echo "Restored $tag from $expected" >> "$GITHUB_STEP_SUMMARY"
             )
           done
@@ -284,6 +290,9 @@ jobs:
               test "$(jncli --version)" = "JuiceNetCLI ${tag#v}"
               test "$(juicenetcli --version)" = "JuiceNetCLI ${tag#v}"
               jncli check --json
+              if test -f "$RUNNER_TEMP/$tag/JuiceNetCLI-$tag/src/juicenetcli/doctor.py"; then
+                jncli doctor --require-metadata --json
+              fi
               juicenetcli demo --simple --vendor cisco
               jncli demo --simple --vendor huawei
               echo "Verified offline installation of $wheel"

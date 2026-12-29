@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from juicenetcli import __version__
@@ -35,6 +36,98 @@ class OfflineCheckTests(unittest.TestCase):
             child.assert_not_called()
             ssh.assert_not_called()
         return out.getvalue()
+
+    def test_doctor_matches_repeated_versions_and_menu_uses_the_same_checks(self):
+        record = SimpleNamespace(version=__version__)
+        with patch("juicenetcli.doctor.distributions", return_value=[record, record]) as discover:
+            out = self.launch("start", data="9\n\n")
+            discover.assert_called_once_with(name="juicenetcli")
+            self.assertIn("安装记录与运行版本一致", out)
+            self.assertIn("6/6 项模拟检查通过", out)
+            self.assertIn("Package records match", self.launch("doctor", "--lang", "en"))
+            args = ("doctor", "--require-metadata", "--json")
+            text = self.launch(*args)
+            self.assertEqual(text, self.launch(*args, "--lang", "en"))
+            report = json.loads(text)
+            self.assertEqual(report["metadata"], "matching")
+            self.assertEqual(report["installed_versions"], [__version__])
+            self.assertEqual(report["version"], __version__)
+            self.assertEqual(report["checks"], json.loads(self.launch("check", "--json"))["checks"])
+            self.assertTrue(report["metadata_required"] and report["ok"])
+
+    def test_doctor_accepts_source_only_unless_metadata_is_required(self):
+        with patch("juicenetcli.doctor.distributions", return_value=[]):
+            self.assertIn("直接运行解压包", self.launch("doctor"))
+            report = json.loads(self.launch("doctor", "--json"))
+            self.assertEqual(report["metadata"], "not_found")
+            self.assertTrue(report["ok"])
+            self.assertFalse(report["metadata_required"])
+            strict = json.loads(self.launch("doctor", "--json", "--require-metadata", status=1))
+            self.assertFalse(strict["ok"])
+            self.assertTrue(strict["metadata_required"])
+
+    def test_doctor_does_not_hide_old_records_even_if_the_first_matches(self):
+        values = [SimpleNamespace(version=v) for v in (__version__, "0.9.0", "0.1.0")]
+        with patch("juicenetcli.doctor.distributions", return_value=values):
+            out = self.launch("start", data="9\n", status=1)
+            self.assertIn("安装记录与运行版本不一致", out)
+            self.assertIn("新文件夹", out)
+            self.assertIn("检查未通过", out)
+            report = json.loads(self.launch("doctor", "--json", status=1))
+            self.assertEqual(report["metadata"], "mismatch")
+            self.assertCountEqual(report["installed_versions"], [__version__, "0.9.0", "0.1.0"])
+            self.assertFalse(report["ok"])
+            self.assertTrue(all(item["ok"] for item in report["checks"]))
+
+    def test_doctor_redacts_unreadable_records_and_still_checks_the_simulator(self):
+        for value in (None, "1.0.0\nprivate-value", "0.1.0+private-value", "0.0.1234567"):
+            with self.subTest(value=value), patch("juicenetcli.doctor.distributions",
+                                                  return_value=[SimpleNamespace(version=value)]):
+                out = self.launch("doctor", "--json", status=1)
+                self.assertNotIn("private-value", out)
+                report = json.loads(out)
+                self.assertEqual(report["metadata"], "unreadable")
+                self.assertEqual(report["installed_versions"], [])
+                self.assertEqual(len(report["checks"]), 6)
+        with patch("juicenetcli.doctor.distributions", side_effect=OSError("private-path")):
+            out = self.launch("doctor", status=1)
+            self.assertIn("无法读取", out)
+            self.assertNotIn("private-path", out)
+
+    def test_doctor_propagates_failed_simulation_even_with_matching_metadata(self):
+        with (
+            patch("juicenetcli.doctor.distributions", return_value=[SimpleNamespace(version=__version__)]),
+            patch.object(Simulator, "execute", side_effect=Error("E5002", "private-detail")),
+        ):
+            out = self.launch("doctor", "--json", status=1)
+            report = json.loads(out)
+            self.assertEqual(report["metadata"], "matching")
+            self.assertFalse(report["ok"])
+            self.assertEqual(report["checks"][0]["error_code"], "E5002")
+            self.assertTrue(report["checks"][-1]["ok"])
+            self.assertNotIn("private-detail", out)
+
+    def test_doctor_reads_real_dist_info_and_egg_info_without_site_packages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for folder, filename, version in (
+                ("juicenetcli-" + __version__ + ".dist-info", "METADATA", __version__),
+                ("juicenetcli.egg-info", "PKG-INFO", "0.1.0"),
+            ):
+                (base / folder).mkdir()
+                (base / folder / filename).write_text(
+                    f"Metadata-Version: 2.1\nName: juicenetcli\nVersion: {version}\n", encoding="utf8")
+            paths = os.pathsep.join([str(Path(__file__).resolve().parents[1] / "src"), tmp])
+            result = subprocess.run(
+                [sys.executable, "-P", "-S", "-m", "juicenetcli", "doctor", "--json"],
+                cwd=tmp, capture_output=True, encoding="utf8", timeout=20,
+                env={**os.environ, "PYTHONPATH": paths, "PYTHONUTF8": "1"})
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["metadata"], "mismatch")
+            self.assertIn("0.1.0", report["installed_versions"])
+            self.assertIn(__version__, report["installed_versions"])
+            self.assertNotIn(tmp, result.stdout + result.stderr)
 
     def test_menu_option_six_and_exit(self):
         out = self.launch("start", data="6\n\n")

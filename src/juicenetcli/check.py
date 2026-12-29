@@ -106,11 +106,8 @@ CHECKS = (
 )
 
 
-def run_checks(lang: str, *, as_json: bool = False, vlan_range: tuple[int, int] | None = None,
-               trunk_range: tuple[int, int] | None = None, route_range: tuple[int, int] | None = None) -> int:
+def basic_checks(lang: str, *, quiet: bool) -> list[dict]:
     zh = lang == "zh"
-    if not as_json:
-        print(f"JuiceNetCLI {__version__} · " + ("离线自检，未连接真实设备" if zh else "Offline simulator checks"))
     results = []
     for key, chinese, english, check in CHECKS:
         code = None
@@ -122,9 +119,18 @@ def run_checks(lang: str, *, as_json: bool = False, vlan_range: tuple[int, int] 
         except Exception:  # noqa: BLE001 - Isolate each check and keep paths and exception text out of reports.
             code = "E9000"
         results.append({"id": key, "ok": code is None, "error_code": code})
-        if not as_json:
+        if not quiet:
             status = ("失败" if zh else "FAIL") + " " + code if code else ("通过" if zh else "PASS")
             print(f"  [{status}] {chinese if zh else english}")
+    return results
+
+
+def run_checks(lang: str, *, as_json: bool = False, vlan_range: tuple[int, int] | None = None,
+               trunk_range: tuple[int, int] | None = None, route_range: tuple[int, int] | None = None) -> int:
+    zh = lang == "zh"
+    if not as_json:
+        print(f"JuiceNetCLI {__version__} · " + ("离线自检，未连接真实设备" if zh else "Offline simulator checks"))
+    results = basic_checks(lang, quiet=as_json)
     count = sum(item["ok"] for item in results)
     passed = count == len(results)
     report = {"version": __version__, "scope": "simulation", "ok": passed, "checks": results}

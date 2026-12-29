@@ -37,6 +37,10 @@ def arguments() -> argparse.ArgumentParser:
                        help="Check IPv4 route destination prefix lengths, 0 to 32 inclusive")
     check.add_argument("--trunk-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
                        help=f"Check numbered Trunk transitions, 1 to {TRUNK_CASES}")
+    doctor = sub.add_parser("doctor", help="Check installed versions and run offline simulator checks")
+    doctor.add_argument("--lang", choices=("zh", "en"), default="zh")
+    doctor.add_argument("--json", action="store_true", help="Print a machine-readable report")
+    doctor.add_argument("--require-metadata", action="store_true", help="Fail if no package record is visible")
     exercise = sub.add_parser("practice", help="Learn one access-port change and verify its undo step by step")
     exercise.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     exercise.add_argument("--lang", choices=("zh", "en"), default="zh")
@@ -163,6 +167,10 @@ def main() -> int:
                 parser.error(f"--file accepts at most {MAX_FILES} scripts")
             return run_preflight(args.file, args.vendor, args.syntax, trunk=args.trunk, dry_run=args.dry_run,
                                  lang=lang, as_json=args.json)
+        if args.action == "doctor":
+            from .doctor import run_doctor
+
+            return run_doctor(lang, as_json=args.json, require_metadata=args.require_metadata)
         if args.action == "check":
             bounds = tuple(args.vlan_range) if args.vlan_range else None
             trunk_bounds = tuple(args.trunk_range) if args.trunk_range else None

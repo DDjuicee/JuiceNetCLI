@@ -91,6 +91,7 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
   6  离线自检    检查双向转换、预演、故障恢复和端口保护
   7  分步练习    用思科命令操作华为，每步可查看提示
   8  分步练习    用华为命令操作思科，每步可查看提示
+  9  安装检查    对照运行版本与安装记录，再做离线自检
   0  退出""" if zh else """
   1  Guided demo    Cisco commands on Huawei
   2  Guided demo    Huawei commands on Cisco
@@ -100,6 +101,7 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
   6  Offline check  Translation, preview, recovery and port protection
   7  Guided practice   Cisco commands on Huawei
   8  Guided practice   Huawei commands on Cisco
+  9  Installation      Check versions and run offline checks
   0  Exit"""
     print(f"JuiceNetCLI v{__version__}   /   " + ("本机练习" if zh else "Offline lab"))
     print("所有选项都使用模拟器，不会连接真实设备。" if zh else "All options use an offline simulator.")
@@ -113,16 +115,22 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
             return 0
         if choice in ("0", "q", "exit", ":exit"):
             return check_tail(sys.stdin, consumed, lang) if file_input else 0
-        if choice not in ("1", "2", "3", "4", "5", "6", "7", "8"):
-            print("请输入 0 到 8 之间的编号。" if zh else "Choose a number from 0 to 8.")
+        if choice not in ("1", "2", "3", "4", "5", "6", "7", "8", "9"):
+            print("请输入 0 到 9 之间的编号。" if zh else "Choose a number from 0 to 9.")
             continue
         if choice in ("7", "8"):
             practice("huawei" if choice == "7" else "cisco", lang, journal, ask=ask)
             print(menu)
             default = "0"
             continue
-        if choice == "6":
-            if run_checks(lang):
+        if choice in ("6", "9"):
+            if choice == "9":
+                from .doctor import run_doctor
+
+                status = run_doctor(lang)
+            else:
+                status = run_checks(lang)
+            if status:
                 return 1
             print(menu)
             default = "0"

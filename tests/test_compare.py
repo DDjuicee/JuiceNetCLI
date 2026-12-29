@@ -1,0 +1,100 @@
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from juicenetcli.main import main
+
+SAMPLES = Path(__file__).parents[1] / "examples" / "compare"
+
+
+class CompareTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="private-folder-")
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.ios, self.vrp = self.folder / "private-ios", self.folder / "private-vrp"
+        self.write((SAMPLES / "ios.jncli").read_text("utf8"), (SAMPLES / "vrp.jncli").read_text("utf8"))
+
+    def write(self, cisco, huawei):
+        self.ios.write_text(cisco, encoding="utf-8-sig")
+        self.vrp.write_text(huawei, encoding="utf8")
+
+    def compare(self, *options, vendor="huawei", status=0):
+        argv = ["jncli", "compare", "--vendor", vendor, "--cisco-file", str(self.ios),
+                "--huawei-file", str(self.vrp), *options]
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch.object(sys, "argv", argv),
+            patch.dict(os.environ, JNCLI_HOME=str(self.folder / "unused")),
+            patch("subprocess.Popen") as child,
+            patch("juicenetcli.main.Journal") as journal,
+            redirect_stdout(out), redirect_stderr(err),
+        ):
+            self.assertEqual(main(), status, out.getvalue() + err.getvalue())
+        journal.assert_not_called()
+        child.assert_not_called()
+        self.assertFalse((self.folder / "unused").exists())
+        self.assertEqual(err.getvalue(), "")
+        for value in ("private-", "private-value", "Campus", "GE0/0", "203.0.113.", "192.0.2."):
+            self.assertNotIn(value, out.getvalue())
+        return json.loads(out.getvalue()) if "--json" in options else out.getvalue()
+
+    def test_examples_and_single_field_mismatch(self):
+        self.assertIn("最终配置相同", self.compare("--require-change"))
+        self.assertIn("same final configuration", self.compare("--dry-run", "--lang", "en"))
+        self.vrp.write_text(self.vrp.read_text("utf8").replace("port default vlan 10", "port default vlan 20"),
+                            encoding="utf8")
+        result = self.compare("--json", status=1)
+        self.assertTrue(result["cisco"]["ok"] and result["huawei"]["ok"])
+        self.assertFalse(result["same_state"])
+        self.assertEqual(result["differences"]["ports"], [{"index": 1, "fields": ["access_vlan"]}])
+        self.assertIn("access_vlan", self.compare(status=1))
+
+    def test_mismatched_values_remain_private(self):
+        self.write("en\nconf t\nhostname Campus\nvlan 20\nname Blue\nexit\nint Gi0/3\n"
+                   "ip address 198.51.100.1 255.255.255.0\nexit\nip route 203.0.113.0 255.255.255.0 198.51.100.2",
+                   "sys\nvlan 20\nname Green\nquit\nint Gi0/3\nip address 198.51.100.1 24")
+        result = self.compare("--json", vendor="cisco", status=1)
+        diff = result["differences"]
+        self.assertTrue(diff["hostname"])
+        self.assertEqual((diff["vlans"], diff["routes"], diff["ports"]), (1, 1, []))
+        self.assertIn("Hostname differs", self.compare("--lang", "en", vendor="cisco", status=1))
+
+    def test_failed_scripts_are_not_compared_even_if_their_prefixes_match(self):
+        self.write("en\nconf t\nvlan 5000", "sys\nint GE0/0/1\ndescription password private-value")
+        result = self.compare("--json", status=1)
+        self.assertEqual(result["reason"], "script_failed")
+        self.assertEqual(result["cisco"]["line"], 3)
+        self.assertEqual(result["huawei"]["error_code"], "E7002")
+        self.assertIsNone(result["same_state"])
+        self.assertIsNone(result["differences"])
+        self.assertIn("未比对", self.compare(status=1))
+        self.ios.unlink()
+        self.assertIn("E1005", self.compare(status=1))
+
+    def test_preview_compares_candidates_and_never_confirms_on_behalf_of_the_user(self):
+        self.write("en\nconf t\nint GE0/0/2\nsw tr al vl 10,40",
+                   "sys\nint GE0/0/2\nport trunk allow-pass vlan 40\nundo port trunk allow-pass vlan 20 30")
+        result = self.compare("--trunk", "--json", status=1)
+        self.assertEqual(result["cisco"]["error_code"], "E7003")
+        self.assertIsNone(result["same_state"])
+        preview = self.compare("--trunk", "--json", "--dry-run", "--require-change")
+        self.assertTrue(preview["same_state"])
+        self.assertEqual(preview["cisco"]["high_risk_lines"], [4])
+        self.assertTrue(preview["huawei"]["changed_from_start"])
+        self.assertIn("高风险行", self.compare("--trunk", "--dry-run"))
+
+    def test_net_zero_and_duplicate_files(self):
+        self.write("en\nconf t\nvlan 10\n:rollback", "display vlan")
+        self.assertTrue(self.compare("--json")["same_state"])
+        report = self.compare("--require-change", "--json", status=1)
+        self.assertEqual(report["reason"], "no_net_change")
+        with self.assertRaises(SystemExit) as duplicate:
+            self.compare("--cisco-file", "ignored")
+        self.assertEqual(duplicate.exception.code, 2)

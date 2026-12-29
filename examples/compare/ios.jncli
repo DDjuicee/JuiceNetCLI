@@ -1,0 +1,8 @@
+# Cisco IOS syntax on a Huawei simulator
+enable
+configure terminal
+vlan 10,20
+interface GE0/0/1
+switchport access vlan 10
+description Classroom
+end

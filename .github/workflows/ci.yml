@@ -89,6 +89,10 @@ jobs:
           done
       - run: jncli simulate --vendor huawei --syntax cisco --file examples/cisco-to-huawei.jncli --ephemeral
       - run: jncli simulate --vendor cisco --syntax huawei --file examples/huawei-to-cisco.jncli --ephemeral
+      - name: Compare two command dialects on an identical offline target
+        run: >-
+          jncli compare --vendor huawei --require-change --json
+          --cisco-file examples/compare/ios.jncli --huawei-file examples/compare/vrp.jncli
       - name: Check multiple independent scripts per installed CLI invocation
         run: |
           jncli preflight --vendor huawei --syntax cisco --json --file examples/cisco-to-huawei.jncli examples/compatibility.jncli

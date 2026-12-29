@@ -42,6 +42,15 @@ def arguments() -> argparse.ArgumentParser:
     demo.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     demo.add_argument("--lang", choices=("zh", "en"), default="zh")
     demo.add_argument("--simple", action="store_true", help="Explain each step and restore the entire lab")
+    compare = sub.add_parser("compare", help="Compare the final simulated configurations of two scripts")
+    compare.add_argument("--vendor", choices=("cisco", "huawei"), required=True, help="Common target simulator")
+    compare.add_argument("--cisco-file", type=Path, required=True, action="append", help="One Cisco IOS script")
+    compare.add_argument("--huawei-file", type=Path, required=True, action="append", help="One Huawei VRP script")
+    compare.add_argument("--trunk", action="store_true", help="Start both simulations with the trunk fixture")
+    compare.add_argument("--dry-run", action="store_true", help="Compare cumulative previews")
+    compare.add_argument("--require-change", action="store_true", help="Fail if both end at the initial state")
+    compare.add_argument("--lang", choices=("zh", "en"), default="zh")
+    compare.add_argument("--json", action="store_true", help="Print counts and fields without user input")
     preflight = sub.add_parser("preflight", help="Check independent scripts in disposable offline simulators")
     preflight.add_argument("--vendor", choices=("cisco", "huawei"), required=True)
     preflight.add_argument("--syntax", choices=("cisco", "huawei", "native"), default="native")
@@ -131,6 +140,14 @@ def main() -> int:
             from .suite import run_suite
 
             return run_suite(args.directory, lang=lang, as_json=args.json)
+        if args.action == "compare":
+            from .compare import run_comparison
+
+            if len(args.cisco_file) != 1 or len(args.huawei_file) != 1:
+                parser.error("compare accepts exactly one --cisco-file and one --huawei-file")
+            return run_comparison(args.vendor, args.cisco_file[0], args.huawei_file[0], trunk=args.trunk,
+                                  dry_run=args.dry_run, require_change=args.require_change,
+                                  as_json=args.json, lang=lang)
         if args.action == "preflight":
             from .preflight import MAX_FILES, run_preflight
 

@@ -1,0 +1,7 @@
+# Huawei VRP syntax on an independent Huawei simulator
+system-view
+vlan batch 10 20
+interface GigabitEthernet0/0/1
+port default vlan 10
+description Classroom
+return

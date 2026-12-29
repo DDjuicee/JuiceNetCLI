@@ -3,15 +3,15 @@
 **Different Vendors. One Language.**  
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.20.0 · Python 3.11+
+DDjuice · JuiceNet · 0.21.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.20.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.20.0/JuiceNetCLI-v0.20.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.21.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.21.0/JuiceNetCLI-v0.21.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.20.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.21.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -41,13 +41,13 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.20.0)下载 `juicenetcli-0.20.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.21.0)下载 `juicenetcli-0.21.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
 python -m venv .venv-offline
-.\.venv-offline\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.20.0-py3-none-any.whl
+.\.venv-offline\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.21.0-py3-none-any.whl
 .\.venv-offline\Scripts\jncli.exe check
 ```
 
@@ -55,7 +55,7 @@ macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
 python3 -m venv .venv-offline
-.venv-offline/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.20.0-py3-none-any.whl
+.venv-offline/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.21.0-py3-none-any.whl
 .venv-offline/bin/jncli check
 ```
 
@@ -292,6 +292,20 @@ jncli check --trunk-range 35 35
 用 `--file` 或管道执行时，诊断开头会指出具体行号。行号从 1 开始，空行和注释也会占一行。例如 `examples/diagnostic.jncli` 会停在第 4 行。若看到 W7001，按提示的会话编号和行号检查未确认的变更，避免重跑之前已完成的操作。想先查看多份脚本的错误位置，可用下面的离线检查。
 
 `simulate` 和 `connect` 每次只接受一份 `--file`。普通文件中若只有注释和空行，返回 E1003。会话退出后仍有命令，会提示首条未执行命令的行号并返回 E1002。管道在退出时直接结束，不会等待后续输入。文件和管道中的行尾 `?` 只表示交互补全请求，会以 E7002 停止。
+
+### 两份脚本做出的配置一样吗
+
+例如，把同一台华为模拟器的第一个端口加入 VLAN 10。使用思科命令写一份脚本，再用华为命令写一份。在项目根目录运行下面的命令即可比对。
+
+```sh
+jncli compare --vendor huawei --cisco-file examples/compare/ios.jncli --huawei-file examples/compare/vrp.jncli --require-change
+```
+
+两份脚本各自从相同的初始配置开始。程序检查最终的设备名、VLAN 与名称、端口属性和路由。试着把第二份脚本的 `port default vlan 10` 改为 `port default vlan 20`，两份脚本仍能单独通过，但比对会指出端口 1 的 `access_vlan` 不同。
+
+`--vendor` 选择共同的目标模拟器，两份脚本都用该目标的接口名称。`--trunk` 会在两边预置相同的 Trunk。`--dry-run` 比较累计预演，适合包含高风险命令的脚本，不自动确认任何操作。`--require-change` 可以防止两边都没改变初始状态时被判为通过。
+
+单份脚本沿用 `preflight` 限制。任一脚本失败时仍检查另一份，跳过最终状态比对。使用 `--json` 可读取 `same_state`，未比对时为 `null`。比对成功返回 0，脚本失败、配置不同或没有满足变更要求时返回 1。报告仅含模拟结果、计数、序号和字段名。最终配置相同不能证明中间步骤、查询输出、流量影响或真机行为相同。
 
 ### 一次检查多份脚本
 

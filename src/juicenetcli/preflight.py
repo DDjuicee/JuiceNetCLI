@@ -9,7 +9,7 @@ from pathlib import Path
 from . import __version__, preview
 from .audit import Journal
 from .errors import CODES, Error
-from .model import Vendor
+from .model import State, Vendor
 from .session import Session
 from .simulator import Simulator
 
@@ -70,7 +70,8 @@ def _check(session: Session, lines: list[str], report: dict) -> None:
     report["line"] = None
 
 
-def inspect_script(path: Path, index: int, vendor: Vendor, syntax: str, *, trunk=False, dry_run=False) -> dict:
+def inspect_run(path: Path, index: int, vendor: Vendor, syntax: str, *,
+                trunk=False, dry_run=False) -> tuple[dict, State | None]:
     result = {"file": index, "ok": False, "line": None, "error_code": None, "commands": 0,
               "changes": 0, "steps": 0, "no_ops": 0, "rollbacks": 0, "high_risk_lines": []}
     try:
@@ -78,6 +79,7 @@ def inspect_script(path: Path, index: int, vendor: Vendor, syntax: str, *, trunk
         with closing(Journal()) as journal:
             session = Session(Simulator(vendor, trunk=trunk), syntax, journal=journal, dry_run=dry_run)
             _check(session, lines, result)
+            final = session.effective()
     except Error as exc:
         result["error_code"] = exc.d.error_code
     except (OSError, UnicodeError):
@@ -86,7 +88,13 @@ def inspect_script(path: Path, index: int, vendor: Vendor, syntax: str, *, trunk
         result["error_code"] = "E9000"
     else:
         result["ok"] = True
-    return result
+        return result, final
+    return result, None
+
+
+def inspect_script(path: Path, index: int, vendor: Vendor, syntax: str, *, trunk=False, dry_run=False) -> dict:
+    report, _ = inspect_run(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run)
+    return report
 
 
 def run_preflight(paths: list[Path], vendor: Vendor, syntax: str, *, trunk: bool, dry_run: bool,

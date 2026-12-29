@@ -3,15 +3,15 @@
 **Different Vendors. One Language.**  
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.15.0 · Python 3.11+
+DDjuice · JuiceNet · 0.16.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.15.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.15.0/JuiceNetCLI-v0.15.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.16.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.16.0/JuiceNetCLI-v0.16.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.15.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.16.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -40,7 +40,7 @@ jncli --version
 安装源码时 pip 需要 setuptools 构建环境。离线机器可使用构建好的通用 wheel，核心无第三方运行时依赖。
 
 ```sh
-python -m pip install --no-index --no-deps dist/juicenetcli-0.15.0-py3-none-any.whl
+python -m pip install --no-index --no-deps dist/juicenetcli-0.16.0-py3-none-any.whl
 ```
 
 下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
@@ -273,6 +273,12 @@ jncli preflight --vendor huawei --syntax cisco --trunk --dry-run --json --file e
 原表带 VPN 列时，使用思科语法查看也会在最后显示 `VPN (VRP)`。它保留华为提供的字段，不推断 Cisco VRF，也不把 `--` 替换为默认网络。原表没有给出 VPN 列时，不会添加这一列。
 
 如果设备返回列顺序异常的表头、表内残缺行或无法核对的续页，交互查询会提示清单不完整。用 `:raw` 查看脱敏原文。对分页回显的处理要求见[回显检查](docs/replay.md)。
+
+### 开发测试时减少程序启动次数
+
+快速检查用 `jncli check`。多个脚本可放进同一条 `jncli preflight` 命令，VLAN 和 Trunk 检查也可合并。无需让后台进程常驻。若使用外部工具的沙盒，沙盒的初始化和权限请求由外部工具决定，JuiceNetCLI 无法替它处理系统授权。
+
+开发人员可参考[测试与发布说明](CONTRIBUTING.md)复查合并运行的结果，或在隔离环境中进行限时恢复测试。普通练习不需要运行这些开发检查。
 
 ### 进入练习后无法输入
 

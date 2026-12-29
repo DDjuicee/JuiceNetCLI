@@ -7,3 +7,4 @@ include examples/replay/cisco-paged.txt examples/replay/huawei-paged.txt
 recursive-include docs *.md
 recursive-include tests *.py
 include .github/scripts/release_history.py
+include .github/scripts/verify_batch.py

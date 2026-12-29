@@ -252,6 +252,20 @@ class SSHTests(unittest.TestCase):
         with self.assertRaisesRegex(Error, "E3003"):
             session.run("shutdown")
 
+    def test_configuration_spacing_and_incomplete_boundary(self):
+        remote = Remote(LabTransport())
+        raw = "sysname   LAB\ninterface\tGE0/0/2\n port   link-type\t trunk\n description private-value"
+        with patch.object(remote.transport, "query", return_value=raw):
+            output = remote.read("config")
+            self.assertIn("interface GE0/0/2\n port link-type trunk", output)
+            self.assertNotIn("private-value", output)
+            self.assertEqual(remote.snapshot().hostname, "LAB")
+        with patch.object(remote.transport, "query", return_value=raw + "\ninterface\n shutdown"):
+            with self.assertRaisesRegex(Error, "E4002"):
+                remote.read("config")
+        self.assertEqual(remote.profile.support("hostname"), Support.UNKNOWN)
+        self.assertEqual(remote.snapshot().hostname, remote.transport.host)
+
     def test_config_addresses_and_banner_body(self):
         raw = filtered_config("hostname Lab\nbanner motd ^C\nhostname Fake\ninterface Vlan999\n^C\n"
                               "interface Vlan2\n ip address 192.0.2.1 255.255.255.0\n"

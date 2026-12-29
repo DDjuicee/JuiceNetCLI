@@ -279,6 +279,27 @@ class ReplayTests(unittest.TestCase):
         return self.check(vendor, config=SAMPLES / f"{vendor}-config.txt" if config else None,
                           expect=self.path, **kwargs)
 
+    def test_spacing_cannot_move_shutdown_to_another_interface(self):
+        expected = self.expected()
+        expected["config"] = ["hostname  LAB", "interface GigabitEthernet0/1", "shutdown"]
+        ref = self.path.with_suffix(".json")
+        ref.write_text(json.dumps(expected), encoding="utf8")
+        raw = "hostname\tLAB\ninterface GigabitEthernet0/1\ninterface  GigabitEthernet0/2\n shutdown\n"
+        self.path.write_text(raw, encoding="utf8")
+        diff = self.check(config=self.path, expect=ref, error="E6001")["comparison"]
+        self.assertEqual(diff["first_config_difference"], 3)
+        expected["config"].insert(2, "interface GigabitEthernet0/2")
+        ref.write_text(json.dumps(expected), encoding="utf8")
+        self.assertTrue(self.check(config=self.path, expect=ref)["comparison"]["config_matches"])
+
+    def test_malformed_scope_is_not_silently_dropped(self):
+        for item in ("interface", "interface GE0/0/", "interface A private-value", "hostname",
+                     "hostname private-value invalid", "interface password"):
+            self.path.write_text(f"hostname A\ninterface Vlan10\n{item}\n shutdown\n", encoding="utf8")
+            self.assertEqual(self.check(config=self.path, error="E4002")["stage"], "config")
+        self.path.write_text("sysname A\nsysname \t B\n", encoding="utf8")
+        self.check("huawei", config=self.path, error="E3003")
+
     def test_independent_baseline_and_unordered_ports(self):
         for vendor in ("cisco", "huawei"):
             expected = self.expected(vendor)

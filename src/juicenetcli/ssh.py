@@ -119,6 +119,10 @@ def checked_output(command: str, output: str) -> str:
         err.d.device_raw_response = match.group().strip()
         raise err
     text = clean(normalized)
+    if command in CONFIG_QUERIES:
+        # Never let redaction erase an interface boundary and reassign the following commands.
+        if _scopes(normalized) != _scopes(text):
+            raise Error("E4002", "configuration boundary obscured")
     if not text.strip():
         raise Error("E4002", "empty output")
     return text
@@ -187,8 +191,15 @@ def _outside_banners(text: str):
         raise Error("E4002", "unterminated banner")
 
 
+_SCOPE = re.compile(r"(?i)^(?:interface|hostname|sysname)(?:\s|$)")
+
+
+def _scopes(text: str) -> list[str]:
+    return [line for line in text.split("\n") if _SCOPE.match(line.lstrip())]
+
+
 _CONFIG_LINE = re.compile(
-    r"(?i)(?:interface [\w./:-]+|vlan [0-9]+|(?:hostname|sysname) [\w.-]+|"
+    r"(?i)(?:interface [\w./:-]*\w|vlan [0-9]+|(?:hostname|sysname) [\w.-]+|"
     r"(?:no |undo )?shutdown|ip address [0-9.]+ [0-9.]+|"
     r"(?:switchport mode|port link-type) (?:trunk|access)|"
     r"(?:switchport access vlan|port default vlan) [0-9]+|"
@@ -198,13 +209,25 @@ _CONFIG_LINE = re.compile(
     r"(?:undo )?port trunk allow-pass vlan [0-9]+(?: (?:to )?[0-9]+)*)")
 
 
+def canonical_config_line(line: str) -> str:
+    """Normalize token separators only for the closed set of projected commands."""
+    return re.sub(r"[ \t]+", " ", line.strip())
+
+
 def is_config_line(line: str) -> bool:
-    return bool(_CONFIG_LINE.fullmatch(line.strip()))
+    return bool(_CONFIG_LINE.fullmatch(canonical_config_line(line)))
 
 
 def config_lines(text: str) -> list[str]:
     """Only show a narrow projection. Drop free-form values, banners and secret bodies."""
-    return [line for line in _outside_banners(text) if is_config_line(line)]
+    result = []
+    for line in _outside_banners(text):
+        command = canonical_config_line(line)
+        if _CONFIG_LINE.fullmatch(command):
+            result.append(line[:len(line) - len(line.lstrip())] + command)
+        elif _SCOPE.match(command):
+            raise Error("E4002", "invalid configuration boundary")
+    return result
 
 
 def filtered_config(text: str) -> str:
@@ -214,7 +237,7 @@ def filtered_config(text: str) -> str:
 def unique_hostname(config: str, vendor: Vendor) -> str | None:
     """Extract a single unambiguous name from the filtered configuration."""
     keyword = "hostname" if vendor == "cisco" else "sysname"
-    names = re.findall(rf"(?im)^[ \t]*{keyword} ([\w.-]+)[ \t]*$", config)
+    names = re.findall(rf"(?im)^[ \t]*{keyword}[ \t]+([\w.-]+)[ \t]*$", config)
     return names[0] if len(names) == 1 else None
 
 

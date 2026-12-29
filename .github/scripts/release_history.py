@@ -1,6 +1,8 @@
 """Build or independently verify a collection of numbered JuiceNetCLI releases."""
 import argparse
+import hashlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -55,12 +57,14 @@ def contents(versions):
         "JuiceNetCLI 版本合集",
         "",
         "请先完整解压到新文件夹，保留手头的项目和审计数据。",
-        "需要 Python 3.11 或更高版本。打开目标版本文件夹，双击 JuiceNetCLI.cmd。",
-        "从 v0.8.0 开始，可在菜单选 6 运行离线自检。v0.1.0 使用早期英文菜单。",
+        "需要 Python 3.11 或更高版本。Windows 用户双击最外层的 Versions.cmd，按编号或版本号选择。",
+        "也可以运行 python -I -B -S -X utf8 versions.py。输入 0 退出。",
+        "从 v0.8.0 开始，可在菜单选 6 运行离线自检。v0.1.0 会直接进入英文提示的模拟会话。",
         "所有版本仅供隔离实验。切换程序不会恢复设备配置或以前的练习进度。",
         "",
         "版本文件夹、对应的 Git 提交和功能",
     ]
+    records = []
     for tag, commit in reversed(versions.items()):
         data = git("archive", "--format=zip", commit)
         with ZipFile(io.BytesIO(data)) as source:
@@ -68,8 +72,10 @@ def contents(versions):
             title = next((line.split(" · ", 1)[1] for line in notes.splitlines()
                           if line.startswith(f"## {tag[1:]} · ")), tag)
             if tag == "v0.1.0":
-                title = "原始版本，使用英文菜单"
+                title = "原始版本，英文模拟会话"
             index.append(f"{tag}  {commit}  {title}")
+            modules = {}
+            records.append({"tag": tag, "title": title, "modules": modules})
             for item in source.infolist():
                 if item.is_dir():
                     continue
@@ -77,7 +83,15 @@ def contents(versions):
                 path = PurePosixPath(name)
                 require(not path.is_absolute() and ".." not in path.parts and "\\" not in name
                         and ":" not in name and path.as_posix() == name, "Invalid archive path")
-                yield f"{tag}/{name}", source.read(item)
+                content = source.read(item)
+                if path.parent == PurePosixPath("src/juicenetcli") and path.suffix == ".py":
+                    modules[path.name] = hashlib.sha256(content).hexdigest()
+                yield f"{tag}/{name}", content
+            require({"__init__.py", "__main__.py", "main.py"} <= modules.keys(), f"Incomplete package {tag}")
+    latest = versions[next(reversed(versions))]
+    for name in ("Versions.cmd", "versions.py"):
+        yield name, git("show", f"{latest}:.github/scripts/{name}")
+    yield "versions.json", json.dumps(records, ensure_ascii=False, sort_keys=True).encode("utf8")
     yield "README.txt", ("\r\n".join(index) + "\r\n").encode("utf-8-sig")
 
 

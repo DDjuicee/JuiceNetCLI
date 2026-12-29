@@ -175,7 +175,7 @@ jobs:
               "\n\nPython 离线安装请下载 juicenetcli-" + new +
               "-py3-none-any.whl，按 SHA256SUMS.txt 核对后在独立虚拟环境安装。详见 README。"
               "\n\n离线保留历次版本可下载 JuiceNetCLI-v" + new +
-              "-history.zip。解压后先看 README.txt，再打开需要的版本文件夹。"
+              "-history.zip。完整解压后双击 Versions.cmd，输入编号或版本号。"
               "\n\n这是隔离实验用的预览版。更换版本不会撤销设备配置。"
               "\n\nGit 备份包含此版本的完整提交历史。提交号为 " + os.environ["GITHUB_SHA"] + "。\n",
               encoding="utf-8")

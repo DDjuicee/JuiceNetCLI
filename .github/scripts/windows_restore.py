@@ -25,6 +25,18 @@ def launch(folder: Path, tag: str) -> None:
     print(f"Restored {tag} using {folder.name}/JuiceNetCLI.cmd")
 
 
+def choose_history(folder: Path, latest: str) -> None:
+    for tag in ("v0.1.0", "v0.18.3", latest):
+        first = tag == "v0.1.0"
+        data = tag + ("\nshow vlan\n:exit\n" if first else "\n6\n0\n")
+        result = subprocess.run(["cmd.exe", "/d", "/c", "Versions.cmd"], cwd=folder, input=data,
+                                check=True, capture_output=True, encoding="utf8", errors="replace", timeout=40)
+        marker = f"JuiceNetCLI {tag}  ·  已核对版本和源码"
+        if marker not in result.stdout or ("default" if first else "6/6") not in result.stdout:
+            raise SystemExit(f"Could not select {tag} from the downloaded history")
+        print(f"Selected {tag} from the downloaded Windows history")
+
+
 def main() -> None:
     tag = os.environ["VERSIONS"].split()[0]
     version = tag.removeprefix("v")
@@ -38,6 +50,7 @@ def main() -> None:
             with ZipFile(verified(source / (name + suffix))) as archive:
                 archive.extractall(extracted)
             launch(extracted / folder, tag)
+        choose_history(extracted, tag)
         clean = root / "empty"
         clean.mkdir()
         scripts = root / "venv" / "Scripts"

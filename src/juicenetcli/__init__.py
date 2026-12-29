@@ -1,2 +1,2 @@
 """JuiceNetCLI — Different Vendors. One Language."""
-__version__ = "0.23.4"
+__version__ = "0.23.5"

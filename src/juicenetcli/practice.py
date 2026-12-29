@@ -1,4 +1,5 @@
 """Short, guided access-port exercise. Every accepted answer runs in a disposable simulator."""
+from collections.abc import Callable
 from dataclasses import replace
 
 from .audit import Journal
@@ -49,7 +50,7 @@ def _lesson(vendor: Vendor):
     ]
 
 
-def practice(vendor: Vendor, lang: str, journal: Journal) -> bool:
+def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str], str] = input) -> bool:
     syntax = "cisco" if vendor == "huawei" else "huawei"
     device = Simulator(vendor)
     session = Session(device, syntax, lang=lang, journal=journal)
@@ -68,7 +69,7 @@ def practice(vendor: Vendor, lang: str, journal: Journal) -> bool:
         print(f"\n{number}/{len(steps)}  {tr(zh, en)}")
         while True:
             try:
-                answer = input(session.prompt() + " ").strip()
+                answer = ask(session.prompt() + " ").strip()
             except EOFError:
                 answer = ":exit"
             if answer == ":exit":

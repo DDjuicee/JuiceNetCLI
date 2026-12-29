@@ -37,6 +37,31 @@ class StartTests(unittest.TestCase):
             ssh.assert_not_called()
         return out.getvalue(), err.getvalue()
 
+    def test_redirected_menu_does_not_skip_remaining_commands_or_lose_line_numbers(self):
+        for data, number, code in (
+            ("3\n:exit\nprivate-tail\n", 3, "E1002"),
+            ("0\n# note\n\nprivate-tail\n", 4, "E1002"),
+            ("4\nsys\nvlan 5000\n", 3, "E1003"),
+            ("5\nen\nconf t\nvlan 5000\n", 4, "E1003"),
+            ("7\n?\n:exit\n3\nen\nconf t\nvlan 5000\n", 7, "E1003"),
+        ):
+            with self.subTest(line=number, code=code), tempfile.TemporaryFile("w+b") as stream:
+                stream.write(data.replace("\n", "\r\n").encode("utf-8-sig"))
+                stream.seek(0)
+                result = subprocess.run([sys.executable, "-m", "juicenetcli", "start", "--lang", "en"],
+                                        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+                                        cwd=ROOT, stdin=stream, capture_output=True, timeout=20, check=False)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(f"Script line {number}".encode(), result.stderr)
+                self.assertIn(code.encode(), result.stderr)
+                self.assertNotIn(b"private-tail", result.stdout + result.stderr)
+
+    def test_stream_menu_keeps_immediate_exit_and_counts_menu_lines(self):
+        out, _ = self.launch("start", data="3\n:exit\nprivate-tail\n")
+        self.assertNotIn("private-tail", out)
+        _, err = self.launch("start", data="3\nen\nconf t\nvlan 5000\n", status=1)
+        self.assertIn("脚本第 4 行", err)
+
     def test_enter_runs_real_translation_and_restores_the_whole_lab(self):
         device = Simulator("huawei")
         before = device.snapshot()

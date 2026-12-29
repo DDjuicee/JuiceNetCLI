@@ -11,7 +11,7 @@ from .model import SYNTAX, Vendor
 from .practice import practice
 from .session import Session
 from .simulator import Simulator
-from .terminal import shell
+from .terminal import check_tail, shell
 
 
 def run_demo(vendor: Vendor, lang: str, journal: Journal, *, simple: bool = False) -> int:
@@ -71,7 +71,15 @@ def run_demo(vendor: Vendor, lang: str, journal: Journal, *, simple: bool = Fals
     return 0
 
 
-def start(lang: str, journal: Journal, *, basic: bool = False) -> int:
+def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool = False) -> int:
+    consumed = 0
+
+    def ask(prompt: str) -> str:
+        nonlocal consumed
+        answer = input(prompt)
+        consumed += 1
+        return answer
+
     zh = lang == "zh"
     title = "第一次使用，直接按回车看自动演示。" if zh else "First time? Press Enter for a guided demo."
     menu = """
@@ -100,16 +108,16 @@ def start(lang: str, journal: Journal, *, basic: bool = False) -> int:
     while True:
         try:
             prompt = f"\n请输入编号，回车选择 {default} > " if zh else f"\nChoose an option [{default}] > "
-            choice = input(prompt).strip().casefold() or default
+            choice = ask(prompt).strip().casefold() or default
         except EOFError:
             return 0
         if choice in ("0", "q", "exit", ":exit"):
-            return 0
+            return check_tail(sys.stdin, consumed, lang) if file_input else 0
         if choice not in ("1", "2", "3", "4", "5", "6", "7", "8"):
             print("请输入 0 到 8 之间的编号。" if zh else "Choose a number from 0 to 8.")
             continue
         if choice in ("7", "8"):
-            practice("huawei" if choice == "7" else "cisco", lang, journal)
+            practice("huawei" if choice == "7" else "cisco", lang, journal, ask=ask)
             print(menu)
             default = "0"
             continue
@@ -130,4 +138,4 @@ def start(lang: str, journal: Journal, *, basic: bool = False) -> int:
         print(f"先试试 {first} 查看网络分组，输入 :exit 退出练习。" if zh else
               f"Try {first} to view VLANs. Use :exit to finish.")
         session = Session(Simulator(vendor, trunk=choice == "5"), syntax, lang=lang, journal=journal)
-        return shell(session, sys.stdin, basic=basic)
+        return shell(session, sys.stdin, basic=basic, file_input=file_input, line_offset=consumed)

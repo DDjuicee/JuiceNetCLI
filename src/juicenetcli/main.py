@@ -186,7 +186,7 @@ def main() -> int:
             if args.action == "demo":
                 return run_demo(args.vendor, lang, log, simple=args.simple)
             if args.action == "start":
-                return start(lang, log, basic=args.basic_terminal)
+                return start(lang, log, basic=args.basic_terminal, file_input=_regular_file(sys.stdin))
             stream = stack.enter_context(args.file.open(encoding="utf-8-sig")) if args.file else sys.stdin
             if not args.no_banner:
                 print(BRAND + "\n")

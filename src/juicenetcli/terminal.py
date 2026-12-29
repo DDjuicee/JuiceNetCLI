@@ -219,11 +219,24 @@ def display(text: str, interactive: bool) -> None:
         print(line)
 
 
-def shell(session: Session, stream: TextIO, *, basic: bool = False, file_input: bool = False) -> int:
+def check_tail(stream: TextIO, consumed: int, lang: str, errors: str = "standard") -> int:
+    """Inspect only regular files. A live pipe can stay open after the user exits."""
+    zh = lang == "zh"
+    for number, remaining in enumerate(stream, consumed + 1):
+        if remaining.strip() and not remaining.lstrip().startswith("#"):
+            print(f"脚本第 {number} 行" if zh else f"Script line {number}", file=sys.stderr)
+            hint = "会话已结束，仍有未执行的命令" if zh else "Unexecuted command after session exit"
+            print(Error("E1002", hints=(hint,)).d.render(lang, errors), file=sys.stderr)
+            return 1
+    return 0
+
+
+def shell(session: Session, stream: TextIO, *, basic: bool = False, file_input: bool = False,
+          line_offset: int = 0) -> int:
     workspace = Workspace(session)
     interactive = stream is sys.stdin and stream.isatty()
     read = reader(workspace, basic=basic) if interactive else None
-    line_number = 0
+    line_number = line_offset
     saw_command = False
     pending_lines: dict[str, int] = {}
     print(session.summary())
@@ -276,13 +289,7 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False, file_input: 
             session.lang, session.errors), file=sys.stderr)
         return 1
     if file_input and not workspace.sessions:
-        # Only inspect finite files. A live pipe can stay open after :exit.
-        for number, remaining in enumerate(stream, line_number + 1):
-            if remaining.strip() and not remaining.lstrip().startswith("#"):
-                print(session.tr(f"脚本第 {number} 行", f"Script line {number}"), file=sys.stderr)
-                hint = session.tr("会话已结束，仍有未执行的命令", "Unexecuted command after session exit")
-                print(Error("E1002", hints=(hint,)).d.render(session.lang, session.errors), file=sys.stderr)
-                return 1
+        return check_tail(stream, line_number, session.lang, session.errors)
     pending = [(key, item) for key, item in workspace.sessions.items() if item.pending]
     if pending:
         for key, item in pending:

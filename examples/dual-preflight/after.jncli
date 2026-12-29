@@ -1,0 +1,9 @@
+# JN-SIM-4 only. Preview this example with --vendor both --syntax cisco --dry-run.
+enable
+configure terminal
+vlan 10
+exit
+interface Gi0/1
+switchport mode trunk
+switchport trunk allowed vlan add 10
+switchport trunk native vlan 10

@@ -5,6 +5,7 @@ import json
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
+from typing import Literal
 
 from . import __version__, preview
 from .audit import Journal
@@ -38,7 +39,7 @@ LabInputs = dict[Path, list[str] | str]
 
 
 def read_lab_inputs(*paths: Path) -> LabInputs:
-    """Freeze both the contents and failures for the duration of one paired comparison."""
+    """Use the same contents and read failures on both targets, even if a file changes."""
     result: LabInputs = {}
     for path in dict.fromkeys(paths):
         try:
@@ -47,6 +48,8 @@ def read_lab_inputs(*paths: Path) -> LabInputs:
             result[path] = exc.d.error_code
         except (OSError, UnicodeError):
             result[path] = "E1005"
+        except Exception:  # noqa: BLE001 - Isolate unexpected read errors without exposing file details.
+            result[path] = "E9000"
     return result
 
 
@@ -128,39 +131,38 @@ def inspect_run(path: Path, index: int, vendor: Vendor, syntax: str, *,
 
 
 def inspect_script(path: Path, index: int, vendor: Vendor, syntax: str, *, trunk=False, dry_run=False,
-                   require_change=False, explain=False) -> dict:
-    report, final = inspect_run(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run, explain=explain)
+                   require_change=False, explain=False, lab_inputs: LabInputs | None = None) -> dict:
+    report, final = inspect_run(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run, explain=explain,
+                                lab_inputs=lab_inputs)
     if require_change:
         if final is None:
             report.update(changed_from_start=None, reason="script_failed")
         else:
-            changed = final != Simulator(vendor, trunk=trunk).snapshot()
+            changed = final != Simulator(vendor, trunk=trunk, paired_ports=lab_inputs is not None).snapshot()
             report.update(changed_from_start=changed, ok=changed, reason=None if changed else "no_net_change")
     return report
 
 
-def run_preflight(paths: list[Path], vendor: Vendor, syntax: str, *, trunk: bool, dry_run: bool,
-                  lang: str, as_json: bool, require_change: bool = False, explain: bool = False) -> int:
-    if not 1 <= len(paths) <= MAX_FILES:
-        raise Error("E1003")
+def _target_report(paths: list[Path], vendor: Vendor, syntax: str, *, trunk: bool, dry_run: bool,
+                   require_change: bool, explain: bool, inputs: LabInputs | None) -> dict:
     results = [inspect_script(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run,
-                              require_change=require_change, explain=explain)
+                              require_change=require_change, explain=explain, lab_inputs=inputs)
                for index, path in enumerate(paths, 1)]
     passed = sum(row["ok"] for row in results)
-    ok = passed == len(paths)
-    if as_json:
-        report = {"schema_version": 1, "version": __version__, "mode": "offline",
-                  "vendor": vendor, "syntax": vendor if syntax == "native" else syntax,
-                  "trunk": trunk, "dry_run": dry_run, "ok": ok, "passed": passed,
-                  "total": len(paths), "files": results}
-        if require_change:
-            report["require_change"] = True
-        print(json.dumps(report, sort_keys=True))
-        return 0 if ok else 1
-    zh = lang == "zh"
+    report = {"schema_version": 1, "version": __version__, "mode": "offline",
+              "vendor": vendor, "syntax": vendor if syntax == "native" else syntax,
+              "trunk": trunk, "dry_run": dry_run, "ok": passed == len(paths), "passed": passed,
+              "total": len(paths), "files": results}
+    if require_change:
+        report["require_change"] = True
+    return report
+
+
+def _show_target(report: dict, zh: bool) -> None:
+    dry_run = report["dry_run"]
     title = ("离线脚本检查" if zh else "Offline script check") + (" · DRY-RUN" if dry_run else " · SIM")
-    print(f"{title} · {passed}/{len(paths)}")
-    for row in results:
+    print(f"{title} · {report['passed']}/{report['total']}")
+    for row in report["files"]:
         index, line, code = row["file"], row["line"], row["error_code"]
         prefix = f"文件 {index}" if zh else f"File {index}"
         if line:
@@ -178,6 +180,39 @@ def run_preflight(paths: list[Path], vendor: Vendor, syntax: str, *, trunk: bool
             print(f"{prefix} · OK · changes {row['changes']} · no-ops {row['no_ops']} · undos {row['rollbacks']}")
         if row["high_risk_lines"]:
             print(("  高风险行 " if zh else "  High risk on lines ") + ", ".join(map(str, row["high_risk_lines"])))
-        if explain:
+        if "events" in row:
             show_events(row["events"], zh)
-    return 0 if ok else 1
+
+
+def run_preflight(paths: list[Path], vendor: Vendor | Literal["both"], syntax: str, *, trunk: bool, dry_run: bool,
+                  lang: str, as_json: bool, require_change: bool = False, explain: bool = False) -> int:
+    both = vendor == "both"
+    if not 1 <= len(paths) <= MAX_FILES or (both and syntax not in ("cisco", "huawei")):
+        raise Error("E1003")
+    inputs = read_lab_inputs(*paths) if both else None
+    targets = [_target_report(paths, target, syntax, trunk=trunk, dry_run=dry_run,
+                              require_change=require_change, explain=explain, inputs=inputs)
+               for target in (("cisco", "huawei") if both else (vendor,))]
+    if both:
+        # Equal per-target totals may refer to disjoint sets of passing scripts.
+        left, right = targets
+        passed = sum(a["ok"] and b["ok"] for a, b in zip(left["files"], right["files"], strict=True))
+        report = {"schema_version": 1, "version": __version__, "mode": "offline", "vendor": "both",
+                  "syntax": syntax, "port_mapping": "JN-SIM-4", "trunk": trunk, "dry_run": dry_run,
+                  "require_change": require_change, "targets": targets, "ok": passed == len(paths),
+                  "passed": passed, "total": len(paths)}
+    else:
+        report = targets[0]
+    if as_json:
+        print(json.dumps(report, sort_keys=True))
+    elif both:
+        zh = lang == "zh"
+        for target in targets:
+            print("JN-SIM-4 · " + target["vendor"])
+            _show_target(target, zh)
+        label = "两个目标均通过的脚本" if zh else "Scripts passing on both targets"
+        print(f"{label} · {passed}/{len(paths)}")
+        print("仅检查各自能否通过，未比对配置。" if zh else "Final configurations were not compared.")
+    else:
+        _show_target(report, lang == "zh")
+    return 0 if report["ok"] else 1

@@ -51,7 +51,7 @@ class Simulator:
             aliases[("gi" if cisco else "ge") + suffix] = name
             aliases["gig" + suffix] = name
             if paired_ports:
-                # Only the paired JN-SIM-4 comparison opts in to matching by fixture slot.
+                # Only dual-target JN-SIM-4 labs opt in to matching by fixture slot.
                 other = ("0/0/" if cisco else "0/") + str(idx)
                 for prefix in ("ge" if cisco else "gi", "gig", "gigabitethernet"):
                     aliases[prefix + other] = name

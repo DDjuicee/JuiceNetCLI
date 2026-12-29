@@ -41,6 +41,98 @@ class PreflightTests(unittest.TestCase):
         self.assertFalse(home.exists())
         return out.getvalue()
 
+    def test_both_targets_freeze_each_path_and_do_not_merge_labels_or_results(self):
+        from juicenetcli import preflight
+
+        path = self.file("en\nconf t\nint Gi0/1\ndescription PrivateLabel")
+        args = ("--vendor", "both", "--syntax", "cisco", "--file", path, "--file", path,
+                "--json", "--explain", "--require-change")
+        with patch.object(preflight, "_read", wraps=preflight._read) as read:
+            raw = self.cli(*args)
+        read.assert_called_once_with(path)
+        self.assertNotIn("PrivateLabel", raw)
+        self.assertNotIn(path.name, raw)
+        result = json.loads(raw)
+        self.assertEqual((result["passed"], result["total"], result["port_mapping"]), (2, 2, "JN-SIM-4"))
+        self.assertEqual([t["vendor"] for t in result["targets"]], ["cisco", "huawei"])
+        for target in result["targets"]:
+            self.assertTrue(target["ok"])
+            self.assertEqual([r["file"] for r in target["files"]], [1, 2])
+            for row in target["files"]:
+                self.assertEqual(row["changes"], 1)
+                self.assertEqual(row["events"][0]["status"], "verified")
+        single = self.cli("--vendor", "huawei", "--syntax", "cisco", "--file", path, "--json", status=1)
+        self.assertEqual(json.loads(single)["files"][0]["error_code"], "E3002")
+
+    def test_both_targets_count_intersection_not_the_smaller_pass_total(self):
+        a = self.file("en\nconf t\nhostname Switch")
+        b = self.file("en\nconf t\nhostname Huawei", "second.jncli")
+        args = ("--vendor", "both", "--syntax", "cisco", "--require-change", "--file", a, b)
+        report = json.loads(self.cli(*args, "--json", status=1))
+        self.assertFalse(report["ok"])
+        self.assertEqual((report["passed"], report["total"]), (0, 2))
+        left, right = report["targets"]
+        self.assertEqual((left["passed"], right["passed"]), (1, 1))
+        self.assertEqual([r["reason"] for r in left["files"]], ["no_net_change", None])
+        self.assertEqual([r["reason"] for r in right["files"]], [None, "no_net_change"])
+        self.assertIn("两个目标均通过的脚本 · 0/2", self.cli(*args, status=1))
+        self.assertIn("Scripts passing on both targets · 0/2", self.cli(*args, "--lang", "en", status=1))
+
+    def test_both_targets_keep_management_protection_and_isolate_read_errors(self):
+        missing = self.root / "absent.jncli"
+        protected = self.file("sys\nint GE0/0/4\nshutdown")
+        valid = EXAMPLES / "compare" / "vrp.jncli"
+        args = ("--vendor", "both", "--syntax", "huawei", "--dry-run", "--explain", "--json",
+                "--file", missing, protected, valid)
+        report = json.loads(self.cli(*args, status=1))
+        self.assertEqual(report["passed"], 1)
+        for target in report["targets"]:
+            unread, denied, accepted = target["files"]
+            self.assertEqual(unread["error_code"], "E1005")
+            self.assertEqual((denied["error_code"], denied["line"]), ("E7002", 3))
+            self.assertTrue(accepted["ok"])
+            self.assertEqual(accepted["events"][-1]["status"], "preview")
+        with patch("juicenetcli.preflight._read", side_effect=RuntimeError("secret value")) as read:
+            text = self.cli("--vendor", "both", "--syntax", "cisco", "--file", missing, status=1)
+        read.assert_called_once_with(missing)
+        self.assertEqual(text.count("E9000"), 2)
+        self.assertNotIn("secret value", text)
+
+    def test_dual_preflight_trunk_fixture_exposes_one_target_failure_then_passes(self):
+        samples = EXAMPLES / "dual-preflight"
+        files = (samples / "before.jncli", samples / "after.jncli")
+        args = ("--vendor", "both", "--syntax", "cisco", "--dry-run", "--require-change", "--explain")
+        result = json.loads(self.cli(*args, "--json", "--file", *files, status=1))
+        self.assertEqual((result["ok"], result["passed"], result["total"]), (False, 1, 2))
+        ios, vrp = result["targets"]
+        self.assertEqual((ios["passed"], vrp["passed"]), (2, 1))
+        self.assertEqual(ios["files"][0]["high_risk_lines"], [8])
+        blocked = vrp["files"][0]
+        self.assertEqual((blocked["line"], blocked["error_code"], blocked["reason"]), (8, "E3004", "script_failed"))
+        for target, status in ((ios, "unchanged"), (vrp, "preview")):
+            fixed = target["files"][1]
+            self.assertTrue(fixed["ok"])
+            self.assertEqual(fixed["high_risk_lines"], [9])
+            self.assertEqual(fixed["events"][-2]["status"], status)
+            self.assertEqual(fixed["events"][-1]["change"], "native")
+        self.assertIn("两个目标均通过的脚本 · 1/1", self.cli(*args, "--file", files[1]))
+
+    def test_both_targets_require_explicit_input_syntax_before_reading_any_file(self):
+        for options in ((), ("--syntax", "native")):
+            with patch("juicenetcli.preflight._read") as read, self.assertRaises(SystemExit) as caught:
+                self.cli("--vendor", "both", *options, "--file", "unused")
+            self.assertEqual(caught.exception.code, 2)
+            read.assert_not_called()
+
+    def test_preflight_cannot_silently_replace_the_selected_targets_or_syntax(self):
+        for options in (("--vendor", "both", "--vendor=cisco", "--syntax", "cisco"),
+                        ("--vendor", "both", "--syntax", "native", "--syntax=huawei"),
+                        ("--vendor", "huawei", "--syntax=cisco", "--syntax", "huawei")):
+            with patch("juicenetcli.preflight._read") as read, self.assertRaises(SystemExit) as caught:
+                self.cli(*options, "--file", "unused")
+            self.assertEqual(caught.exception.code, 2)
+            read.assert_not_called()
+
     def test_repeated_file_groups_are_aggregated_and_limited_together(self):
         invalid = self.file("en\nconf t\nvlan 5000")
         valid = EXAMPLES / "cisco-to-huawei.jncli"

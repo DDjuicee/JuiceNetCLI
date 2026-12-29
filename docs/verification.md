@@ -92,6 +92,7 @@
 | [v0.32.4](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.4) | 展示待确认计划前重新核对状态 | [0d5d9c9](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52550476226) |
 | [v0.32.5](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.5) | 拒绝悄悄覆盖已指定的自检范围 | [008536b](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52551441775) |
 | [v0.32.6](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.6) | 阻止管道练习中断后误报成功 | [8d4b605](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52553249815) |
+| [v0.32.7](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.7) | 识别 Windows 的空输入设备 | [5be72de](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52554148377) |
 
 ### v0.27.1　批量故障和检查点复用
 
@@ -102,6 +103,12 @@
 批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
+
+### v0.32.6 和 v0.32.7　管道与空设备
+
+[v0.32.6](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52553249815) 在管道写端保持打开、输出丢弃、指定 cp1252 编码的情况下，分别验证了菜单退出、从会话退出和完成一份 Trunk 练习。每个子进程必须在 15 秒内正常退出。另有未答完的四组练习，输入提前结束时须返回 1 并指出缺少的行号。
+
+[v0.32.7](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52554148377) 以空设备作为菜单、练习和模拟会话的标准输入，三项均返回 1。四个 Windows 环境各通过 425 项测试。四个 Ubuntu 环境各通过 417 项，跳过 8 项 Windows 专用测试。两边均检查了 96 个历史版本。这些结果来自 GitHub 托管环境，未涉及真实网络设备。
 
 ### v0.32.0　解压后完成两个方向的 Trunk 练习
 

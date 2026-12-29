@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.32.7 兼容性矩阵
+# JuiceNetCLI 0.33.0 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -16,7 +16,7 @@
 | vlan 50,60 | vlan batch 50 60 | create vlan set | L2 / 中 | 分别下发 vlan 50 和 vlan 60，逐步回读 | 通过 | 未测 | 批量最多 128 项 |
 | no vlan 10 | undo vlan 10 | delete vlan | L1 / 高 | 无端口引用，回读并测试恢复名称 | 通过 | 未测 | 禁止删除 VLAN 1 |
 | name Campus | name Campus | vlan.name | L1 / 中 | VLAN 视图，检查重名、回读 | 通过 | 未测 | 仅模型内名称，不映射描述 |
-| interface Gi0/1 | interface GE0/0/1 | select interface | L3 / 读 | 必须在各自目标清单中存在 | 通过 | 未测 | 两个示例互不构成映射 |
+| interface Gi0/1 | interface GE0/0/1 | select interface | L3 / 读 | 必须在各自目标清单中存在 | 通过 | 未测 | 仅双目标离线实验（`preflight`、`compare`）按 JN-SIM-4 编号配对，真实设备不做推断 |
 | switchport mode access / trunk | port link-type access / trunk | set mode | L3 / 中 | 二层口，回读模式与默认列表 | 通过 | 未测 | 已配置 Trunk 切回 Access 会拒绝 |
 | switchport access vlan 10 | port default vlan 10 | set access_vlan | L1 / 中 | VLAN 已存在且端口是 Access，回读端口 | 通过 | 未测 | 不自动创建引用资源 |
 | switchport trunk allowed vlan add 40 | port trunk allow-pass vlan 40 | add allowed | L3 / 中 | Trunk，比较完整集合 | 通过 | 未测 | 需核对厂商默认放行集合 |

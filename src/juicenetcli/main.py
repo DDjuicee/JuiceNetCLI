@@ -33,6 +33,10 @@ class _SingleInput(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
+class _SingleOption(_SingleInput):
+    kind = "value"
+
+
 class _SinglePath(_SingleInput):
     kind = "file"
 
@@ -87,8 +91,9 @@ def arguments() -> argparse.ArgumentParser:
     compare.add_argument("--lang", choices=("zh", "en"), default="zh")
     compare.add_argument("--json", action="store_true", help="Print counts and fields without user input")
     preflight = sub.add_parser("preflight", help="Check independent scripts in disposable offline simulators")
-    preflight.add_argument("--vendor", choices=("cisco", "huawei"), required=True)
-    preflight.add_argument("--syntax", choices=("cisco", "huawei", "native"), default="native")
+    preflight.add_argument("--vendor", choices=("cisco", "huawei", "both"), action=_SingleOption, required=True,
+                           help="Run on one simulator or both JN-SIM-4 targets with an explicit --syntax")
+    preflight.add_argument("--syntax", choices=("cisco", "huawei", "native"), action=_SingleOption)
     preflight.add_argument("--file", type=Path, required=True, nargs="+", action="extend",
                            help="1 to 32 UTF-8 scripts in total, repeatable")
     preflight.add_argument("--trunk", action="store_true", help="Use the preconfigured trunk fixture")
@@ -201,6 +206,10 @@ def main() -> int:
         if args.action == "preflight":
             from .preflight import MAX_FILES, run_preflight
 
+            if args.syntax is None:
+                args.syntax = "native"
+            if args.vendor == "both" and args.syntax == "native":
+                parser.error("preflight --vendor both requires --syntax cisco or --syntax huawei")
             if len(args.file) > MAX_FILES:
                 parser.error(f"--file accepts at most {MAX_FILES} scripts")
             return run_preflight(args.file, args.vendor, args.syntax, trunk=args.trunk, dry_run=args.dry_run,

@@ -376,7 +376,9 @@ class ReplayTests(unittest.TestCase):
                           expect=self.path, **kwargs)
 
     def test_interface_commands_require_a_current_interface_in_both_inputs(self):
-        for boundary in ("!", "#", "Exit", "quit", "RETURN", "end", "vlan 22", "banner motd ^Ctext^C"):
+        for boundary in ("!", "#", "Exit", "quit", "RETURN", "end", "vlan 22", "banner motd ^Ctext^C",
+                         "vlan batch 10 20", "undo vlan batch 22", "ip route-static 203.0.113.0 24 198.51.100.2",
+                         "ip route 203.0.113.0 255.255.255.0 198.51.100.2", "NO IP ROUTE 0.0.0.0 0.0.0.0 192.0.2.1"):
             with self.subTest(boundary=boundary):
                 self.path.write_text("hostname LAB\ninterface Vlan10\n  " + boundary + "\n shutdown\n",
                                      encoding="utf8")
@@ -543,6 +545,26 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(result["stage"], "brief")
         self.assertEqual(result["rejected_lines"], [1])
         self.assertNotIn("comparison", result)
+
+    def test_replay_never_loses_a_wrapped_trunk_list_tail(self):
+        for vendor, command, tail in (
+            ("huawei", "port trunk allow-pass vlan 10 20", "30 40"),
+            ("huawei", "undo port trunk allow-pass vlan 10 20", "TO 40"),
+            ("cisco", "switchport trunk allowed vlan 10,20", ",30,40"),
+            ("cisco", "switchport trunk allowed vlan add 10", "-30,40"),
+            ("cisco", "switchport trunk allowed vlan remove 20", "30"),
+        ):
+            with self.subTest(command=command):
+                data = self.expected(vendor)
+                data["config"] += ["interface GE0/0/1", command]
+                ref = self.path.with_suffix(".json")
+                ref.write_text(json.dumps(data), encoding="utf8")
+                block = "\n".join(data["config"]) + "\n"
+                self.path.write_text(block + "   " + tail + "\n", encoding="utf8")
+                result = self.check(vendor, config=self.path, expect=ref, error="E4002")
+                self.assertEqual((result["reason"], result["line"]), ("invalid_config_line", len(data["config"]) + 1))
+                self.path.write_text(block + " description 30 40\nbanner motd ^C\n30 40\n^C\n", encoding="utf8")
+                self.check(vendor, config=self.path, expect=ref)
 
     def test_trunk_config_comparison_preserves_order_and_detects_lost_tail(self):
         data = self.expected("huawei")

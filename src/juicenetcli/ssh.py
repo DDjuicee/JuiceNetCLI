@@ -256,14 +256,23 @@ def is_config_line(line: str) -> bool:
     return _valid_config_command(canonical_config_line(line))
 
 
+_TRUNK_LIST = re.compile(r"^(?:switchport trunk allowed vlan|(?:undo )?port trunk allow-pass vlan) ")
+_LIST_TAIL = re.compile(r"(?:[0-9, -]|to)+")
+_GLOBAL = re.compile(r"^(?:(?:no |undo )?ip route(?:-static)?|(?:undo )?vlan batch)(?: |$)")
+
+
 def config_lines(text: str) -> list[str]:
     """Only show a narrow projection. Drop free-form values, banners and secret bodies."""
     result = []
     in_port = False
+    after_list = False
     for number, line in enumerate(_outside_banners(text), 1):
         command = canonical_config_line(line)
         lower = command.casefold()
-        if lower in ("#", "!", "quit", "exit", "return", "end"):
+        if after_list and _LIST_TAIL.fullmatch(lower):
+            raise CaptureError("invalid_config_line", number)
+        after_list = bool(_TRUNK_LIST.match(lower))
+        if lower in ("#", "!", "quit", "exit", "return", "end") or _GLOBAL.match(lower):
             in_port = False
             continue
         if _valid_config_command(command):

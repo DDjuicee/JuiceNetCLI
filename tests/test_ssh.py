@@ -385,6 +385,39 @@ class SSHTests(unittest.TestCase):
                     "GE0/0/1 unassigned up up -- extra", "GE0/0/1 unassigned up up -- extra more"):
             self.assertFalse(parse_brief(header + row, "huawei"), row)
         self.assertFalse(parse_brief(header.replace(" VPN", "") + "GE0/0/1 unassigned up up --", "huawei"))
+
+    def test_vpn_column_survives_both_display_syntaxes(self):
+        device = Remote(LabTransport())
+        session = Session(device, "cisco")
+        self.addCleanup(session.journal.close)
+        sample = ("Interface IP Address/Mask Physical Protocol VPN\n"
+                  "GE0/0/1 unassigned *down down --\nGE0/0/2 192.0.2.1/24 up up(s) LAB")
+        with patch.object(device.transport, "query", return_value=sample):
+            ios = session.run("show ip interface brief")
+            session.run(":syntax huawei")
+            vrp = session.run("display ip interface brief")
+        self.assertIn("VPN (VRP)", ios)
+        self.assertIn("192.0.2.1/24", vrp)
+        for report in (ios, vrp):
+            self.assertEqual(report.splitlines()[-2].split()[-2:], ["down", "--"])
+            self.assertEqual(report.splitlines()[-1].split()[-2:], ["up(s)", "LAB"])
+        self.assertNotIn("VPN", session.run("display ip interface brief"))
+
+    def test_shifted_header_invalidates_cached_ports_and_script_query(self):
+        device = Remote(LabTransport())
+        session = Session(device, "cisco", strict_queries=True)
+        self.addCleanup(session.journal.close)
+        self.assertTrue(device.snapshot().ports)
+        sample = "Interface IP Address/Mask Protocol Physical\nGE0/0/1 192.0.2.1/24 up down"
+        with (patch.object(device.transport, "query", return_value=sample),
+              self.assertRaisesRegex(Error, "E4002")):
+            session.run("show ip interface brief")
+        self.assertEqual(device.profile.support("brief"), Support.UNKNOWN)
+        self.assertFalse(device.snapshot().ports)
+        self.assertIn("Protocol Physical", session.run(":raw"))
+
+    def test_vpn_and_protocol_are_independent_fields(self):
+        header = "Interface IP Address/Mask Physical Protocol VPN\n"
         rows = parse_brief(header + "GE0/0/1 unassigned up up --\nGE0/0/2 192.0.2.1/24 up up(s) LAB", "huawei")
         self.assertEqual([r.vpn for r in rows], ["--", "LAB"])
         self.assertIsNone(parse_brief("GE0/0/1 unassigned up up", "huawei")[0].vpn)

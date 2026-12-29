@@ -99,6 +99,9 @@ def inspect_inventory(raw: str, vendor: Vendor, *,
     seen = set()
     rejected = []
     vpn_column = None
+    header_seen = False
+    invalid_header = False
+    inferred_vpn = None
     if page_breaks is not None:
         _check_page_layout(raw, vendor, page_breaks)
     for number, line in enumerate(raw.split("\n"), 1):
@@ -108,23 +111,36 @@ def inspect_inventory(raw: str, vendor: Vendor, *,
         cols = line.split()
         if not cols:
             continue
-        if vendor == "huawei" and cols[0].casefold() == "interface":
-            if header := _VRP_HEADER.fullmatch(line.strip()):
-                vpn_column = header.group(1) is not None
-            else:
+        if cols[0].casefold() == "interface":
+            pattern = _VRP_HEADER if vendor == "huawei" else _IOS_HEADER
+            header = pattern.fullmatch(line.strip())
+            if not header or (page_breaks is None and (header_seen or rows)):
+                # A changed header could swap physical and protocol, both of which look like statuses.
+                invalid_header = True
                 rejected.append(number)
+            else:
+                header_seen = True
+                if vendor == "huawei":
+                    vpn_column = header.group(1) is not None
+            continue
+        if invalid_header:
+            rejected.append(number)
             continue
         if not _PORT.fullmatch(cols[0]):
-            # A data row with an unfamiliar interface name must not disappear as a header.
-            if page_breaks is not None and vendor == "cisco" and _IOS_HEADER.fullmatch(line.strip()):
-                continue
-            if page_breaks is not None or (len(cols) >= 2 and _ADDRESS_FIELD.fullmatch(cols[1])):
+            # Allow introductory text before the table, never silently drop a broken continuation.
+            if header_seen or rows or (len(cols) >= 2 and _ADDRESS_FIELD.fullmatch(cols[1])):
                 rejected.append(number)
             continue
         row = _brief_row(cols, vendor, vpn_column)
         if row is None or row.name.casefold() in seen:
             rejected.append(number)
             continue
+        if vendor == "huawei" and not header_seen:
+            has_vpn = row.vpn is not None
+            if inferred_vpn is not None and has_vpn != inferred_vpn:
+                rejected.append(number)
+                continue
+            inferred_vpn = has_vpn
         seen.add(row.name.casefold())
         rows.append(row)
     return rows, rejected
@@ -142,6 +158,9 @@ def parse_brief(raw: str, vendor: Vendor) -> list[Row]:
 def brief(rows: list[Row], syntax: Vendor) -> str:
     c = syntax == "cisco"
     header = f"{'Interface':<28} {'IP-Address' if c else 'IP Address/Mask':<22} {'Status' if c else 'Physical':<22} Protocol"
+    show_vpn = any(row.vpn is not None for row in rows)
+    if show_vpn:
+        header += "      VPN (VRP)" if c else "      VPN"
     lines = [header]
     for row in rows:
         address = row.address
@@ -149,7 +168,10 @@ def brief(rows: list[Row], syntax: Vendor) -> str:
             address = address.split("/")[0]
         elif "/" not in address and address.lower() != "unassigned":
             address += "/?"
-        lines.append(f"{row.name:<28} {address:<22} {row.physical:<22} {row.protocol}")
+        status = row.protocol
+        if show_vpn:
+            status = f"{status:<13} {row.vpn if row.vpn is not None else '?'}"
+        lines.append(f"{row.name:<28} {address:<22} {row.physical:<22} {status}")
     return "\n".join(lines)
 
 

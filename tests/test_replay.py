@@ -69,6 +69,36 @@ class ReplayTests(unittest.TestCase):
         self.path.write_text("unknown device private-value", encoding="utf8")
         self.check(version=self.path, error="E3003")
 
+    def test_invalid_or_swapped_header_cannot_supply_usable_rows(self):
+        for vendor, data in (
+            ("cisco", "Interface IP-Address OK? Method Protocol Status\nGi0/1 unassigned YES unset up down"),
+            ("huawei", "Interface IP Address/Mask Protocol Physical\nGE0/0/1 unassigned up down"),
+        ):
+            self.path.write_text(data, encoding="utf8")
+            report = self.check(vendor, brief=self.path, error="E4002")
+            self.assertEqual(report["interfaces"], 0)
+            self.assertEqual(report["rejected_lines"], [1, 2])
+
+    def test_incomplete_rows_after_start_are_never_silently_dropped(self):
+        for vendor in ("cisco", "huawei"):
+            sample = (SAMPLES / f"{vendor}-brief.txt").read_text(encoding="utf8")
+            self.path.write_text(sample.rstrip() + "\nGE0/0/\n", encoding="utf8")
+            report = self.check(vendor, brief=self.path, error="E4002")
+            self.assertEqual((report["interfaces"], report["rejected_lines"]), (2, [4]))
+
+    def test_headerless_vrp_excerpts_cannot_switch_layout_mid_table(self):
+        a, b = "GE0/0/1 unassigned up up --", "GE0/0/2 unassigned down down"
+        for first, last in ((a, b), (b, a)):
+            self.path.write_text(first + "\n" + last, encoding="utf8")
+            report = self.check("huawei", brief=self.path, error="E4002")
+            self.assertEqual(report["rejected_lines"], [2])
+
+    def test_repeated_header_requires_explicit_pagination(self):
+        sample = (SAMPLES / "cisco-brief.txt").read_text(encoding="utf8").splitlines()
+        self.path.write_text("\n".join([sample[0], sample[1], sample[0], sample[2]]), encoding="utf8")
+        report = self.check("cisco", brief=self.path, error="E4002")
+        self.assertEqual(report["rejected_lines"], [3, 4])
+
     def test_malformed_duplicate_and_redacted_rows(self):
         self.path.write_text("\nInterface IP Address/Mask Physical Protocol VPN\n"
                              "GE0/0/1 192.0.2.1/24 up up --\n"

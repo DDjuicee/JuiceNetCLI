@@ -1,5 +1,6 @@
 """Check public release downloads in a read-only Windows CI job."""
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -26,15 +27,28 @@ def launch(folder: Path, tag: str) -> None:
 
 
 def choose_history(folder: Path, latest: str) -> None:
-    for tag in ("v0.1.0", "v0.18.3", latest):
-        first = tag == "v0.1.0"
-        data = tag + ("\nshow vlan\n:exit\n" if first else "\n6\n0\n")
+    records = json.loads((folder / "versions.json").read_text(encoding="utf8"))
+    tags = [item["tag"] for item in records]
+    folders = {p.name for p in folder.glob("v*") if p.is_dir()}
+    if (not tags or tags[0] != latest or tags[-1] != "v0.1.0" or len(tags) != len(folders)
+            or set(tags) != folders):
+        raise SystemExit("Windows selector and version folders disagree")
+    for tag in tags:
+        if tag == "v0.1.0":
+            commands, expected = "show vlan\n:exit\n", "default"
+        elif tuple(map(int, tag[1:].split("."))) < (0, 8, 0):
+            commands, expected = "0\n", f"JuiceNetCLI {tag}   /"
+        else:
+            commands, expected = "6\n0\n", "6/6"
+        data = tag + "\n" + commands
         result = subprocess.run(["cmd.exe", "/d", "/c", "Versions.cmd"], cwd=folder, input=data,
                                 check=True, capture_output=True, encoding="utf8", errors="replace", timeout=40)
         marker = f"JuiceNetCLI {tag}  ·  已核对版本和源码"
-        if marker not in result.stdout or ("default" if first else "6/6") not in result.stdout:
+        _, found, output = result.stdout.partition(marker)
+        if not found or expected not in output:
             raise SystemExit(f"Could not select {tag} from the downloaded history")
         print(f"Selected {tag} from the downloaded Windows history")
+    print(f"Verified {len(tags)} releases through Versions.cmd on Windows")
 
 
 def main() -> None:

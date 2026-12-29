@@ -45,6 +45,13 @@
 | [v0.21.3](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.21.3) | 统一模拟器的 IPv4 单播地址判断 | [c39c12d](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52480054314) |
 | [v0.22.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.22.0) | 一条命令核验全部 IPv4 路由前缀 | [3da276c](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52480498097) |
 | [v0.23.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.0) | Windows 合集一键选择历史版本 | [b27db03](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52481015158) |
+| [v0.23.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.1) | 在反复恢复配置时检验过期确认码 | [9ea0123](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52481536822) |
+
+### v0.23.1 单进程恢复长测
+
+[Windows 3.12 运行日志](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52481536822/job/162357058563) 记录了 2,400 秒的安装包测试。四种语法和目标组合合计完成 758,832 轮恢复，核对 3,035,328 次前向变更，拒绝 758,832 次过期确认码。每轮核对 VLAN 表及恢复后的完整状态。回收后仍被引用的旧会话数为 0。
+
+六份脚本分别启动六次与合并启动一次，逐份报告一致。合并运行和长测中观察的 Python 子进程、系统命令和网络连接事件均为零。统计范围限于受测解释器，不能推断外部程序或 Windows 授权弹窗的次数。未连接真实设备。
 
 ### v0.23.0 合集与脚本验收
 

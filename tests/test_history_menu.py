@@ -1,5 +1,6 @@
 """An extracted release collection should work without Git or an installed package."""
 import io
+import json
 import os
 import runpy
 import subprocess
@@ -78,6 +79,29 @@ class HistoryMenuTests(unittest.TestCase):
             if candidate.startswith("v"):
                 (self.root / self.tag).rename(self.root / candidate)
             self.assertIn("未启动", self.launch("1\n", 1))
+
+    def test_download_probe_requires_all_versions_and_checks_only_selected_output(self):
+        choose = runpy.run_path(str(SCRIPTS / "windows_restore.py"))["choose_history"]
+        tags = [self.tag, "v0.7.0", "v0.1.0"]
+        for tag in tags[1:]:
+            (self.root / tag).mkdir()
+        manifest = self.root / "versions.json"
+        manifest.write_text(json.dumps([{"tag": tag} for tag in tags]), encoding="utf8")
+        replies = ["6/6", "JuiceNetCLI v0.7.0   /   Offline lab", "default"]
+        screens = [f"JuiceNetCLI {tag}  ·  已核对版本和源码\n{reply}" for tag, reply in zip(tags, replies)]
+        results = [subprocess.CompletedProcess([], 0, screen) for screen in screens]
+        with patch("subprocess.run", side_effect=results) as run, patch("builtins.print"):
+            choose(self.root, self.tag)
+            self.assertEqual([call.kwargs["input"] for call in run.call_args_list],
+                             [self.tag + "\n6\n0\n", "v0.7.0\n0\n", "v0.1.0\nshow vlan\n:exit\n"])
+        old = "6/6\n" + screens[0].splitlines()[0]
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, old)):
+            with self.assertRaisesRegex(SystemExit, "Could not select"):
+                choose(self.root, self.tag)
+        (self.root / "v0.6.0").mkdir()
+        with patch("subprocess.run") as launch, self.assertRaisesRegex(SystemExit, "disagree"):
+            choose(self.root, self.tag)
+        launch.assert_not_called()
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher")
     def test_windows_batch_starts_the_selected_tag(self):

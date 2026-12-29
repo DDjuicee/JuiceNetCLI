@@ -6,7 +6,7 @@ from .errors import Error
 from .model import Vendor
 from .session import Session
 from .simulator import Simulator
-from .sweep import sweep
+from .sweep import require, sweep
 
 VLANS = (1, 10, 20, 30, 40)
 SUBSETS = tuple(frozenset(vid for i, vid in enumerate(VLANS) if mask & (1 << i))
@@ -19,11 +19,6 @@ def transition(index: int) -> tuple[frozenset[int], frozenset[int]]:
         raise Error("E1003")
     old, new = divmod(index - 1, len(SUBSETS))
     return SUBSETS[old], SUBSETS[new]
-
-
-def _require(condition: bool) -> None:
-    if not condition:
-        raise Error("E6001")
 
 
 def _delta(vendor: Vendor, add: frozenset[int], remove: frozenset[int]) -> list[str]:
@@ -64,39 +59,39 @@ def _exercise(index: int, syntax: Vendor, target: Vendor) -> None:
         if syntax == "cisco" and add and remove:
             # Drop the second write after the first has been verified. Recovery must remove only the addition.
             s.run(commands[0])
-            _require(s.pending is not None and not device.trace)
+            require(s.pending is not None and not device.trace)
             s.run(":fault partial")
             try:
                 s.run(":apply " + s.code)
             except Error as exc:
-                _require(exc.d.error_code == "E5002" and exc.d.rollback_state == "verified")
+                require(exc.d.error_code == "E5002" and exc.d.rollback_state == "verified")
             else:
                 raise Error("E6001")
-            _require(device.trace == expected + _delta(target, frozenset(), add))
-            _require(device.snapshot() == baseline and not s.blocked and not s.undos and s.point.depth == 0)
+            require(device.trace == expected + _delta(target, frozenset(), add))
+            require(device.snapshot() == baseline and not s.blocked and not s.undos and s.point.depth == 0)
 
         start = len(device.trace)
         for cmd in commands:
             before = device.snapshot()
             s.run(cmd)
             needs_approval = bool(remove) and (syntax == "cisco" or cmd.startswith("undo "))
-            _require((s.pending is not None) == needs_approval)
+            require((s.pending is not None) == needs_approval)
             if needs_approval:
-                _require(device.snapshot() == before)
+                require(device.snapshot() == before)
                 s.run(":apply " + s.code)
             s.run(":verify")
-        _require(device.trace[start:] == expected and device.snapshot() == changed)
+        require(device.trace[start:] == expected and device.snapshot() == changed)
         for cmd in commands:
             s.run(cmd)
-            _require(s.pending is None)
-        _require(device.trace[start:] == expected and device.snapshot() == changed)
+            require(s.pending is None)
+        require(device.trace[start:] == expected and device.snapshot() == changed)
         if expected:
             s.run(":restore preview")
-            _require(device.trace[start:] == expected and device.snapshot() == changed)
+            require(device.trace[start:] == expected and device.snapshot() == changed)
             s.run(":restore " + s.point.ticket)
             s.run(":verify")
-        _require(device.trace[start:] == expected + _delta(target, remove, add))
-        _require(device.snapshot() == baseline and not s.undos and s.point.depth == 0 and not s.blocked)
+        require(device.trace[start:] == expected + _delta(target, remove, add))
+        require(device.snapshot() == baseline and not s.undos and s.point.depth == 0 and not s.blocked)
 
 
 def check_trunks(first: int, last: int, *, quiet=False) -> dict:

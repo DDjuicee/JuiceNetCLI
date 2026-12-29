@@ -5,14 +5,34 @@ from typing import Literal
 
 from .errors import Error
 from .model import Vendor
+from .session import Session
 
 VENDORS = ("cisco", "huawei")
 
 
-def sweep(first: int, last: int, *, limit: int, key: Literal["vlan", "case"],
+def require(condition: bool) -> None:
+    if not condition:
+        raise Error("E6001")
+
+
+def deny(session: Session, command: str, code: str) -> None:
+    before = session.device.snapshot()
+    trace = list(session.device.trace)
+    try:
+        session.run(command)
+    except Error as exc:
+        if exc.d.error_code != code:
+            raise
+    else:
+        raise Error("E6001")
+    require(session.device.snapshot() == before and session.device.trace == trace and session.pending is None)
+
+
+def sweep(first: int, last: int, *, limit: int, key: Literal["vlan", "case", "prefix"],
           exercise: Callable[[int, Vendor, Vendor], None], quiet: bool) -> dict:
-    label = "VLAN" if key == "vlan" else "Trunk"
-    if not 1 <= first <= last <= limit:
+    label = {"vlan": "VLAN", "case": "Trunk", "prefix": "IPv4"}[key]
+    lower = 0 if key == "prefix" else 1
+    if not lower <= first <= last <= limit:
         raise Error("E1003")
     total = (last - first + 1) * len(VENDORS) ** 2
     result = {"first": first, "last": last, "expected": total, "passed": 0, "failure": None}

@@ -3,15 +3,15 @@
 **Different Vendors. One Language.**  
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.21.3 · Python 3.11+
+DDjuice · JuiceNet · 0.22.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.21.3.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.21.3/JuiceNetCLI-v0.21.3.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.22.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.22.0/JuiceNetCLI-v0.22.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.21.3 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.22.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -41,13 +41,13 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.21.3)下载 `juicenetcli-0.21.3-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.22.0)下载 `juicenetcli-0.22.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
 python -m venv .venv-offline
-.\.venv-offline\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.21.3-py3-none-any.whl
+.\.venv-offline\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.22.0-py3-none-any.whl
 .\.venv-offline\Scripts\jncli.exe check
 ```
 
@@ -55,7 +55,7 @@ macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
 python3 -m venv .venv-offline
-.venv-offline/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.21.3-py3-none-any.whl
+.venv-offline/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.22.0-py3-none-any.whl
 .venv-offline/bin/jncli check
 ```
 
@@ -280,6 +280,14 @@ jncli check --trunk-range 35 35
 ```
 
 程序核对目标厂商收到的增删命令、需要确认时的原始状态、重复操作和回退后的完整快照。思科替换命令若同时需要增加和移除成员，还会模拟第二步失败。华为语法使用独立的增加和移除命令。失败时 `trunk_range.failure` 会列出编号和起止列表。这些结果只覆盖五个实验编号的组合，不代表所有厂商设备的行为。
+
+### 检查 IPv4 静态路由
+
+运行 `jncli check --route-range 0 32`，从默认路由到主机路由，依次检查 33 种目的前缀长度。每种前缀都用两套命令语法操作两台独立的模拟器，共 132 个场景。两个数字均为前缀长度，包含两端。仅重试默认路由可用 `jncli check --route-range 0 0`。
+
+每次从空路由表开始，通过一个 `/31` 直连接口配置下一跳。程序核对原生命令、查询结果、重复添加、错误下一跳、接口保护、删除确认和逐步撤销。这里检查的是模拟器中的配置，不测试真实转发。
+
+`jncli check --vlan-range 10 20 --trunk-range 1 32 --route-range 0 32 --json` 可以一次跑三组检查。查看 `route_range` 中的 `passed` 和 `expected`。失败时 `failure.prefix` 为首个失败的目的前缀长度，`syntax` 和 `target` 指出输入语法和目标厂商。
 
 ### 脚本编码与错误行号
 

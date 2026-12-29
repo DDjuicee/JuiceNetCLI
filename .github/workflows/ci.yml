@@ -39,7 +39,7 @@ jobs:
       - name: Self-check the installed simulator outside the checkout
         run: jncli check --json
         working-directory: ${{ runner.temp }}
-      - name: Verify VLANs and Trunk transitions in a single installed process
+      - name: Verify VLANs, Trunk transitions and IPv4 routes in one installed process
         if: github.event_name == 'push' && github.ref == 'refs/heads/review-fixes'
         working-directory: ${{ runner.temp }}
         timeout-minutes: 15
@@ -53,7 +53,10 @@ jobs:
           last=$((4094 * (JOB_INDEX + 1) / JOB_TOTAL))
           trunk_first=$((1024 * JOB_INDEX / JOB_TOTAL + 1))
           trunk_last=$((1024 * (JOB_INDEX + 1) / JOB_TOTAL))
-          jncli check --vlan-range "$first" "$last" --trunk-range "$trunk_first" "$trunk_last" --json
+          route_first=$((33 * JOB_INDEX / JOB_TOTAL))
+          route_last=$((33 * (JOB_INDEX + 1) / JOB_TOTAL - 1))
+          jncli check --vlan-range "$first" "$last" --trunk-range "$trunk_first" "$trunk_last" \
+            --route-range "$route_first" "$route_last" --json
       - run: jncli demo --vendor huawei
         working-directory: ${{ runner.temp }}
       - run: juicenetcli demo --vendor cisco

@@ -83,6 +83,7 @@ def arguments() -> argparse.ArgumentParser:
     preflight.add_argument("--trunk", action="store_true", help="Use the preconfigured trunk fixture")
     preflight.add_argument("--dry-run", action="store_true", help="Check cumulative previews only")
     preflight.add_argument("--require-change", action="store_true", help="Require a net change in every script")
+    preflight.add_argument("--explain", action="store_true", help="Explain change types, risks and undo origins")
     preflight.add_argument("--lang", choices=("zh", "en"), default="zh")
     preflight.add_argument("--json", action="store_true", help="Output counts and diagnostics without input text")
     suite = sub.add_parser("replay-suite", help="Check both vendors' plain and paged captures offline")
@@ -192,7 +193,8 @@ def main() -> int:
             if len(args.file) > MAX_FILES:
                 parser.error(f"--file accepts at most {MAX_FILES} scripts")
             return run_preflight(args.file, args.vendor, args.syntax, trunk=args.trunk, dry_run=args.dry_run,
-                                 lang=lang, as_json=args.json, require_change=args.require_change)
+                                 lang=lang, as_json=args.json, require_change=args.require_change,
+                                 explain=args.explain)
         if args.action == "doctor":
             from .doctor import run_doctor
 

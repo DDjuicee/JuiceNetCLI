@@ -10,6 +10,7 @@ from . import __version__, preview
 from .audit import Journal
 from .errors import CODES, Error, invalid_script_line
 from .model import State, Vendor
+from .script_review import Review, event, show_events
 from .session import Session
 from .simulator import Simulator
 
@@ -53,6 +54,7 @@ Observer = Callable[[int, State], None]
 
 
 def _check(session: Session, lines: list[str], report: dict, observe: Observer | None = None) -> None:
+    review = Review(report["events"]) if "events" in report else None
     for number, line in enumerate(lines, 1):
         if invalid_script_line(line):
             report["line"] = number
@@ -68,7 +70,10 @@ def _check(session: Session, lines: list[str], report: dict, observe: Observer |
         if cmd.endswith("?") or cmd.startswith(":") and cmd not in ALLOWED:
             raise Error("E7002")
         before = session.last
+        had_preview = session.preview is not None
         session.run(line)
+        if review is not None:
+            review.record(number, cmd, session, before, had_preview)
         if observe is not None:
             observe(number, session.effective())
         report["commands"] += 1
@@ -94,9 +99,11 @@ def _check(session: Session, lines: list[str], report: dict, observe: Observer |
 
 def inspect_run(path: Path, index: int, vendor: Vendor, syntax: str, *,
                 trunk=False, dry_run=False, observe: Observer | None = None,
-                lab_inputs: LabInputs | None = None) -> tuple[dict, State | None]:
+                lab_inputs: LabInputs | None = None, explain: bool = False) -> tuple[dict, State | None]:
     result = {"file": index, "ok": False, "line": None, "error_code": None, "commands": 0,
               "changes": 0, "steps": 0, "no_ops": 0, "rollbacks": 0, "high_risk_lines": []}
+    if explain:
+        result["events"] = []
     try:
         lines = _read(path) if lab_inputs is None else lab_inputs[path]
         if isinstance(lines, str):
@@ -108,6 +115,8 @@ def inspect_run(path: Path, index: int, vendor: Vendor, syntax: str, *,
             final = session.effective()
     except Error as exc:
         result["error_code"] = exc.d.error_code
+        if explain and result["line"] and exc.d.risk_level == "high":
+            result["events"].append(event(result["line"], "configuration", "blocked", risk="high"))
     except (OSError, UnicodeError):
         result["error_code"] = "E1005"
     except Exception:  # noqa: BLE001 - Never return script text, paths, prompts or exception content.
@@ -119,8 +128,8 @@ def inspect_run(path: Path, index: int, vendor: Vendor, syntax: str, *,
 
 
 def inspect_script(path: Path, index: int, vendor: Vendor, syntax: str, *, trunk=False, dry_run=False,
-                   require_change=False) -> dict:
-    report, final = inspect_run(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run)
+                   require_change=False, explain=False) -> dict:
+    report, final = inspect_run(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run, explain=explain)
     if require_change:
         if final is None:
             report.update(changed_from_start=None, reason="script_failed")
@@ -131,10 +140,11 @@ def inspect_script(path: Path, index: int, vendor: Vendor, syntax: str, *, trunk
 
 
 def run_preflight(paths: list[Path], vendor: Vendor, syntax: str, *, trunk: bool, dry_run: bool,
-                  lang: str, as_json: bool, require_change: bool = False) -> int:
+                  lang: str, as_json: bool, require_change: bool = False, explain: bool = False) -> int:
     if not 1 <= len(paths) <= MAX_FILES:
         raise Error("E1003")
-    results = [inspect_script(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run, require_change=require_change)
+    results = [inspect_script(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run,
+                              require_change=require_change, explain=explain)
                for index, path in enumerate(paths, 1)]
     passed = sum(row["ok"] for row in results)
     ok = passed == len(paths)
@@ -168,4 +178,6 @@ def run_preflight(paths: list[Path], vendor: Vendor, syntax: str, *, trunk: bool
             print(f"{prefix} · OK · changes {row['changes']} · no-ops {row['no_ops']} · undos {row['rollbacks']}")
         if row["high_risk_lines"]:
             print(("  高风险行 " if zh else "  High risk on lines ") + ", ".join(map(str, row["high_risk_lines"])))
+        if explain:
+            show_events(row["events"], zh)
     return 0 if ok else 1

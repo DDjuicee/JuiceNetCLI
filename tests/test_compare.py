@@ -183,6 +183,12 @@ class CompareTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "trunk mutation"):
                 probe["trunk"](0, "huawei")
 
+    def test_compare_explain_does_not_mix_in_preflight_events(self):
+        result = self.compare("--json", "--explain", vendor="both")
+        for target in result["targets"]:
+            for side in ("cisco", "huawei"):
+                self.assertNotIn("events", target[side])
+
     def test_net_zero_and_duplicate_files(self):
         self.write("en\nconf t\nvlan 10\n:rollback", "display vlan")
         self.assertTrue(self.compare("--json")["same_state"])

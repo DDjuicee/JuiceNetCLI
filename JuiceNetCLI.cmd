@@ -6,7 +6,7 @@ rem Keep this list in sync with src\juicenetcli. An empty __main__.py exits succ
 for %%F in (
     __init__ __main__ alternative audit capture check checkpoint compare
     doctor drivers errors executor expectations main model output
-    parser planner practice preflight preview replay route_check session
+    parser planner practice preflight preview replay route_check script_review session
     simulator ssh start suite sweep terminal trunk_check views
     vlan_check
 ) do (

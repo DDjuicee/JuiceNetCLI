@@ -75,6 +75,58 @@ class PreflightTests(unittest.TestCase):
         self.assertNotIn("5000", out)
         self.assertNotIn(failed.name, out)
 
+    def test_review_keeps_logical_undo_origin_across_no_op_and_preview(self):
+        code = "en\nconf t\nvlan 42\nexit\nvlan 42\n:rollback preview\n:rollback\n:verify"
+        args = ("--vendor", "cisco", "--file", self.file(code))
+        plain = json.loads(self.cli(*args, "--json"))
+        review = json.loads(self.cli(*args, "--explain", "--json"))
+        events = review["files"][0].pop("events")
+        self.assertEqual(review, plain)
+        self.assertEqual([(e["line"], e["status"], e["source_line"]) for e in events],
+                         [(3, "verified", None), (5, "unchanged", None),
+                          (6, "undo_preview", 3), (7, "undone", 3)])
+        self.assertTrue(all(e["change"] == "create_vlan" for e in events))
+        self.assertIn("第 7 行 · 创建 VLAN · 已撤销 · 对应第 3 行", self.cli(*args, "--explain"))
+        self.assertIn("Undo preview only · From line 3", self.cli(*args, "--explain", "--lang", "en"))
+
+    def test_review_distinguishes_pending_preview_and_discard_without_changing_counts(self):
+        script = self.file("en\nconf t\nint GE0/0/2\nsw tr al vl 10,40\n:discard")
+        args = ("--vendor", "huawei", "--syntax", "cisco", "--trunk", "--file", script, "--explain")
+        blocked = json.loads(self.cli(*args, "--json", status=1))["files"][0]
+        self.assertEqual((blocked["error_code"], blocked["changes"], blocked["steps"]), ("E7003", 0, 0))
+        self.assertEqual(blocked["events"], [{"line": 4, "change": "replace_allowed",
+                         "status": "needs_confirmation", "risk": "high", "planned_steps": 2, "source_line": None}])
+        self.assertNotIn(":apply", self.cli(*args, status=1))
+        result = json.loads(self.cli(*args, "--dry-run", "--require-change", "--json", status=1))["files"][0]
+        self.assertEqual((result["reason"], result["steps"], result["high_risk_lines"]), ("no_net_change", 2, [4]))
+        self.assertEqual([e["status"] for e in result["events"]], ["preview", "discarded"])
+
+    def test_review_does_not_disclose_values_paths_or_errors_and_never_replays_a_script(self):
+        from juicenetcli import preflight
+
+        block = ("sys\nsysname PrivateName\nint Gi0/3\ndescription PrivateLabel\nip address 198.51.100.1 24\n"
+                 "quit\nip route-static 203.0.113.0 24 198.51.100.2\nint Gi0/3\nshutdown\n")
+        path = self.file(block)
+        secret = self.file("sys\nint Gi0/3\ndescription password SecretValue", "private-secret.jncli")
+        args = ("--vendor", "cisco", "--syntax", "huawei", "--file", path, secret)
+        plain = json.loads(self.cli(*args, "--json", status=1))
+        with patch.object(preflight, "inspect_run", wraps=preflight.inspect_run) as inspect:
+            text = self.cli(*args, "--json", "--explain", status=1)
+        self.assertEqual(inspect.call_count, 2)
+        self.assertEqual(text, self.cli(*args, "--json", "--explain", "--lang", "en", status=1))
+        for output in (text, self.cli(*args, "--explain", status=1)):
+            for value in (path.name, secret.name, "PrivateName", "PrivateLabel", "SecretValue", "198.51.", "Gi0/3",
+                          "password", "203.0.", "ip route-static"):
+                self.assertNotIn(value, output)
+        result = json.loads(text)
+        a, b = result["files"]
+        self.assertEqual((a["error_code"], a["line"], b["error_code"]), ("E3004", 9, "E7002"))
+        events = a.pop("events")
+        self.assertEqual((events[-1]["status"], events[-1]["risk"]), ("blocked", "high"))
+        self.assertEqual([e["change"] for e in events[:-1]], ["hostname", "description", "address", "create_route"])
+        self.assertEqual(b.pop("events"), [])
+        self.assertEqual(result, plain)
+
     def test_optional_net_change_keeps_operation_counts_and_default_json(self):
         query = self.file("show vlan")
         undo = self.file("en\nconf t\nvlan 42\n:rollback", "undo.jncli")

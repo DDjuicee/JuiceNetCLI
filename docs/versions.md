@@ -1,5 +1,17 @@
 # 找回以前的 JuiceNetCLI
 
+## 没有网络时切换版本
+
+从 v0.12.0 开始，每次发布都会同时提供全版本合集。需要 Python 3.11 或更高版本，不需要 Git。建议把合集与同一发布页的 `SHA256SUMS.txt` 保存在一起。
+
+1. 在[版本列表](https://github.com/DDjuicee/JuiceNetCLI/releases)打开最新的预览版，下载以 `-history.zip` 结尾的文件。
+2. 解压到一个新的短路径目录。打开最外层的 `README.txt`，按版本号或功能找到要用的文件夹。
+3. 在对应文件夹中双击 `JuiceNetCLI.cmd`。例如，回到第一版可打开 `v0.1.0`，第一版使用英文菜单。打开其他版本前先退出当前程序。
+
+合集包含截至打包时的所有编号版本。各版本保留原始代码及当时的使用说明，旧问题也会随之保留。请只在隔离环境使用。下载校验可以在 Windows PowerShell 中用 `Get-FileHash -Algorithm SHA256` 后接文件路径，将得到的值和校验文件中同名条目逐字符核对。若不一致，请勿运行。
+
+发布前会逐一核对版本变更、标签和文件内容。发布后会重新下载校验文件、ZIP 和 Git 备份，在独立目录核对并启动各版本，验证双向模拟查询。此检查不包含真实设备，也不模拟 Windows 用户双击操作。
+
 ## Windows 上使用旧版
 
 1. 打开 [GitHub 版本列表](https://github.com/DDjuicee/JuiceNetCLI/releases)，按功能名称选择版本。预览版标有 Pre-release。
@@ -35,6 +47,13 @@ git worktree add --detach ../JuiceNetCLI-v0.2.0 refs/tags/v0.2.0
 ```sh
 git clone --branch v0.2.0 JuiceNetCLI-v0.2.0.bundle restored-v0.2.0
 git -C restored-v0.2.0 fsck --full
+```
+
+从 v0.12.0 开始，单个 Git 备份包含截至该版本的全部发布标签。例如，即使没有网络，也能从 v0.12.0 的备份取出 v0.9.1。确认目标目录还不存在后再运行下面的命令。
+
+```sh
+git clone --branch v0.9.1 JuiceNetCLI-v0.12.0.bundle restored-v0.9.1
+git -C restored-v0.9.1 fsck --full
 ```
 
 在独立目录中运行 `python -m pip install .` 时请使用独立的虚拟环境，避免替换当前版本。如果需要把某个旧功能恢复到开发分支，在最新代码上创建还原提交，使用新的版本号并重新验证。保留所有已发布标签与旧提交。

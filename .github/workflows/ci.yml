@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install ".[dev,terminal]"
-      - run: python -m ruff check src tests
+      - run: python -m ruff check src tests .github/scripts
       - run: python -m pytest -q
       - run: python -m build
       - run: python -m pip install --force-reinstall --no-index --no-deps --find-links dist juicenetcli
@@ -119,6 +119,8 @@ jobs:
           (folder / "release-notes").write_text(
               notes.strip() + "\n\nWindows 用户请下载 JuiceNetCLI-v" + new +
               ".zip，解压到新文件夹，双击 JuiceNetCLI.cmd。需要 Python 3.11 或更高版本。"
+              "\n\n离线保留历次版本可下载 JuiceNetCLI-v" + new +
+              "-history.zip。解压后先看 README.txt，再打开需要的版本文件夹。"
               "\n\n这是隔离实验用的预览版。更换版本不会撤销设备配置。"
               "\n\nGit 备份包含此版本的完整提交历史。提交号为 " + os.environ["GITHUB_SHA"] + "。\n",
               encoding="utf-8")
@@ -141,13 +143,13 @@ jobs:
           name="JuiceNetCLI-$tag"
           git archive --format=zip --prefix="$name/" -o "$name.zip" "$GITHUB_SHA"
           python3 -I -m zipfile -t "$name.zip"
-          git bundle create "$name.bundle" "$ref" HEAD
+          python3 -I .github/scripts/release_history.py build "$tag" .
           git bundle verify "$name.bundle"
-          sha256sum "$name.zip" "$name.bundle" > SHA256SUMS.txt
+          sha256sum "$name.zip" "$name.bundle" "$name-history.zip" > SHA256SUMS.txt
           git push origin "$ref:$ref"
           gh release create "$tag" --verify-tag --target "$GITHUB_SHA" --prerelease \
             --title "$(cat "$RUNNER_TEMP/release-title")" --notes-file "$RUNNER_TEMP/release-notes" \
-            "$name.zip" "$name.bundle" SHA256SUMS.txt
+            "$name.zip" "$name.bundle" "$name-history.zip" SHA256SUMS.txt
 
   restore:
     name: Restore current and previous downloads
@@ -195,3 +197,8 @@ jobs:
               echo "Restored $tag from $expected" >> "$GITHUB_STEP_SUMMARY"
             )
           done
+      - name: Verify each numbered release in the downloaded history
+        run: |
+          set -euo pipefail
+          tag=${VERSIONS%% *}
+          python3 -I .github/scripts/release_history.py verify "$tag" "$RUNNER_TEMP/$tag"

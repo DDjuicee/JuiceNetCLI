@@ -7,7 +7,7 @@
 1. 每次只交付一个可独立使用和撤回的功能。更新 `pyproject.toml`、`src/juicenetcli/__init__.py`、README 和兼容矩阵，新增功能递增次版本，单独修复递增补丁版本。
 2. 在 CHANGELOG 顶部新增 `## X.Y.Z · 功能名称`，写明用户能看到的变化。为这个功能单独运行测试并提交到 `review-fixes`。
 3. GitHub Actions 在 Windows 和 Ubuntu 的 8 个测试组合通过后执行发布任务。只有该分支的版本号递增才会新建对应的 `vX.Y.Z` 标签和 GitHub 预览版。拉取请求不发布。
-4. 核对标签指向本次提交，确认 ZIP、Git 备份和校验文件均可用，验证还原后再继续下一版。若发布中断，重新运行原提交的失败任务。不得强推、移动旧标签或用新的文件覆盖旧版。需要撤回时参考[版本恢复说明](docs/versions.md)。
+4. 核对标签指向本次提交，确认单版 ZIP、全版本合集、Git 备份和校验文件均可用。确认当前版和前一版的下载恢复以及全版本合集的逐版验证通过后再继续下一版。若发布中断，重新运行原提交的失败任务。不得强推、移动旧标签或用新的文件覆盖旧版。需要撤回时参考[版本恢复说明](docs/versions.md)。
 
 ## 本地验证
 
@@ -17,7 +17,7 @@
 python -m pip install -e ".[dev,terminal]"
 python -m pytest -q
 python -m unittest discover -s tests
-python -m ruff check src tests
+python -m ruff check src tests .github/scripts
 python -m build
 ```
 

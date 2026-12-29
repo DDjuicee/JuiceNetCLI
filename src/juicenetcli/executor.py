@@ -80,6 +80,14 @@ def _check_plan(device: Writable, plan: Plan, expected: State) -> Profile:
     return profile
 
 
+def check_pending(device: Writable, plan: Plan) -> None:
+    """Validate an approval offer without starting a transaction or consuming a fault."""
+    if not device.simulation:
+        raise Error("E7001")
+    with device.lock:
+        _check_plan(device, plan, plan.before)
+
+
 def check_rollback(device: Writable, plan: Plan) -> None:
     if not device.simulation:
         raise Error("E7001")

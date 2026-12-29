@@ -220,6 +220,46 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.d.snapshot(), self.before)
         self.assertEqual(len(self.s.undos), 0)
 
+    def test_pending_displays_and_hints_recheck_the_shared_simulator(self):
+        writer = Session(self.d, "cisco")
+        self.addCleanup(writer.journal.close)
+        self.assertIn(self.approve, self.s.run(":plan"))
+        self.assertEqual(self.s.complete(":apply "), [self.approve])
+        for line in ("en", "conf t", "hostname External"):
+            writer.run(line)
+        before, trace = self.d.snapshot(), self.d.trace.copy()
+        plan = self.s.pending
+        for cmd in (":plan", ":diff", "shutdown"):
+            with self.assertRaisesRegex(Error, "E6003") as stale:
+                self.s.run(cmd)
+            self.assertIn(":discard", stale.exception.d.suggestions)
+            self.assertNotIn(self.approve, stale.exception.d.render())
+        self.assertEqual(self.s.complete(":apply "), [])
+        self.assertNotIn(self.approve, self.s.complete(":"))
+        self.assertIs(self.s.pending, plan)
+        self.s.run(":discard")
+        self.assertIsNone(self.s.pending)
+        self.assertEqual((self.d.snapshot(), self.d.trace), (before, trace))
+        for line in ("en", "conf t", "int GE0/0/2", "sw tr al vl 10,40"):
+            self.s.run(line)
+        self.s.run(":apply " + self.s.code)
+        self.s.run(":rollback")
+        self.assertEqual(self.d.snapshot(), before)
+
+    def test_pending_displays_refuse_lost_capability_or_permission(self):
+        for problem, code in (("capability", "E3003"), ("permission", "E7001"), ("audit", "E7001")):
+            with self.subTest(problem=problem):
+                self.d.profile.features["allowed"] = Support.UNKNOWN if problem == "capability" else Support.YES
+                self.d.profile.writable = problem != "permission"
+                self.s.audit_failed = problem == "audit"
+                for cmd in (":plan", ":diff"):
+                    with self.assertRaisesRegex(Error, code):
+                        self.s.run(cmd)
+                self.assertFalse(self.s.complete(":apply "))
+                self.assertIsNotNone(self.s.pending)
+                self.assertEqual(self.d.snapshot(), self.before)
+                self.assertFalse(self.d.trace)
+
     def test_stale_apply(self):
         self.d.state.hostname = "External"
         with self.assertRaisesRegex(Error, "E6003"):

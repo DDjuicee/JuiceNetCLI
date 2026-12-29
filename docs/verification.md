@@ -88,6 +88,7 @@
 | [v0.32.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.0) | 分步学习 Trunk 预演和实际回读 | [0c3db93](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52540695738) |
 | [v0.32.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.1) | 标明阻止退出的待确认会话 | [c51e9e5](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52541753227) |
 | [v0.32.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.2) | 区分待确认操作和无效确认码 | [6fe4e3e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52542703482) |
+| [v0.32.3](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.3) | 选错接口后清除过时的验证结果 | [8275742](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52549491827) |
 
 ### v0.27.1　批量故障和检查点复用
 

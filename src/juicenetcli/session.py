@@ -11,7 +11,7 @@ from .alternative import GatewayReview
 from .audit import Journal
 from .drivers import Driver
 from .errors import Error, clean
-from .executor import Device, check_rollback, execute, rollback, verify
+from .executor import Device, check_pending, check_rollback, execute, rollback, verify
 from .model import SYNTAX, Context, Intent, Plan, State
 from .output import brief, simulated
 from .parser import offers, parse
@@ -150,6 +150,17 @@ class Session:
             self.audit_failed = True
             raise
 
+    def check_approval(self) -> None:
+        if self.pending is None:
+            return
+        try:
+            if self.blocked:
+                raise Error("E7001")
+            check_pending(self.device, self.pending)
+        except Error as exc:
+            exc.d.suggestions += (":discard",)
+            raise
+
     def complete(self, prefix: str) -> list[str]:
         if self.closed:
             return [s for s in (":sessions", ":use", ":exit") if s.startswith(prefix.lstrip())]
@@ -157,8 +168,14 @@ class Session:
             return [s for s in OFFLINE_COMMANDS if s.startswith(prefix.lstrip())]
         if prefix.lstrip().startswith(":"):
             opts = list(self.management_commands())
-            if self.pending:
-                opts.append(":apply " + self.code)
+            if self.pending and (":apply " + self.code).startswith(prefix.lstrip()):
+                try:
+                    self.check_approval()
+                except Error:
+                    # Completion must not consume the plan or interrupt the terminal.
+                    pass
+                else:
+                    opts.append(":apply " + self.code)
             return [s for s in opts if s.startswith(prefix.lstrip())]
         return offers(self.ctx, prefix, self.profile, list(self.effective().ports))
 
@@ -186,6 +203,7 @@ class Session:
             if self.offline:
                 raise Error("E2003")
             if self.pending:
+                self.check_approval()
                 raise Error("E7003", hints=(":plan", ":apply " + self.code, ":discard"))
             op = parse(line, self.ctx)
             return clean(self.dispatch(op), simulated_output=self.device.simulation)
@@ -424,6 +442,7 @@ class Session:
         if line == ":route-impact":
             return self.route_impact()
         if line in (":plan", ":diff"):
+            self.check_approval()
             if not self.device.simulation:
                 return self.ssh_preview or "∅"
             self.check_preview()

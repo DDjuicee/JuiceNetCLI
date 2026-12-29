@@ -1,6 +1,7 @@
 """Verified in-memory transactions and guarded compensation, never blind restore."""
 from __future__ import annotations
 
+from dataclasses import replace
 from threading import RLock
 from typing import Protocol
 
@@ -38,21 +39,28 @@ def _uncertain(exc: Error) -> Error:
     return exc
 
 
-def _undo(device: Writable, plan: Plan, count: int) -> None:
+def _guard(device: Writable, profile: Profile, state: State, view: str) -> None:
+    """Check the actual destination and the approved capabilities immediately before each send."""
+    if (device.snapshot() != state or device.view != view or not device.simulation
+            or not device.profile.writable or device.profile != profile):
+        raise Error("E6003")
+
+
+def _undo(device: Writable, plan: Plan, count: int, profile: Profile) -> None:
     for i in reversed(range(count)):
         step = plan.steps[i]
         if len(step.inverse_checks) != len(step.inverse) - 1 or device.snapshot() != step.expected:
             raise Error("E6003")
         device.start(plan.scope)
         try:
-            if device.snapshot() != step.expected:
-                raise Error("E6003")
             for index, cmd in enumerate(step.inverse):
                 if index:
                     check = step.inverse_checks[index - 1]
-                    if (device.snapshot() != check.state or device.view != check.view or
-                            not device.profile.writable or device.profile.support(check.feature) != Support.YES):
+                    _guard(device, profile, check.state, check.view)
+                    if profile.support(check.feature) != Support.YES:
                         raise Error("E6003")
+                else:
+                    _guard(device, profile, step.expected, plan.scope or "global")
                 device.execute(cmd, compensating=True)
         finally:
             device.finish()
@@ -60,12 +68,15 @@ def _undo(device: Writable, plan: Plan, count: int) -> None:
     verify(device, plan.before)
 
 
-def _check_plan(device: Writable, plan: Plan, expected: State) -> None:
+def _check_plan(device: Writable, plan: Plan, expected: State) -> Profile:
     """Recheck current permissions, evidence and snapshot under the device lock."""
     if not device.simulation or not device.profile.writable:
         raise Error("E7001")
-    if device.snapshot() != expected or plan_change(device.profile, plan.before, plan.intent) != plan:
+    current = device.profile
+    profile = replace(current, features=current.features.copy(), aliases=current.aliases.copy())
+    if device.snapshot() != expected or plan_change(profile, plan.before, plan.intent) != plan:
         raise Error("E6003")
+    return profile
 
 
 def check_rollback(device: Writable, plan: Plan) -> None:
@@ -79,9 +90,9 @@ def rollback(device: Writable, plan: Plan) -> None:
     if not device.simulation:
         raise Error("E7001")
     with device.lock:
-        _check_plan(device, plan, plan.after)
+        profile = _check_plan(device, plan, plan.after)
         try:
-            _undo(device, plan, len(plan.steps))
+            _undo(device, plan, len(plan.steps), profile)
         except KeyboardInterrupt as exc:
             raise _uncertain(Error("E6002", "interrupted")) from exc
         except Error as exc:
@@ -97,7 +108,7 @@ def execute(device: Writable, plan: Plan) -> None:
     if not device.simulation or not device.profile.writable:
         raise Error("E7001")
     with device.lock:
-        _check_plan(device, plan, plan.before)
+        profile = _check_plan(device, plan, plan.before)
         device.begin()
         done = 0
         for step in plan.steps:
@@ -108,8 +119,7 @@ def execute(device: Writable, plan: Plan) -> None:
                     raise Error("E6003")
                 device.start(plan.scope)
                 try:
-                    if device.snapshot() != expected:
-                        raise Error("E6003")
+                    _guard(device, profile, expected, plan.scope or "global")
                     issued = True
                     device.execute(step.command)
                 finally:
@@ -133,7 +143,7 @@ def execute(device: Writable, plan: Plan) -> None:
                     elif observed != expected:
                         raise _uncertain(err)
                     if done:
-                        _undo(device, plan, done)
+                        _undo(device, plan, done, profile)
                         d.configuration_state, d.rollback_state = "restored", "verified"
                 except KeyboardInterrupt as recovery:
                     raise _uncertain(err) from recovery

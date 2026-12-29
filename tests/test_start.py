@@ -56,6 +56,35 @@ class StartTests(unittest.TestCase):
                 self.assertIn(code.encode(), result.stderr)
                 self.assertNotIn(b"private-tail", result.stdout + result.stderr)
 
+    def test_guided_files_must_finish_and_cannot_hide_unexecuted_lines(self):
+        answers = ("en\nconf t\nvlan 10\nexit\nint GE0/0/1\nsw acc vlan 10\n"
+                   ":verify\n:rollback preview\n:rollback\n:rollback\n")
+        for action, data, status, message in (
+            ("start", "7\n?\nen\n", 1, "Script line 4"),
+            ("start", "8\nsystem-view\n", 1, "Script line 3"),
+            ("practice", "?\nen\n", 1, "Script line 3"),
+            ("practice", answers + "private-tail\n", 1, "Script line 11"),
+            ("practice", "?\n" + answers + "# comment\n\nprivate-tail\n", 1, "Script line 14"),
+            ("practice", answers + "# comment\n\n", 0, ""),
+            ("start", "7\n:exit\n0\n", 0, ""),
+            ("start", "7\n" + answers + "0\n", 0, ""),
+        ):
+            with self.subTest(action=action, tail=message), tempfile.TemporaryFile("w+b") as stream:
+                stream.write(data.replace("\n", "\r\n").encode("utf-8-sig"))
+                stream.seek(0)
+                result = subprocess.run([sys.executable, "-m", "juicenetcli", action, "--lang", "en"],
+                                        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+                                        cwd=ROOT, stdin=stream, capture_output=True, timeout=20, check=False)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertIn(message.encode(), result.stderr)
+                self.assertNotIn(b"private-tail", result.stdout + result.stderr)
+                self.assertEqual(b"Practice complete" in result.stdout, status == 0 and answers in data)
+                if "private-tail" in data:
+                    self.assertIn(b"E1002", result.stderr)
+        out, _ = self.launch("practice", data=answers + "private-tail\n")
+        self.assertIn("练习通过", out)
+        self.assertNotIn("private-tail", out)
+
     def test_stream_menu_keeps_immediate_exit_and_counts_menu_lines(self):
         out, _ = self.launch("start", data="3\n:exit\nprivate-tail\n")
         self.assertNotIn("private-tail", out)

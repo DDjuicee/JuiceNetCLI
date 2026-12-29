@@ -1,4 +1,5 @@
 """Short, guided access-port exercise. Every accepted answer runs in a disposable simulator."""
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -9,6 +10,7 @@ from .model import SYNTAX, Vendor
 from .parser import parse
 from .session import Session
 from .simulator import Simulator
+from .terminal import check_tail
 
 
 def _matches(session: Session, answer: str, example: str) -> bool:
@@ -50,7 +52,11 @@ def _lesson(vendor: Vendor):
     ]
 
 
-def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str], str] = input) -> bool:
+def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str], str] | None = None,
+             file_input: bool = False, line_offset: int = 0) -> bool | None:
+    """Return None for a truncated file, False for cancellation or an invalid tail."""
+    read = input if ask is None else ask
+    consumed = line_offset
     syntax = "cisco" if vendor == "huawei" else "huawei"
     device = Simulator(vendor)
     session = Session(device, syntax, lang=lang, journal=journal)
@@ -69,8 +75,14 @@ def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str]
         print(f"\n{number}/{len(steps)}  {tr(zh, en)}")
         while True:
             try:
-                answer = ask(session.prompt() + " ").strip()
+                answer = read(session.prompt() + " ").strip()
+                consumed += 1
             except EOFError:
+                if file_input:
+                    print(tr(f"脚本第 {consumed + 1} 行缺少练习答案。", f"Script line {consumed + 1} is missing."),
+                          file=sys.stderr)
+                    print(tr("练习未完成，已丢弃临时模拟器。", "Practice incomplete. Temporary simulator discarded."))
+                    return None
                 answer = ":exit"
             if answer == ":exit":
                 print(tr("练习未完成，已丢弃临时模拟器。", "Practice incomplete. Temporary simulator discarded."))
@@ -109,6 +121,8 @@ def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str]
     verify(device, original)
     if session.undos or session.pending:
         raise Error("E6001")
+    if ask is None and file_input and check_tail(sys.stdin, consumed, lang):
+        return False
     print(tr("练习通过。端口已回到 VLAN 1，临时 VLAN 10 已移除，完整状态已核对。",
              "Practice complete. Port back on VLAN 1, temporary VLAN 10 removed, original state verified."))
     return True

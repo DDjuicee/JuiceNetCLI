@@ -194,7 +194,7 @@ def main() -> int:
             if args.action == "practice":
                 from .practice import practice
 
-                return 0 if practice(args.vendor, lang, log) else 1
+                return 0 if practice(args.vendor, lang, log, file_input=_regular_file(sys.stdin)) else 1
             if args.action == "demo":
                 return run_demo(args.vendor, lang, log, simple=args.simple)
             if args.action == "start":

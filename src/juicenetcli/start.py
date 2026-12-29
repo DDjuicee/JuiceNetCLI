@@ -119,7 +119,10 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
             print("请输入 0 到 9 之间的编号。" if zh else "Choose a number from 0 to 9.")
             continue
         if choice in ("7", "8"):
-            practice("huawei" if choice == "7" else "cisco", lang, journal, ask=ask)
+            completed = practice("huawei" if choice == "7" else "cisco", lang, journal, ask=ask,
+                                 file_input=file_input, line_offset=consumed)
+            if completed is None:
+                return 1
             print(menu)
             default = "0"
             continue

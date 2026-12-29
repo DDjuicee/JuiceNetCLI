@@ -22,13 +22,23 @@ from .vlan_check import FAILURE_STEPS
 BRAND = f"JuiceNetCLI {__version__}   /   Different Vendors. One Language.\nDeveloped by DDjuice"
 
 
-class _SinglePath(argparse.Action):
-    """Reject ambiguous captures before inspecting any user-supplied path."""
+class _SingleInput(argparse.Action):
+    """Reject duplicates before a later value can silently replace the first one."""
+
+    kind: str
 
     def __call__(self, parser, namespace, values, option_string=None):
         if getattr(namespace, self.dest, None) is not None:
-            parser.error(f"{self.option_strings[0]} accepts only one file")
+            parser.error(f"{self.option_strings[0]} accepts only one {self.kind}")
         setattr(namespace, self.dest, values)
+
+
+class _SinglePath(_SingleInput):
+    kind = "file"
+
+
+class _SingleRange(_SingleInput):
+    kind = "range"
 
 
 def arguments() -> argparse.ArgumentParser:
@@ -41,13 +51,13 @@ def arguments() -> argparse.ArgumentParser:
     check = sub.add_parser("check", help="Run offline checks for this simulator installation")
     check.add_argument("--lang", choices=("zh", "en"), default="zh")
     check.add_argument("--json", action="store_true", help="Print a machine-readable summary")
-    check.add_argument("--vlan-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
+    check.add_argument("--vlan-range", type=int, nargs=2, action=_SingleRange, metavar=("FIRST", "LAST"),
                        help="Also exercise each VLAN in the inclusive range, 1 to 4094")
-    check.add_argument("--failure-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
+    check.add_argument("--failure-range", type=int, nargs=2, action=_SingleRange, metavar=("FIRST", "LAST"),
                        help=f"Reject each VLAN batch step in a simulation, 1 to {FAILURE_STEPS}")
-    check.add_argument("--route-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
+    check.add_argument("--route-range", type=int, nargs=2, action=_SingleRange, metavar=("FIRST", "LAST"),
                        help="Check IPv4 route destination prefix lengths, 0 to 32 inclusive")
-    check.add_argument("--trunk-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
+    check.add_argument("--trunk-range", type=int, nargs=2, action=_SingleRange, metavar=("FIRST", "LAST"),
                        help=f"Check numbered Trunk transitions, 1 to {TRUNK_CASES}")
     doctor = sub.add_parser("doctor", help="Check installed versions and run offline simulator checks")
     doctor.add_argument("--lang", choices=("zh", "en"), default="zh")

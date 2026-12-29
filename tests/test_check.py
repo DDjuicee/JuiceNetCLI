@@ -129,6 +129,29 @@ class OfflineCheckTests(unittest.TestCase):
             self.assertIn(__version__, report["installed_versions"])
             self.assertNotIn(tmp, result.stdout + result.stderr)
 
+    def test_duplicate_ranges_are_never_overwritten_or_executed(self):
+        for dimension in ("vlan", "trunk", "route", "failure"):
+            option = f"--{dimension}-range"
+            for first in (("1", "5"), ("1", "1"), ("9", "2"), ("9999", "9999")):
+                with self.subTest(dimension=dimension, first=first):
+                    out, err = io.StringIO(), io.StringIO()
+                    args = ["jncli", "check", option, *first, "--json", option, "1", "1"]
+                    with (patch("sys.argv", args), patch("juicenetcli.check.run_checks") as checks,
+                          redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as exit_code):
+                        main()
+                    checks.assert_not_called()
+                    self.assertEqual(exit_code.exception.code, 2)
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertIn(option + " accepts only one range", err.getvalue())
+
+    def test_one_range_of_each_kind_still_combines_in_one_run(self):
+        args = ["check", "--json", "--route-range", "0", "0", "--failure-range", "1", "1",
+                "--vlan-range", "10", "10", "--trunk-range", "2", "2"]
+        result = json.loads(self.launch(*args))
+        for key, value in (("route", 0), ("failure", 1), ("vlan", 10), ("trunk", 2)):
+            row = result[key + "_range"]
+            self.assertEqual((row["first"], row["last"], row["passed"], row["expected"]), (value, value, 4, 4))
+
     def test_batch_failure_sweep_verifies_first_middle_and_last_step(self):
         for number in ("1", "65", "128"):
             report = json.loads(self.launch("check", "--failure-range", number, number, "--json"))

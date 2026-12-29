@@ -425,6 +425,7 @@ class Session:
         if line in (":plan", ":diff"):
             if not self.device.simulation:
                 return self.ssh_preview or "∅"
+            self.check_preview()
             if self.failed_undo:
                 plan, code = self.failed_undo
                 detail = self.tr("撤销未验证，已暂停写入。以下为撤销目标，请另行核对当前状态。",

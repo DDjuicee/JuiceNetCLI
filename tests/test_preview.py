@@ -116,7 +116,7 @@ class PreviewTests(unittest.TestCase):
         s = self.open()
         s.run("hostname Campus")
         s.device.state.hostname = "Other"
-        for cmd in (":preview", ":preview config", "vlan 80"):
+        for cmd in (":preview", ":preview config", ":plan", ":diff", "vlan 80"):
             with self.assertRaisesRegex(Error, "E6003"):
                 s.run(cmd)
         self.assertNotIn(80, s.preview.vlans)
@@ -124,6 +124,30 @@ class PreviewTests(unittest.TestCase):
         for cmd in ("en", "conf t", "hostname Next"):
             s.run(cmd)
         self.assertIn("Other → Next", s.run(":preview"))
+
+    def test_external_address_change_invalidates_route_plan_and_diff(self):
+        lab = Simulator("cisco")
+        preview = Session(lab, "huawei", dry_run=True)
+        writer = Session(lab, "huawei")
+        self.addCleanup(preview.journal.close)
+        self.addCleanup(writer.journal.close)
+        for cmd in ("sys", "int Gi0/3", "ip address 198.51.100.1 24", "quit",
+                    "ip route-static 203.0.113.0 24 198.51.100.2"):
+            preview.run(cmd)
+        self.assertIn("198.51.100.2", preview.run(":plan"))
+        for cmd in ("sys", "int Gi0/3", "ip address 10.0.0.1 24"):
+            writer.run(cmd)
+        changed = lab.snapshot()
+        for query in (":preview routes", ":plan", ":diff"):
+            with self.assertRaisesRegex(Error, "E6003") as caught:
+                preview.run(query)
+            self.assertIn(":discard", caught.exception.d.suggestions)
+        preview.run(":discard")
+        preview.run("sys")
+        preview.run("ip route-static 203.0.113.0 24 10.0.0.2")
+        self.assertIn("10.0.0.2", preview.run(":preview routes"))
+        self.assertNotIn("198.51.100.2", preview.run(":diff"))
+        self.assertEqual(lab.snapshot(), changed)
 
     def test_only_explicit_simulated_dry_run_allows_candidate_queries(self):
         normal = Session(Simulator("cisco"), manual=True)

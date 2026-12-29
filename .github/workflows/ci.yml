@@ -70,6 +70,8 @@ jobs:
           set -euo pipefail
           jncli practice --lesson trunk --vendor huawei < examples/practice-trunk-huawei.jncli
           juicenetcli practice --lesson trunk --vendor cisco --lang en < examples/practice-trunk-cisco.jncli
+      - run: jncli preflight-demo --lang en
+        working-directory: ${{ runner.temp }}
       - run: jncli compare-demo --lang en
         working-directory: ${{ runner.temp }}
       - run: jncli recovery-demo --lang en

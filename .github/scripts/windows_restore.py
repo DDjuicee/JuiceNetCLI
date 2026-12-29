@@ -19,7 +19,7 @@ def verified(path: Path) -> Path:
 
 def launch(folder: Path, tag: str) -> None:
     # Feed both shipped lessons to the same menu, just like a redirected answer file.
-    answers = ["", "9"]
+    answers = ["", "9", "14"]
     for choice, target in (("12", "huawei"), ("13", "cisco")):
         example = folder / "examples" / f"practice-trunk-{target}.jncli"
         answers.extend((choice, example.read_text(encoding="utf8").rstrip("\n")))
@@ -38,6 +38,9 @@ def launch(folder: Path, tag: str) -> None:
             or "port trunk allow-pass vlan 40" not in result.stdout
             or "switchport trunk allowed vlan add 40" not in result.stdout):
         raise SystemExit(f"Failed to complete both trunk lessons for {tag}")
+    if "2/2 targets passed preflight. No writes." not in result.stdout or "E3004" not in result.stdout:
+        raise SystemExit(f"Dual-target preflight walkthrough failed for {tag}")
+    print(f"Verified menu option 14 in {folder.name}")
     print(f"Verified both trunk lessons in {folder.name}")
     print(f"Verified menu option 9 in {folder.name}")
     print(f"Restored {tag} using {folder.name}/JuiceNetCLI.cmd")
@@ -66,6 +69,19 @@ def choose_history(folder: Path, latest: str) -> None:
             raise SystemExit(f"Could not select {tag} from the downloaded history")
         print(f"Selected {tag} from the downloaded Windows history")
     print(f"Verified {len(tags)} releases through Versions.cmd on Windows")
+    # Check the menu by number too. Run the built-in demo from the isolated
+    # module copy, where working-tree scripts and examples are unavailable.
+    for number, tag, commands, expected in (
+        (1, latest, "14\n0\n", "2/2 个目标通过预演，全程没有写入。"),
+        (len(tags), "v0.1.0", "show vlan\n:exit\n", "default"),
+    ):
+        result = subprocess.run(["cmd.exe", "/d", "/c", "Versions.cmd"], cwd=folder,
+                                input=f"{number}\n{commands}", check=True, capture_output=True,
+                                encoding="utf8", errors="replace", timeout=40)
+        _, found, output = result.stdout.partition(f"JuiceNetCLI {tag}  ·  已核对版本和源码")
+        if not found or expected not in output:
+            raise SystemExit(f"Could not run menu choice {number} for {tag}")
+        print(f"Verified numeric selection {number} for {tag}")
 
 
 def main() -> None:

@@ -10,10 +10,11 @@ from typing import Literal
 from . import __version__, preview
 from .audit import Journal
 from .errors import CODES, Error, invalid_script_line
-from .model import State, Vendor
+from .model import ALL, State, Vendor
 from .script_review import Review, event, show_events
 from .session import Session
 from .simulator import Simulator
+from .sweep import require
 
 MAX_FILES = 32
 MAX_BYTES = 256 * 1024
@@ -133,6 +134,56 @@ def inspect_run(path: Path, index: int, vendor: Vendor, syntax: str, *,
         result["ok"] = True
         return result, final
     return result, None
+
+
+def _lesson_inputs() -> LabInputs:
+    common = ["# JN-SIM-4 only. Preview this example with --vendor both --syntax cisco --dry-run.",
+              "enable", "configure terminal", "vlan 10", "exit", "interface Gi0/1", "switchport mode trunk"]
+    native = "switchport trunk native vlan 10"
+    allow = "switchport trunk allowed vlan add 10"
+    return {"before.jncli": [*common, native], "after.jncli": [*common, allow, native]}
+
+
+def preflight_demo(lang: str) -> int:
+    """Prove the rejection and the corrected previews before reporting success."""
+    inputs = _lesson_inputs()
+    for vendor, name in (("cisco", "GigabitEthernet0/1"), ("huawei", "GigabitEthernet0/0/1")):
+        for index, path in enumerate(inputs, 1):
+            snapshots: dict[int, State] = {}
+            report, state = inspect_run(Path(path), index, vendor, "cisco", dry_run=True,
+                                        lab_inputs=inputs, explain=True, observe=snapshots.__setitem__)
+            if not report["ok"] and report["error_code"] != "E3004":
+                raise Error(report["error_code"] or "E6001")
+            initial = snapshots[7].ports.get(name) if 7 in snapshots else None
+            require(initial is not None and initial.mode == "trunk" and initial.native == 1
+                    and initial.allowed == (ALL if vendor == "cisco" else {1}))
+            if vendor == "huawei" and index == 1:
+                require(not report["ok"] and state is None and report["error_code"] == "E3004"
+                        and report["line"] == 8)
+                continue
+            if not report["ok"] or state is None:
+                raise Error("E6001")
+            port = state.ports.get(name)
+            require(port is not None and port.mode == "trunk" and port.native == 10 and 10 in state.vlans
+                    and port.allowed == (ALL if vendor == "cisco" else {1, 10}))
+            events = report["events"]
+            require(bool(events) and events[-1]["status"] == "preview" and events[-1]["change"] == "native"
+                    and events[-1]["line"] == 7 + index)
+            if index == 2:
+                require(len(events) >= 2 and events[-2]["line"] == 8
+                        and events[-2]["status"] == ("unchanged" if vendor == "cisco" else "preview"))
+    zh = lang == "zh"
+    print("1/3  在两个模拟器上预演同一份脚本，把端口 1 的默认 VLAN 设为 10。" if zh else
+          "1/3  Preview one script on both simulators to set port 1's native VLAN to 10.")
+    print("2/3  思科模拟器已放行 VLAN 10，预演通过。华为模拟器只放行了 VLAN 1，第 8 行被阻止（E3004）。" if zh else
+          "2/3  Cisco allows VLAN 10 and passes. Huawei allows only VLAN 1 and blocks line 8 (E3004).")
+    print("3/3  在设置默认 VLAN 前，先加入这一行。" if zh else
+          "3/3  Insert this line before setting the native VLAN.")
+    print("     switchport trunk allowed vlan add 10")
+    print("思科模拟器无需变更，华为模拟器预演放行了 VLAN 10。" if zh else
+          "Cisco needs no change on this line. The Huawei preview adds VLAN 10.")
+    print("2/2 个目标通过预演，全程没有写入。" if zh else "2/2 targets passed preflight. No writes.")
+    return 0
 
 
 def inspect_script(path: Path, index: int, vendor: Vendor, syntax: str, *, trunk=False, dry_run=False,

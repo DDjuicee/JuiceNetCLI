@@ -77,6 +77,8 @@ def arguments() -> argparse.ArgumentParser:
     demo.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     demo.add_argument("--lang", choices=("zh", "en"), default="zh")
     demo.add_argument("--simple", action="store_true", help="Explain each step and restore the entire lab")
+    demo_check = sub.add_parser("preflight-demo", help="Preview and fix one script on two offline simulators")
+    demo_check.add_argument("--lang", choices=("zh", "en"), default="zh")
     example = sub.add_parser("compare-demo", help="See why two scripts agree on only one simulator")
     example.add_argument("--lang", choices=("zh", "en"), default="zh")
     compare = sub.add_parser("compare", help="Compare the final simulated configurations of two scripts")
@@ -191,6 +193,10 @@ def main() -> int:
             from .suite import run_suite
 
             return run_suite(args.directory, lang=lang, as_json=args.json)
+        if args.action == "preflight-demo":
+            from .preflight import preflight_demo
+
+            return preflight_demo(lang)
         if args.action == "compare-demo":
             from .compare import compare_demo
 

@@ -94,6 +94,7 @@
 | [v0.32.6](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.6) | 阻止管道练习中断后误报成功 | [8d4b605](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52553249815) |
 | [v0.32.7](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.7) | 识别 Windows 的空输入设备 | [5be72de](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52554148377) |
 | [v0.33.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.0) | 一份脚本同时在两个模拟器上预检 | [f9b9f26](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52554982492) |
+| [v0.33.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.1) | 双目标检查保留路径的大小写 | [fbef639](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52556128458) |
 
 ### v0.27.1　批量故障和检查点复用
 
@@ -104,6 +105,12 @@
 批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
+
+### v0.33.0 和 v0.33.1　同一份脚本预检两个目标
+
+[v0.33.0](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52554982492) 和 [v0.33.1](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52556128458) 在 Windows 与 Ubuntu 的 Python 3.11 至 3.14 上均完成安装包测试。每次发布包含 16 次双目标预检，共 32 个模拟目标结果。思科语法示例在独立模拟器内执行并生成逐行说明，华为语法示例做累计预演。两者都要求相对各自的初始配置有净变化。
+
+测试还核对了三个易混淆的结果。两份脚本分别只在不同的一边通过时，共同通过数为 0。Trunk 示例中，华为模拟器在第 8 行返回 E3004，补做放行后两边都通过预演。使用 `PureWindowsPath` 和模拟读取时，大小写不同的路径能分别返回成功、E1003 和 E1005。此项验证的是路径处理逻辑，没有更改磁盘目录的大小写策略。
 
 ### v0.32.6 和 v0.32.7　管道与空设备
 

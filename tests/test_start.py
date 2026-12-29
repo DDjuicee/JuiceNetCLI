@@ -348,6 +348,48 @@ class StartTests(unittest.TestCase):
         self.assertNotIn("已恢复到演示前", out)
         self.launch("start", tty=True)
 
+    def test_preflight_walkthrough_matches_both_examples_without_files_or_writes(self):
+        from juicenetcli.preflight import _lesson_inputs
+
+        examples = ROOT / "examples" / "dual-preflight"
+        for path, lines in _lesson_inputs().items():
+            self.assertEqual(lines, (examples / path).read_text(encoding="utf8").splitlines())
+        for args, data, expected in (
+            (("start",), "14\n0\n", "2/2 个目标通过预演，全程没有写入。"),
+            (("preflight-demo", "--lang", "en"), "", "2/2 targets passed preflight. No writes."),
+        ):
+            with (patch("juicenetcli.preflight._read", side_effect=AssertionError) as read,
+                  patch.object(Simulator, "execute", side_effect=AssertionError) as write):
+                out, err = self.launch(*args, data=data)
+            read.assert_not_called()
+            write.assert_not_called()
+            self.assertEqual(err, "")
+            self.assertIn("E3004", out)
+            self.assertIn("switchport trunk allowed vlan add 10", out)
+            self.assertIn(expected, out)
+            self.assertNotIn(":apply", out)
+
+    def test_preflight_walkthrough_will_not_claim_unverified_success(self):
+        from juicenetcli.preflight import inspect_run
+
+        for defect, code in (("line", "E6001"), ("state", "E6001"), ("error", "E1003")):
+            def change(path, index, vendor, syntax, defect=defect, **kwargs):
+                report, state = inspect_run(path, index, vendor, syntax, **kwargs)
+                if vendor == "huawei" and index == 1 and defect == "line":
+                    report["line"] = 7
+                if vendor == "huawei" and index == 2:
+                    if defect == "error":
+                        return {"ok": False, "error_code": "E1003"}, None
+                    if defect == "state":
+                        state.ports["GigabitEthernet0/0/1"].native = 1
+                return report, state
+
+            with patch("juicenetcli.preflight.inspect_run", side_effect=change):
+                out, err = self.launch("preflight-demo", status=1)
+            self.assertIn(code, err)
+            self.assertNotIn("2/2", out)
+            self.assertNotIn("switchport trunk allowed vlan add 10", out)
+
     def test_compare_demo_requires_verified_previews_and_no_files(self):
         for args, data, expected in (
             (("start",), "11\n0\n", "2/2 个目标通过"),

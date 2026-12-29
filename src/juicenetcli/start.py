@@ -100,6 +100,7 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
  11  对比演示    同样两份脚本，为什么换个目标就有差别
  12  分步预演    用思科命令替换华为 Trunk 列表
  13  分步预演    用华为命令增删思科 Trunk 成员
+ 14  预检演示    同一份脚本为何只通过一边，补哪一步能让两边都通过
   0  退出""" if zh else """
   1  Guided demo    Cisco commands on Huawei
   2  Guided demo    Huawei commands on Cisco
@@ -114,6 +115,7 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
  11  Compare targets   See how a default setting can change the result
  12  Trunk lesson      Replace a Huawei list using Cisco syntax
  13  Trunk lesson      Edit a Cisco list using Huawei syntax
+ 14  Preflight demo    Fix a script that passes on just one target
   0  Exit"""
     print(f"JuiceNetCLI v{__version__}   /   " + ("本机练习" if zh else "Offline lab"))
     print("所有选项都使用模拟器，不会连接真实设备。" if zh else "All options use an offline simulator.")
@@ -131,11 +133,11 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
             continue
         if choice in ("0", "q", "exit", ":exit"):
             return check_tail(sys.stdin, consumed, lang) if file_input else 0
-        if choice not in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"):
+        if choice not in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"):
             if scripted:
                 print(f"脚本第 {consumed} 行" if zh else f"Script line {consumed}", file=sys.stderr)
                 raise Error("E1003")
-            print("请输入 0 到 13 之间的编号。" if zh else "Choose a number from 0 to 13.")
+            print("请输入 0 到 14 之间的编号。" if zh else "Choose a number from 0 to 14.")
             continue
         selected = True
         if choice in ("7", "8", "12", "13"):
@@ -146,8 +148,12 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
             print(menu)
             default = "0"
             continue
-        if choice in ("6", "9", "10", "11"):
-            if choice == "11":
+        if choice in ("6", "9", "10", "11", "14"):
+            if choice == "14":
+                from .preflight import preflight_demo
+
+                status = preflight_demo(lang)
+            elif choice == "11":
                 from .compare import compare_demo
 
                 status = compare_demo(lang)

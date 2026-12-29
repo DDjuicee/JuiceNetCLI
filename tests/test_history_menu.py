@@ -95,9 +95,11 @@ class HistoryMenuTests(unittest.TestCase):
             self.assertEqual([call.kwargs["input"] for call in run.call_args_list],
                              [self.tag + "\n6\n0\n", "v0.7.0\n0\n", "v0.1.0\nshow vlan\n:exit\n"])
         old = "6/6\n" + screens[0].splitlines()[0]
-        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, old)):
-            with self.assertRaisesRegex(SystemExit, "Could not select"):
-                choose(self.root, self.tag)
+        with (
+            patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, old)),
+            self.assertRaisesRegex(SystemExit, "Could not select"),
+        ):
+            choose(self.root, self.tag)
         (self.root / "v0.6.0").mkdir()
         with patch("subprocess.run") as launch, self.assertRaisesRegex(SystemExit, "disagree"):
             choose(self.root, self.tag)

@@ -1,4 +1,5 @@
 """Exercise the real optional terminal in an isolated, time-limited test process."""
+import asyncio
 import sys
 import unittest
 
@@ -26,9 +27,22 @@ class PromptProbe(unittest.TestCase):
             stage("reader")
             read = reader(workspace)
             terminal = read.__self__
+
+            def send_when_ready(label, text):
+                def send():
+                    pipe.send_text(text)
+                    stage(label + "-sent")
+
+                def ready():
+                    stage(label + "-ready")
+                    asyncio.get_running_loop().call_soon(send)
+
+                return ready
+
             stage("first-input")
-            pipe.send_text("description password example-value\r")
-            read("> ")
+            sample = "description password example-value"
+            answer = read("> ", pre_run=send_when_ready("first", sample + "\r"))
+            self.assertTrue(answer == sample, "The test terminal did not read the complete line")
             stage("history")
             self.assertEqual(terminal.history.get_strings(), ["[redacted]"])
             workspace.send("enable")
@@ -37,8 +51,7 @@ class PromptProbe(unittest.TestCase):
             matches = terminal.completer.get_completions(Document("do sh ip "), None)
             self.assertEqual([match.text for match in matches], ["interface", "route"])
             stage("ctrl-z")
-            pipe.send_text("\x1a")
-            self.assertEqual(read("# "), "end")
+            self.assertEqual(read("# ", pre_run=send_when_ready("ctrl-z", "\x1a")), "end")
             stage("cleanup")
         stage("done")
 

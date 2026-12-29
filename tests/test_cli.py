@@ -22,7 +22,8 @@ def probe_phase(stderr: bytes | str | None) -> str:
     """Only report a fixed stage name. TimeoutExpired may carry bytes even in text mode."""
     if isinstance(stderr, bytes):
         stderr = stderr.decode("utf8", errors="replace")
-    stages = {"imports", "pipe", "reader", "first-input", "history", "completion", "ctrl-z", "cleanup", "done"}
+    stages = {"imports", "pipe", "reader", "first-input", "first-ready", "first-sent", "history",
+              "completion", "ctrl-z", "ctrl-z-ready", "ctrl-z-sent", "cleanup", "done"}
     for line in reversed((stderr or "").splitlines()):
         if line.startswith("JNCLI_PROBE ") and (name := line.removeprefix("JNCLI_PROBE ")) in stages:
             return name
@@ -298,6 +299,8 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(probe_phase("JNCLI_PROBE private-value"), "startup")
         body = b"JNCLI_PROBE pipe\r\nJNCLI_PROBE reader\r\ntrace with private-value \xff"
         self.assertEqual(probe_phase(body), "reader")
+        self.assertEqual(probe_phase("JNCLI_PROBE first-ready\nJNCLI_PROBE first-sent"), "first-sent")
+        self.assertEqual(probe_phase("JNCLI_PROBE ctrl-z-ready"), "ctrl-z-ready")
 
     @unittest.skipUnless(find_spec("prompt_toolkit"), "optional terminal dependency")
     def test_prompt_toolkit_completion_history_and_ctrl_z(self):

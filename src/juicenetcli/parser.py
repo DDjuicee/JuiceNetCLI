@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 
 from .errors import Error, clean
-from .model import ALL, Context, Intent, Profile, Support
+from .model import ALL, Context, Intent, Profile, Support, unicast_endpoint
 
 QUERIES = {
     "cisco": {"version": "show version", "config": "show running-config",
@@ -137,11 +137,6 @@ def vlan_set(text: str, cisco: bool) -> frozenset[int]:
     return frozenset(result)
 
 
-def _unicast(address: IPv4Address) -> bool:
-    return not (address.is_multicast or address.is_unspecified or address.is_loopback
-                or int(address) == 2**32 - 1)
-
-
 def _prefix(mask: str, cisco: bool) -> int:
     if not cisco and mask.isascii() and mask.isdecimal() and len(mask) <= 2 and int(mask) <= 32:
         return int(mask)
@@ -250,12 +245,12 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
         if arg == "route":
             network = IPv4Network(f"{parts[0]}/{prefix}", strict=True)
             hop = IPv4Address(parts[2])
-            if not _unicast(hop):
+            if not unicast_endpoint(hop):
                 raise ValueError("unicast next-hop")
             return Intent("delete" if key == "unroute" else "create", "route", "via",
                           str(hop), str(network), preconditions=("reachable next-hop",))
         ip = IPv4Interface(f"{parts[0]}/{prefix}")
-        if not _unicast(ip.ip) or (
+        if not unicast_endpoint(ip.ip) or (
                 prefix < 31 and ip.ip in (ip.network.network_address, ip.network.broadcast_address)):
             raise ValueError("unicast host address")
         return Intent("set", "interface", key, str(ip), ctx.target, preconditions=("L3",))

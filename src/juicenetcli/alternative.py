@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv4Interface
 
 from .errors import Error
-from .model import Port, State
+from .model import Port, State, unicast_endpoint
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,7 @@ class GatewayReview:
         if not p.enabled:
             notes.append("接口已关闭。" if zh else "The interface is shut down.")
         vip = IPv4Address(self.vip)
-        if vip.is_multicast or vip.is_unspecified or vip.is_loopback or int(vip) == 2**32 - 1:
+        if not unicast_endpoint(vip):
             notes.append("虚拟地址不适合作为单播网关。" if zh else "Unsuitable unicast gateway address.")
         elif not p.address:
             notes.append("缺少接口 IPv4 地址，无法核对网段。" if zh else "No IPv4 address to check the subnet.")

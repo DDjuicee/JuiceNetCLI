@@ -12,6 +12,18 @@ class ParserTests(unittest.TestCase):
         self.h = Context("huawei", "interface", "p1")
         self.profile = Profile("cisco", "mock", "mock", {}, {"gi2": "GigabitEthernet2"})
 
+    def test_zero_block_is_not_an_endpoint_but_default_routes_are_supported(self):
+        for ctx, mask, route in ((self.c, "255.255.255.255", "ip route 0.0.0.0 0.0.0.0"),
+                                 (self.h, "32", "ip route-static 0.0.0.0 0")):
+            glob = Context(ctx.syntax, "global")
+            for address in ("0.0.0.1", "0.1.2.3", "0.255.255.255"):
+                with self.assertRaisesRegex(Error, "E1003"):
+                    parse(f"ip address {address} {mask}", ctx)
+                with self.assertRaisesRegex(Error, "E1003"):
+                    parse(f"{route} {address}", glob)
+            self.assertEqual(parse(f"{route} 198.51.100.2", glob).target, "0.0.0.0/0")
+            self.assertEqual(parse(f"ip address 1.0.0.0 {mask}", ctx).value, "1.0.0.0/32")
+
     def test_limited_broadcast_is_not_an_interface_address_even_with_a_host_mask(self):
         for ctx, mask31, mask32 in ((self.c, "255.255.255.254", "255.255.255.255"), (self.h, "31", "32")):
             for mask in (mask31, mask32):

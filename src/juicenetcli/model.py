@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from ipaddress import IPv4Interface
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 from typing import Literal
 
 Vendor = Literal["cisco", "huawei"]
@@ -12,6 +12,15 @@ View = Literal["user", "priv", "global", "interface", "vlan"]
 Value = str | int | bool | frozenset[int] | None
 ALL = frozenset(range(1, 4095))
 SYNTAX = {"cisco": "Cisco IOS", "huawei": "Huawei VRP"}
+
+
+_ZERO_BLOCK = IPv4Network("0.0.0.0/8")
+
+
+def unicast_endpoint(address: IPv4Address) -> bool:
+    """Simulator host policy, never a restriction on route destination prefixes."""
+    return not (address in _ZERO_BLOCK or address.is_multicast or address.is_loopback
+                or int(address) == 2**32 - 1)
 
 
 class Support(StrEnum):

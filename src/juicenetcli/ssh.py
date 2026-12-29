@@ -259,9 +259,20 @@ def is_config_line(line: str) -> bool:
 def config_lines(text: str) -> list[str]:
     """Only show a narrow projection. Drop free-form values, banners and secret bodies."""
     result = []
+    in_port = False
     for number, line in enumerate(_outside_banners(text), 1):
         command = canonical_config_line(line)
+        lower = command.casefold()
+        if lower in ("#", "!", "quit", "exit", "return", "end"):
+            in_port = False
+            continue
         if _valid_config_command(command):
+            if lower.startswith("interface "):
+                in_port = True
+            elif lower.startswith(("hostname ", "sysname ", "vlan ")):
+                in_port = False
+            elif not in_port:
+                raise CaptureError("missing_interface", number)
             result.append(line[:len(line) - len(line.lstrip())] + command)
         elif _SCOPE.match(command):
             raise CaptureError("invalid_config_line", number)

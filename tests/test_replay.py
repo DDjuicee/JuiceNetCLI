@@ -351,6 +351,19 @@ class ReplayTests(unittest.TestCase):
         return self.check(vendor, config=SAMPLES / f"{vendor}-config.txt" if config else None,
                           expect=self.path, **kwargs)
 
+    def test_interface_commands_require_a_current_interface_in_both_inputs(self):
+        for boundary in ("!", "#", "Exit", "quit", "RETURN", "end", "vlan 22", "banner motd ^Ctext^C"):
+            with self.subTest(boundary=boundary):
+                self.path.write_text("hostname LAB\ninterface Vlan10\n  " + boundary + "\n shutdown\n",
+                                     encoding="utf8")
+                report = self.check(config=self.path, error="E4002")
+                self.assertEqual((report["reason"], report["line"]), ("missing_interface", 4))
+        for orphan in ("ip address 192.0.2.1 24", "switchport access vlan 20", "port link-type access",
+                       "undo port trunk allow-pass vlan 1", "no shutdown"):
+            expected = self.expected()
+            expected["config"] = ["hostname LAB", orphan]
+            self.assertEqual(self.compare(expected, error="E1003")["stage"], "expect")
+
     def test_spacing_cannot_move_shutdown_to_another_interface(self):
         expected = self.expected()
         expected["config"] = ["hostname  LAB", "interface GigabitEthernet0/1", "shutdown"]

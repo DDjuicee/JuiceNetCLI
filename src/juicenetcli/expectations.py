@@ -3,10 +3,11 @@ import json
 from dataclasses import dataclass
 from itertools import zip_longest
 
+from .capture import CaptureError
 from .errors import Error
 from .model import Profile, Vendor
 from .output import Row, valid_row
-from .ssh import canonical_config_line, is_config_line, unique_hostname
+from .ssh import config_lines, is_config_line, unique_hostname
 
 FIELDS = ("address", "physical", "protocol", "vpn")
 MAX_DETAILS = 20
@@ -72,7 +73,10 @@ def parse_expected(raw: str, vendor: Vendor, with_config: bool) -> Expected:
         # Do not silently discard an unsupported expectation through the projection filter.
         if not unique_hostname(text, vendor) or not all(map(is_config_line, config)):
             raise Error("E1003")
-        config = [canonical_config_line(line) for line in config]
+        try:
+            config = config_lines(text)
+        except CaptureError as exc:
+            raise Error("E1003") from exc
     return Expected(data["model"], data["os_version"], rows, config)
 
 

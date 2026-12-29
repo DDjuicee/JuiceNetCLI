@@ -60,6 +60,17 @@ class SuiteTests(unittest.TestCase):
         self.assertIn("4/4", self.cli())
         self.assertIn("No device connection", self.cli("--lang", "en"))
 
+    def test_segment_boundary_cannot_attach_an_address_to_the_wrong_port(self):
+        path = self.folder / "huawei-config.txt"
+        path.write_text("sysname EXAMPLE-VRP\n#\ninterface Vlanif10\n#\n ip address 198.51.100.1 24\n#\n",
+                        encoding="utf8")
+        report = json.loads(self.cli("--json", status=1))
+        self.assertEqual(report["passed"], 2)
+        for case in report["cases"][2:]:
+            self.assertEqual((case["stage"], case["error_code"], case["line"]), ("config", "E4002", 5))
+            self.assertEqual(case["reason"], "missing_interface")
+            self.assertNotIn("comparison", case)
+
     def test_required_shared_reference_cannot_be_skipped_or_retried(self):
         (self.folder / "cisco-expect.json").unlink()
         with patch("juicenetcli.replay._read_text", wraps=replay._read_text) as read:

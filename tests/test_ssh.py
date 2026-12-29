@@ -301,6 +301,13 @@ class SSHTests(unittest.TestCase):
         self.assertEqual(remote.profile.support("hostname"), Support.UNKNOWN)
         self.assertEqual(remote.snapshot().hostname, remote.transport.host)
 
+    def test_only_explicit_boundaries_close_the_projected_interface(self):
+        raw = ("hostname Lab\ninterface Vlan10\n description text\n ! comment\n\n shutdown\n!\n"
+               "interface Vlan20\n ip address 192.0.2.1 24")
+        self.assertIn("interface Vlan10\n shutdown\ninterface Vlan20", filtered_config(raw))
+        with self.assertRaisesRegex(Error, "E4002"):
+            filtered_config(raw + "\n #\n port default vlan 30")
+
     def test_config_addresses_and_banner_body(self):
         raw = filtered_config("hostname Lab\nbanner motd ^C\nhostname Fake\ninterface Vlan999\n^C\n"
                               "interface Vlan2\n ip address 192.0.2.1 255.255.255.0\n"

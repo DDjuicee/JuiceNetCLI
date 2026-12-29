@@ -85,6 +85,8 @@ try {
 | `vpn` | 回显没有该列时填 JSON 的 `null`。有列时按原值填写，`"--"` 与 `null` 有区别。Cisco 样本填 `null` |
 | `config` | 仅在同时提供 `--config-file` 时必填，其他情况下省略。写成去掉行首尾空白的字符串数组，按白名单投影中的顺序排列。须含唯一的 `hostname` 或 `sysname` |
 
+接口段需要保留完整的 `interface` 声明。独立一行的 `!`、`#` 或退出命令会关闭这段配置。若下一个端口声明丢失，随后出现的地址、启停和 VLAN 等子命令会触发 `missing_interface`。请从原始采集核对缺失的上下文，不要直接删掉分隔行。普通空行和 `! comment` 不会关闭接口段。
+
 配置投影仅保留设备名、接口、部分 VLAN、端口模式、Trunk、启停和地址等字段。横幅、描述和凭据不在比较范围内。即使投影逐行相同，也不能证明完整配置相同。不要提供完整生产配置。
 
 命令截断在 `switchport trunk allowed`、`port trunk allow-pass` 或 `port default` 等位置时，检查会报告 `invalid_config_line` 和行号。请重新核对采集内容，避免漏掉接口的 VLAN 设置。

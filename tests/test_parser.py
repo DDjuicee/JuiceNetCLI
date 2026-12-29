@@ -46,6 +46,33 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(parse("p t a v 10 40", self.h).action, "add")
         self.assertEqual(vlan_set("10,20-23", True), vlan_set("10 20 to 23", False))
 
+    def test_invalid_vlan_highlights_the_exact_member_or_range_end(self):
+        for ctx, line, wrong in (
+            (Context("huawei", "global"), "vlan batch 1 5000", "5000"),
+            (Context("huawei", "global"), "  vlan batch 10  To\t5000", "5000"),
+            (Context("cisco", "global"), "vlan 10,5000", "5000"),
+            (self.c, "sw tr al vl add   10,20-5000", "5000"),
+            (self.c, "sw tr al vl remove 1,20-1", "1"),
+            (self.h, "p t a v 10 20 to 10", "10"),
+            (self.h, "undo port trunk allow-pass vlan 10 20 abc", "abc"),
+            (self.h, "port trunk allow-pass vlan 1 to", ""),
+            (self.c, "sw tr al vl 10,", ""),
+        ):
+            with self.subTest(line=line), self.assertRaisesRegex(Error, "E1003") as caught:
+                parse(line, ctx)
+            self.assertEqual(caught.exception.d.source_span, (len(line) - len(wrong), len(line)))
+
+    def test_valid_lists_keep_vendor_syntax_and_spacing(self):
+        expected = frozenset({1, 10, 11, 12, 4094})
+        self.assertEqual(parse("sw tr al vl add   1,10-12,4094", self.c).value, expected)
+        self.assertEqual(parse("p t a v 1  10\tTO 12   4094", self.h).value, expected)
+        for text in ("1,,10", "1-", "1--10", ",1", "1,"):
+            with self.assertRaises(ValueError):
+                vlan_set(text, True)
+        for text in ("1 to", "1 to 2 to 3", "to 3", "1,2", "1-2"):
+            with self.assertRaises(ValueError):
+                vlan_set(text, False)
+
     def test_errors(self):
         for line, view, code, where in [
             ("  interfce Gi0/1", "global", "E1001", "interfce"),

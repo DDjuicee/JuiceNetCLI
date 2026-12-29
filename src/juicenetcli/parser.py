@@ -111,28 +111,55 @@ def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> lis
     return sorted(results)
 
 
-def _id(s: str) -> int:
+class _InvalidField(ValueError):
+    """Location within the original argument, before any whitespace normalization."""
+
+    def __init__(self, detail: str, offset: int, value: str):
+        super().__init__(detail)
+        self.offset = offset
+        self.length = len(value)
+
+
+def _id(s: str, offset: int = 0) -> int:
     if not re.fullmatch(r"[0-9]{1,4}", s) or not 1 <= int(s) <= 4094:
-        raise ValueError("VLAN ID 1–4094")
+        raise _InvalidField("VLAN ID 1–4094", offset, s)
     return int(s)
 
 
-def vlan_set(text: str, cisco: bool) -> frozenset[int]:
+def _vlan_terms(text: str, cisco: bool, offset: int):
+    if cisco:
+        for part in text.split(","):
+            lo, sep, hi = part.partition("-")
+            yield lo, offset, hi if sep else None, offset + len(lo) + 1
+            offset += len(part) + 1
+        return
+    if invalid := re.search("[-,]", text):
+        raise _InvalidField("Huawei VLAN lists use spaces and 'to', for example 10 20 to 30",
+                            offset + invalid.start(), invalid.group())
+    words = list(re.finditer(r"\S+", text))
+    i = 0
+    while i < len(words):
+        first = words[i]
+        i += 1
+        if i < len(words) and words[i][0].casefold() == "to":
+            if i + 1 == len(words):
+                raise _InvalidField("VLAN range end", offset + len(text), "")
+            last = words[i + 1]
+            yield first[0], offset + first.start(), last[0], offset + last.start()
+            i += 2
+        else:
+            yield first[0], offset + first.start(), None, 0
+
+
+def vlan_set(text: str, cisco: bool, *, offset: int = 0) -> frozenset[int]:
     if text.lower() == "all":
         return ALL
-    if cisco:
-        parts = text.split(",")
-    else:
-        parts = re.sub(r"\s+to\s+", "-", text, flags=re.IGNORECASE).split()
-        if "-" in text or "," in text:
-            raise ValueError("Huawei VLAN lists use spaces; ranges use 'to', for example 10 20 to 30")
     result = set()
-    for part in parts:
-        lo, sep, hi = part.partition("-")
-        start = _id(lo)
-        stop = _id(hi) if sep else start
+    for lo, a, hi, b in _vlan_terms(text, cisco, offset):
+        start = _id(lo, a)
+        stop = _id(hi, b) if hi is not None else start
         if stop < start:
-            raise ValueError("VLAN range: start ≤ end")
+            raise _InvalidField("VLAN range: start ≤ end", b, hi)
         result.update(range(start, stop + 1))
     return frozenset(result)
 
@@ -204,9 +231,10 @@ def parse(line: str, ctx: Context) -> Intent:
     try:
         op = _intent(ctx, rule, line[span[0]:span[1]] if args else "")
     except ValueError as exc:
-        invalid = next((a for a in args if a.group() in str(exc)), None)
-        raise Error("E1003", str(exc), span=invalid.span() if invalid else span,
-                    hints=(rule.phrase + " ?",)) from exc
+        if isinstance(exc, _InvalidField):
+            first = span[0] + exc.offset
+            span = first, first + exc.length
+        raise Error("E1003", str(exc), span=span, hints=(rule.phrase + " ?",)) from exc
     return replace(op, source=line, span=span)
 
 
@@ -263,11 +291,17 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
                       extensions=(("group", parts[0]),))
     if arg in ("list", "vlans"):
         action = "replace" if key == "allowed" else key
+        offset = 0
         if c and parts[0].lower() in ("add", "remove"):
             action = parts.pop(0).lower()
+            if parts:
+                offset = len(value) - len(value.split(None, 1)[1])
         if not parts:
             raise ValueError("VLAN list")
-        ids = frozenset() if c and parts == ["none"] and action == "replace" else vlan_set(" ".join(parts), c)
+        if c and parts == ["none"] and action == "replace":
+            ids = frozenset()
+        else:
+            ids = vlan_set(value[offset:], c, offset=offset)
         return Intent(action, "interface", "allowed", ids, ctx.target, preconditions=("trunk",))
     if arg == "mode":
         modes = [m for m in ("access", "trunk") if m.startswith(value.lower())]

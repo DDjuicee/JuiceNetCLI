@@ -19,7 +19,7 @@ def require(condition, case, number, vendor):
 
 def compare(vendor, a, b, *, preview, trunk):
     return compare_scripts(vendor, IOS, VRP, dry_run=preview, trunk=trunk, explain=True,
-                           require_change=True, lab_inputs={IOS: a, VRP: b})
+                           require_change=True, lab_inputs={str(IOS): a, str(VRP): b})
 
 
 def access(vid, vendor):

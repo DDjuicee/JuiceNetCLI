@@ -19,6 +19,7 @@ class Row:
 
 
 _PORT = re.compile(r"[0-9]{0,3}[a-zA-Z][\w./:-]*\d")
+_BROKEN_PORT = re.compile(r"[0-9]{0,3}[a-zA-Z][\w./:-]*\d[/:.-]+")
 _ADDRESS_FIELD = re.compile(r"unassigned|(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?:/\S+)?", re.IGNORECASE)
 _STATUS = re.compile(r"\*?(?:up|down)(?:\([a-z]+\))*", re.IGNORECASE)
 _VRP_HEADER = re.compile(r"Interface\s+IP\s+Address/Mask\s+Physical\s+Protocol(?:\s+(VPN))?", re.IGNORECASE)
@@ -128,7 +129,8 @@ def inspect_inventory(raw: str, vendor: Vendor, *,
             continue
         if not _PORT.fullmatch(cols[0]):
             # Allow introductory text before the table, never silently drop a broken continuation.
-            if header_seen or rows or (len(cols) >= 2 and _ADDRESS_FIELD.fullmatch(cols[1])):
+            if (header_seen or rows or _BROKEN_PORT.fullmatch(cols[0])
+                    or (len(cols) >= 2 and _ADDRESS_FIELD.fullmatch(cols[1]))):
                 rejected.append(number)
             continue
         row = _brief_row(cols, vendor, vpn_column)

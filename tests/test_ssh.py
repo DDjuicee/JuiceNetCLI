@@ -177,6 +177,16 @@ class SSHTests(unittest.TestCase):
             self.assertEqual(session.profile.support("brief"), Support.UNKNOWN)
             self.assertEqual(child.call_count, 5)
 
+    def test_leading_interface_fragment_marks_live_inventory_incomplete(self):
+        transport = LabTransport()
+        remote = Remote(transport)
+        raw = "GE0/0/\nGE0/0/2 unassigned up up"
+        with patch.object(transport, "query", return_value=raw):
+            remote.read("brief")
+        self.assertIn("skipped 1", remote.inventory_warning)
+        self.assertEqual(remote.profile.support("brief"), Support.UNKNOWN)
+        self.assertEqual(list(remote.snapshot().ports), ["GE0/0/2"])
+
     def test_partial_brief_never_silently_looks_complete(self):
         t = LabTransport()
         d = Remote(t)

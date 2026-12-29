@@ -231,6 +231,28 @@ class ReplayTests(unittest.TestCase):
         report = self.paged(source=text + "% Invalid input token=private-value\n", error="E5002")
         self.assertNotIn("comparison", report)
 
+    def test_truncated_interface_before_a_table_is_also_reported(self):
+        cases = (("cisco", "Gi0/", "Gi0/1 unassigned YES unset up up"),
+                 ("huawei", "GE0/0/", "GE0/0/2 unassigned up up"),
+                 ("huawei", "10GE1/0/1.", "10GE1/0/2 unassigned up up"))
+        for vendor, broken, row in cases:
+            for position in (0, 1):
+                lines = [row]
+                lines.insert(position, broken)
+                self.path.write_text("\n".join(lines), encoding="utf8")
+                report = self.check(vendor, brief=self.path, error="E4002")
+                self.assertEqual((report["interfaces"], report["rejected_lines"]), (1, [position + 1]))
+            body = (SAMPLES / f"{vendor}-brief.txt").read_text("utf8")
+            self.path.write_text(f"{broken}\n{body}", encoding="utf8")
+            report = self.check(vendor, brief=self.path, error="E4002")
+            self.assertEqual(report["rejected_lines"], [1])
+
+    def test_introductory_text_and_legend_before_the_header(self):
+        body = (SAMPLES / "huawei-brief.txt").read_text("utf8")
+        self.path.write_text("IP brief summary\n*down: administratively down\n(s): spoofing\n" + body,
+                             encoding="utf8")
+        self.assertEqual(self.check("huawei", brief=self.path)["interfaces"], 2)
+
     def test_unrecognized_name_with_an_address_is_not_silently_lost(self):
         self.path.write_text("GE0/0/1 unassigned up up --\n??? 192.0.2.9/24 down down --\n",
                              encoding="utf8")

@@ -40,7 +40,7 @@ class DestinationGuardTests(unittest.TestCase):
                     if undo:
                         s.run("description Lab")
                     before, trace = s.device.snapshot(), list(s.device.trace)
-                    with (self.drift(s, lambda d: setattr(d, "view", "interface " + management)),
+                    with (self.drift(s, lambda d, port=management: setattr(d, "view", "interface " + port)),
                           self.assertRaisesRegex(Error, "E6003")):
                         s.run(":rollback" if undo else "description Lab")
                     self.assertEqual((s.device.snapshot(), s.device.trace), (before, trace))

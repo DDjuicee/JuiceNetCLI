@@ -1,10 +1,12 @@
 """Run the installation stability probe against the current sources as well as the wheel."""
 import runpy
 import unittest
+from collections import Counter
 from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
+from juicenetcli.errors import Error
 from juicenetcli.session import Session
 from juicenetcli.simulator import Simulator
 
@@ -18,6 +20,27 @@ class RecoveryCycleTests(unittest.TestCase):
         self.addCleanup(lab.journal.close)
         lab.run(":checkpoint")
         return lab
+
+    def test_mixed_recovery_case_can_be_replayed_and_detects_wrong_state(self):
+        script = Path(__file__).resolve().parents[1] / ".github" / "scripts" / "verify_mixed.py"
+        probe = runpy.run_path(str(script))
+        first, second = Counter(), Counter()
+        for counts in (first, second):
+            for case in range(8):
+                probe["exercise"](case, 24, counts)
+        self.assertEqual(first, second)
+        self.assertEqual(first["restores"], 8)
+        self.assertEqual(sum(first.values()) - first["restores"], 8 * 24)
+        self.assertTrue(all(first[k] for k in ("changes", "discards", "no_ops", "rejections", "undos")))
+        execute = Simulator.execute
+
+        def drift(lab, cmd, *, compensating=False):
+            execute(lab, cmd, compensating=compensating)
+            if compensating:
+                lab.state.hostname = "External"
+
+        with patch.object(Simulator, "execute", drift), self.assertRaises((Error, RuntimeError)):
+            probe["exercise"](0, 24, Counter())
 
     def test_fault_rotation_visits_all_positions_and_pairs_once_before_repeating(self):
         fault_case = PROBE["fault_case"]

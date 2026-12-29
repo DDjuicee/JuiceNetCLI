@@ -63,6 +63,7 @@ jobs:
           jncli check --vlan-range "$first" "$last" --trunk-range "$trunk_first" "$trunk_last" \
             --route-range "$route_first" "$route_last" --failure-range "$fault_first" "$fault_last" --json
           python -I "$GITHUB_WORKSPACE/.github/scripts/verify_pairs.py" "$JOB_INDEX" "$JOB_TOTAL"
+          python -I "$GITHUB_WORKSPACE/.github/scripts/verify_mixed.py" --first "$((32 * JOB_INDEX))"
       - run: jncli compare-demo --lang en
         working-directory: ${{ runner.temp }}
       - run: jncli recovery-demo --lang en

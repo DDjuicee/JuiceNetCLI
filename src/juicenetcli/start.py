@@ -11,7 +11,7 @@ from .model import SYNTAX, Vendor
 from .practice import practice
 from .session import Session
 from .simulator import Simulator
-from .terminal import check_tail, shell
+from .terminal import check_tail, shell, validate_answer
 
 
 def run_demo(vendor: Vendor, lang: str, journal: Journal, *, simple: bool = False) -> int:
@@ -78,6 +78,7 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
         nonlocal consumed
         answer = input(prompt)
         consumed += 1
+        validate_answer(answer, consumed, lang)
         return answer
 
     zh = lang == "zh"

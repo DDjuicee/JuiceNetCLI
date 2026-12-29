@@ -10,7 +10,7 @@ from .model import SYNTAX, Vendor
 from .parser import parse
 from .session import Session
 from .simulator import Simulator
-from .terminal import check_tail
+from .terminal import check_tail, validate_answer
 
 
 def _matches(session: Session, answer: str, example: str) -> bool:
@@ -75,8 +75,11 @@ def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str]
         print(f"\n{number}/{len(steps)}  {tr(zh, en)}")
         while True:
             try:
-                answer = read(session.prompt() + " ").strip()
+                answer = read(session.prompt() + " ")
                 consumed += 1
+                if ask is None:
+                    validate_answer(answer, consumed, lang)
+                answer = answer.strip()
             except EOFError:
                 if file_input:
                     print(tr(f"脚本第 {consumed + 1} 行缺少练习答案。", f"Script line {consumed + 1} is missing."),

@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import json
-import unicodedata
 from contextlib import closing
 from pathlib import Path
 
 from . import __version__, preview
 from .audit import Journal
-from .errors import CODES, Error
+from .errors import CODES, Error, invalid_script_line
 from .model import State, Vendor
 from .session import Session
 from .simulator import Simulator
@@ -35,13 +34,14 @@ def _read(path: Path) -> list[str]:
 
 def _check(session: Session, lines: list[str], report: dict) -> None:
     for number, line in enumerate(lines, 1):
+        if invalid_script_line(line):
+            report["line"] = number
+            raise Error("E1003")
         cmd = line.strip()
         if not cmd or cmd.startswith("#"):
             continue
         report["line"] = number
         if report["commands"] >= MAX_COMMANDS or len(line) > 1024:
-            raise Error("E1003")
-        if any(ch != "\t" and unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in line):
             raise Error("E1003")
         if session.closed:
             raise Error("E1002")

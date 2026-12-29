@@ -57,6 +57,14 @@ class StartTests(unittest.TestCase):
                 self.assertIn(code.encode(), result.stderr)
                 self.assertNotIn(b"private-tail", result.stdout + result.stderr)
 
+    def test_hidden_characters_rejected_before_answer_normalization(self):
+        for args, data, line in ((("start",), "\u20280\n", 1), (("start",), "7\nen\u2028\n", 2),
+                                 (("practice",), "en\nconf\u2028t\n", 2)):
+            out, err = self.launch(*args, data=data, status=1)
+            self.assertIn(f"脚本第 {line} 行", err)
+            self.assertIn("E1003", err)
+            self.assertNotIn("练习通过", out)
+
     def test_guided_files_must_finish_and_cannot_hide_unexecuted_lines(self):
         answers = ("en\nconf t\nvlan 10\nexit\nint GE0/0/1\nsw acc vlan 10\n"
                    ":verify\n:rollback preview\n:rollback\n:rollback\n")

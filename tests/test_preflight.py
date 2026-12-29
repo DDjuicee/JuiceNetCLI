@@ -56,6 +56,15 @@ class PreflightTests(unittest.TestCase):
         with patch.object(Path, "home", side_effect=AssertionError("home lookup")):
             self.assertIn("1/1", self.cli("--vendor", "huawei", "--file", self.file("display vlan")))
 
+    def test_reject_hidden_separators_even_on_comments_and_blank_lines(self):
+        for char in ("\u2028", "\u2029", "\x85", "\x00", "\ufeff", "\u200b", "\x1b"):
+            for line in (char, f"vlan batch 10{char}20", f"# note{char}vlan 20"):
+                path = self.file("sys\r\n" + line + "\ndisplay vlan")
+                row = inspect_script(path, 1, "huawei", "native")
+                self.assertEqual((row["error_code"], row["line"], row["changes"]), ("E1003", 2, 0))
+        good = self.file("\ufeffsys\r\nvlan batch 10\t20\rdisplay vlan")
+        self.assertTrue(inspect_script(good, 1, "huawei", "native")["ok"])
+
     def test_first_error_line_and_next_script(self):
         failed = self.file("\ufeff# example\r\n\r\nen\r\nconf t\r\nvlan 5000\r\nvlan 25\r\n")
         out = self.cli("--vendor", "huawei", "--syntax", "cisco", "--file", failed,

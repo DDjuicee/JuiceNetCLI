@@ -6,7 +6,7 @@ import shutil
 import sys
 from typing import TextIO
 
-from .errors import Error, clean
+from .errors import Error, clean, invalid_script_line
 from .session import Session
 from .simulator import Simulator
 
@@ -234,10 +234,17 @@ def _report_pending(workspace: Workspace, origins: dict[str, int]) -> bool:
     return found
 
 
+def validate_answer(line: str, number: int, lang: str) -> None:
+    if invalid_script_line(line):
+        print(f"脚本第 {number} 行" if lang == "zh" else f"Script line {number}", file=sys.stderr)
+        raise Error("E1003")
+
+
 def check_tail(stream: TextIO, consumed: int, lang: str, errors: str = "standard") -> int:
     """Inspect only regular files. A live pipe can stay open after the user exits."""
     zh = lang == "zh"
     for number, remaining in enumerate(stream, consumed + 1):
+        validate_answer(remaining.rstrip("\r\n"), number, lang)
         if remaining.strip() and not remaining.lstrip().startswith("#"):
             print(f"脚本第 {number} 行" if zh else f"Script line {number}", file=sys.stderr)
             hint = "会话已结束，仍有未执行的命令" if zh else "Unexecuted command after session exit"
@@ -269,9 +276,11 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False, file_input: 
                     break
                 line_number += 1
                 line = line.rstrip("\r\n")
+                command_line = line_number
+                if invalid_script_line(line):
+                    raise Error("E1003")
                 if not line.strip() or line.lstrip().startswith("#"):
                     continue
-                command_line = line_number
                 saw_command = True
                 if line.rstrip().endswith("?"):
                     raise Error("E7002", hints=(s.tr("请在交互模式使用 ?", "Use ? interactively"),))

@@ -63,6 +63,25 @@ class TerminalTests(unittest.TestCase):
                     self.assertIn("Script line 4", text)
                     self.assertIn("E1003", text)
 
+    def test_script_separators_do_not_create_extra_vlans_or_hide_in_comments(self):
+        args = ("simulate", "--vendor", "huawei", "--ephemeral", "--lang", "en")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lab.jncli"
+            for line in ("vlan batch 10\u202820", "# private-value\u2029vlan 300", "\x85vlan 10"):
+                data = "\ufeffsystem-view\r\n" + line + "\r\ndisplay vlan\r\n"
+                path.write_bytes(data.encode("utf8"))
+                for text in (self.launch(*args, data=data.replace("\r\n", "\n"), status=1),
+                             self.launch(*args, "--file", str(path), status=1)):
+                    self.assertIn("E1003", text)
+                    self.assertIn("Script line 2", text)
+                    for hidden in ("private-value", "vlan batch", "display vlan"):
+                        self.assertNotIn(hidden, text)
+            path.write_bytes(b":exit\n# private-value\x00\n")
+            text = self.launch(*args, "--file", str(path), status=1)
+            self.assertIn("Script line 2", text)
+            self.assertNotIn("private-value", text)
+        self.assertIn("display vlan", self.launch(*args, data="\ufeffsystem-view\r\nvlan batch 10\t20\ndisplay vlan"))
+
     def test_stdin_empty_or_only_comments_does_not_succeed(self):
         for value in ("", "# note\n\n"):
             out = self.launch("simulate", "--vendor", "cisco", data=value, status=1)

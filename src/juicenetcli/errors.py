@@ -58,6 +58,11 @@ TOKEN_LAB_DESCRIPTION = re.compile(rf"\s*(?:{_DESCRIPTION})\s+token-lab\s*", re.
 TOKEN_LAB_OUTPUT = re.compile(r"""(?<![\w-])token-lab(?=\s*$|['"])""", re.IGNORECASE)
 
 
+def invalid_script_line(line: str) -> bool:
+    """Input has already been split on CR/LF. A tab is the only permitted control."""
+    return any(ch != "\t" and unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in line)
+
+
 def clean(text: str, *, simulated_output: bool = False) -> str:
     text = re.sub(r"(?is)-----BEGIN [^-]*KEY-----.*?(?:-----END [^-]*KEY-----|$)", "[redacted]", text)
     text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c)[0] != "C")

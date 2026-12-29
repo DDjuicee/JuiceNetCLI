@@ -66,6 +66,31 @@ class TerminalTests(unittest.TestCase):
                           "--file", "examples/diagnostic.jncli", status=1)
         self.assertIn("E1003", out)
         self.assertIn("vlan 5000\n     ^^^^", out)
+        self.assertIn("脚本第 4 行", out)
+
+    def test_pipe_errors_use_physical_lines_and_hide_secrets(self):
+        out = self.launch("simulate", "--vendor", "cisco", "--lang", "en", "--errors", "brief",
+                          data="# start\n\nen\nconf t\nint Gi0/1\n  # note\ndescription password private-word\n"
+                               "description should-not-run\n", status=1)
+        self.assertIn("Script line 7", out)
+        self.assertIn("E7002", out)
+        self.assertNotIn("private-word", out)
+        self.assertNotIn("should-not-run", out)
+
+    def test_multiple_pending_plans_keep_separate_origins(self):
+        out = self.launch("simulate", "--vendor", "cisco", "--manual",
+                          data="en\nconf t\nvlan 47\n:plan\n:new huawei\nen\nconf t\nvlan 58\n"
+                               ":diff\n:use 1\n:sessions\n", status=1)
+        self.assertEqual(out.count("W7001"), 2)
+        self.assertIn("会话 1 · 脚本第 3 行", out)
+        self.assertIn("会话 2 · 脚本第 8 行", out)
+
+    def test_discarded_plan_has_no_stale_origin(self):
+        out = self.launch("simulate", "--vendor", "cisco", "--manual", "--lang", "en",
+                          data="en\nconf t\nvlan 47\n:discard\nen\nconf t\nvlan 58\n:plan\n", status=1)
+        self.assertEqual(out.count("W7001"), 1)
+        self.assertIn("session 1 · Script line 7", out)
+        self.assertNotIn("Script line 3", out)
 
     def test_injected_connection(self):
         for fault, code in [("connect", "E2001"), ("auth", "E2002")]:

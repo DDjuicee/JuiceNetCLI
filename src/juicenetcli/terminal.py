@@ -204,10 +204,13 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False) -> int:
     workspace = Workspace(session)
     interactive = stream is sys.stdin and stream.isatty()
     read = reader(workspace, basic=basic) if interactive else None
+    line_number = 0
+    pending_lines: dict[str, int] = {}
     print(session.summary())
     print("  ?   :help   :plan   :diff   :exit\n")
     while workspace.sessions:
         s = workspace.current
+        command_line = None
         try:
             prompt = s.prompt() + " "
             if read:
@@ -216,15 +219,26 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False) -> int:
                 line = stream.readline()
                 if not line:
                     break
+                line_number += 1
                 line = line.rstrip("\r\n")
                 if not line.strip() or line.lstrip().startswith("#"):
                     continue
                 print(prompt + clean(line))
-            display(workspace.send(line), interactive)
+                command_line = line_number
+            output = workspace.send(line)
+            if not interactive:
+                if s.pending is None:
+                    pending_lines.pop(s.id, None)
+                else:
+                    # A query or workspace switch must not move an existing plan's origin.
+                    pending_lines.setdefault(s.id, line_number)
+            display(output, interactive)
         except Error as exc:
             if not exc.d.source_syntax:
                 exc.bind("", s.ctx, s.profile)
             sys.stdout.flush()
+            if command_line is not None:
+                print(s.tr(f"脚本第 {command_line} 行", f"Script line {command_line}"), file=sys.stderr)
             print(exc.d.render(s.lang, s.errors), file=sys.stderr, flush=True)
             if not interactive or not workspace.sessions:
                 return 1
@@ -234,7 +248,13 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False) -> int:
             print("^C")
             if not interactive:
                 return 130
-    if any(s.pending for s in workspace.sessions.values()):
-        print("W7001 · pending plan discarded / 未确认的计划已丢弃", file=sys.stderr)
+    pending = [(key, item) for key, item in workspace.sessions.items() if item.pending]
+    if pending:
+        for key, item in pending:
+            origin = pending_lines.get(item.id)
+            location = ""
+            if origin:
+                location = item.tr(f" · 会话 {key} · 脚本第 {origin} 行", f" · session {key} · Script line {origin}")
+            print("W7001 · pending plan discarded / 未确认的计划已丢弃" + location, file=sys.stderr)
         return 1
     return 0

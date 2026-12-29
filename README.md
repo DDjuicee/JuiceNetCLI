@@ -3,15 +3,15 @@
 **Different Vendors. One Language.**  
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.16.0 · Python 3.11+
+DDjuice · JuiceNet · 0.17.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.16.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.16.0/JuiceNetCLI-v0.16.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.17.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.17.0/JuiceNetCLI-v0.17.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.16.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.17.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -40,7 +40,7 @@ jncli --version
 安装源码时 pip 需要 setuptools 构建环境。离线机器可使用构建好的通用 wheel，核心无第三方运行时依赖。
 
 ```sh
-python -m pip install --no-index --no-deps dist/juicenetcli-0.16.0-py3-none-any.whl
+python -m pip install --no-index --no-deps dist/juicenetcli-0.17.0-py3-none-any.whl
 ```
 
 下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
@@ -249,6 +249,10 @@ jncli check --trunk-range 35 35
 ```
 
 程序核对目标厂商收到的增删命令、需要确认时的原始状态、重复操作和回退后的完整快照。思科替换命令若同时需要增加和移除成员，还会模拟第二步失败。华为语法使用独立的增加和移除命令。失败时 `trunk_range.failure` 会列出编号和起止列表。这些结果只覆盖五个实验编号的组合，不代表所有厂商设备的行为。
+
+### 脚本运行到一半停止了
+
+用 `--file` 或管道执行时，诊断开头会指出具体行号。行号从 1 开始，空行和注释也会占一行。例如 `examples/diagnostic.jncli` 会停在第 4 行。若看到 W7001，按提示的会话编号和行号检查未确认的变更，避免重跑之前已完成的操作。想先查看多份脚本的错误位置，可用下面的离线检查。
 
 ### 一次检查多份脚本
 

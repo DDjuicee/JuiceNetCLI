@@ -215,13 +215,14 @@ class SSHTests(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with (
             patch("sys.argv", ["jncli", "connect", transport.host, "--ephemeral"]),
-            patch("sys.stdin", io.StringIO("display ip interface brief\ndisplay version\n")),
+            patch("sys.stdin", io.StringIO("# saved query\n\ndisplay ip interface brief\ndisplay version\n")),
             patch.object(OpenSSH, "query", side_effect=reply),
             redirect_stdout(out), redirect_stderr(err),
         ):
             status = main()
         self.assertEqual(status, 1)
         self.assertIn("E4002", err.getvalue())
+        self.assertIn("脚本第 3 行", err.getvalue())
         self.assertNotIn("192.0.2.1", err.getvalue())
         self.assertEqual(calls.count("display version"), 1)
         self.assertEqual(calls.count("display ip interface brief"), 2)

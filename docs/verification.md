@@ -1,4 +1,31 @@
-# JuiceNetCLI 历次本地验收
+# JuiceNetCLI 验证记录
+
+## 发布检查和单进程稳定性
+
+下表记录发布分支上已经完成的 GitHub Actions 检查。提交号链接到该版本的测试与发布记录。每个版本均保留独立标签，核对结果时请使用表中对应的构建。
+
+| 版本 | 验证重点 | 对应提交与运行记录 |
+| --- | --- | --- |
+| [v0.9.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.9.1) | 带名称的 VLAN 回退保护 | [6d68ab5](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52424723908) |
+| [v0.10.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.10.0) | 逐编号 VLAN 验证 | [c11f6d2](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52425206671) |
+| [v0.10.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.10.1) | 基础终端和可选组件测试时限 | [3ba36bd](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52426002120) |
+| [v0.11.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.11.0) | 模拟练习恢复点 | [f6d82cd](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52426764547) |
+| [v0.12.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.12.0) | 离线全版本合集 | [8479868](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52427518640) |
+| [v0.13.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.13.0) | 多脚本检查 | [4c42be2](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52428383468) |
+| [v0.14.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.14.0) | VPN 显示与表头核对 | [a6eefbf](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52429124288) |
+| [v0.15.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.15.0) | Trunk 全组合检查 | [4152f4c](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52430260953) |
+| [v0.16.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.16.0) | 合并运行和限时恢复测试 | [6d678e9](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52431163970) |
+
+### v0.16.0 托管环境实测
+
+- Windows 上的 Python 3.11、3.12、3.13 和 3.14 各通过 250 项测试。Ubuntu 同版本各通过 249 项，跳过仅在 Windows 运行的启动器测试。8 个组合另各报告 19 个子测试通过。
+- 8 个任务按编号分段检查，合计通过 16,376 个 VLAN 生命周期场景和 4,096 个 Trunk 列表场景。每个编号包含两种输入语法与两个目标模拟器的四种组合。
+- 在 [Windows 3.12](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52431163970/job/162190727833) 和 [Ubuntu 3.12](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52431163970/job/162190727325) 上，分别启动六次和合并启动一次得到的六份报告一致，包含两个通过案例和四个预期拒绝案例。
+- Windows 单进程长测运行 2400.22 秒，验证 24,920 次完整练习循环，涉及 99,680 次前向变更。每轮都核对初始状态、端口分配、重复设置、预览和恢复。按批关闭内存审计库并回收后，仍被引用的旧会话数为 0。
+- 受测进程在合并运行和长测中记录的五类 Python 子进程与网络连接事件均为零。观察范围限于该解释器，不能据此判断外部程序或本地 Windows 沙盒的授权行为。详见[测试方法](../CONTRIBUTING.md)。
+- 重新下载单版 ZIP、全版本合集与 Git 备份，核对校验值。逐版检查 18 个编号版本是否能启动并完成两个方向的模拟查询。
+
+这些检查使用安装包、临时模拟器和合成样本。未连接交换机或路由器，也未认证任何硬件型号。下方保留各轮本地验证记录。
 
 ## 0.4.0　多页接口清单核对
 
@@ -124,7 +151,8 @@
 先按 README 安装。Windows 可直接在根目录使用以下命令。
 
 ```powershell
-.\.venv\Scripts\python.exe -m ruff check src tests
+.\.venv\Scripts\python.exe -m ruff check src tests .github/scripts
+.\.venv\Scripts\jncli.exe check --vlan-range 1 4094 --trunk-range 1 1024 --json
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -I -m unittest discover -s tests -v
 .\.venv\Scripts\jncli.exe demo

@@ -89,7 +89,8 @@ def _check_page_layout(raw: str, vendor: Vendor, breaks: list[int]) -> None:
                 has_data = True
             first = False
         if not has_data:
-            raise CaptureError("empty_page", end if end <= len(lines) else start)
+            # A last page can have no lines at all. Point to its first expected line.
+            raise CaptureError("empty_page", end if end <= len(lines) else start + 1)
         start = end
 
 

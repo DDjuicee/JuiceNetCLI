@@ -154,6 +154,25 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual((report["pages"], report["interfaces"]), (2, 2))
             self.assertTrue(report["comparison"]["ok"])
 
+    def test_failed_page_and_received_page_count_survive_an_error(self):
+        header, first, last = (SAMPLES / "huawei-brief.txt").read_text("utf8").splitlines()
+        page = f"{header}\n{first}"
+        for raw, reason, pages, failed, line in (
+            (f"{page}\n--More--\n{header}", "empty_page", 2, 2, 4),
+            (f"{page}\n--More--", "empty_page", 2, 2, 4),
+            (f"{page}\n--More--\n--More--\n{last}", "empty_page", 3, 2, 4),
+            (f"{page}\n--More--\n{header.lower()} extra\n{last}", "inconsistent_header", 2, 2, 4),
+            (f"{page}\n--More--\n{last}\n[output truncated]", "truncated", 2, 2, 5),
+            (page, "missing_page_break", 1, 1, 1),
+        ):
+            report = self.paged(source=raw, error="E4002")
+            self.assertEqual((report["reason"], report["pages"], report["failed_page"], report["line"]),
+                             (reason, pages, failed, line))
+        report = self.paged(source=f"{page}\n--More--\n{first}", error="E4002")
+        self.assertEqual((report["failed_page"], report["rejected_lines"]), (2, [4]))
+        self.assertNotIn("failed_page", self.paged())
+        self.assertNotIn("pages", self.check())
+
     def test_page_boundaries_preserve_input_line_numbers_and_detect_duplicates(self):
         header, first, last = (SAMPLES / "huawei-brief.txt").read_text("utf8").splitlines()
         for damaged in (first.lower(), "GE0/0/9 unassigned up up", "private-value", "???", "GE0/0/9 invalid"):

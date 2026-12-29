@@ -1,4 +1,5 @@
 """Offline checks for sanitized CLI captures. No transport, journal or raw output."""
+from bisect import bisect_left
 from pathlib import Path
 
 from .capture import CaptureError, separate_pages
@@ -35,6 +36,7 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
         "skipped": None, "rejected_lines": [], "hostname_unique": None,
     }
     stage = "expect"
+    breaks = None
     try:
         if paged_brief and expect is None:
             raise Error("E1003")
@@ -49,15 +51,13 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
 
         stage = "brief"
         raw = _read_text(brief)
-        breaks = None
         if paged_brief:
             raw, breaks = separate_pages(raw)
+            result["pages"] = len(breaks) + 1
         text = checked_output(commands["brief"], raw)
         if paged_brief and text.count("\n") != raw.count("\n"):
             raise Error("E4002")
         rows, rejected = inspect_inventory(text, vendor, page_breaks=breaks)
-        if breaks:
-            result["pages"] = len(breaks) + 1
         result.update(interfaces=len(rows), skipped=len(rejected), rejected_lines=rejected[:20])
         if not rows or rejected:
             raise Error("E4002")
@@ -79,6 +79,11 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
         result.update(stage=stage, error_code=exc.d.error_code)
         if isinstance(exc, CaptureError):
             result.update(reason=exc.reason, line=exc.line)
+        if stage == "brief" and breaks is not None:
+            line = result.get("line") or next(iter(result["rejected_lines"]), None)
+            if line is not None:
+                # A separator terminating an empty page is part of the preceding page.
+                result["failed_page"] = 1 + bisect_left(breaks, line)
     else:
         result["ok"] = True
     return result

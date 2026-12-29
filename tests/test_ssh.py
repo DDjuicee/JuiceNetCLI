@@ -299,6 +299,19 @@ class SSHTests(unittest.TestCase):
             self.assertNotIn("FAKE", reply)
             self.assertIn("hostname ACTUAL", reply)
 
+    def test_parse_failure_clears_obsolete_remote_preview_without_a_query(self):
+        transport = LabTransport()
+        s = Session(Remote(transport), "cisco")
+        self.addCleanup(s.journal.close)
+        for cmd in ("en", "conf t", "hostname Lab2"):
+            s.run(cmd)
+        self.assertIn("Lab2", s.run(":plan"))
+        before = transport.log.copy()
+        with self.assertRaisesRegex(Error, "E1003"):
+            s.run("vlan 5000")
+        self.assertEqual(s.run(":plan"), "∅")
+        self.assertEqual(transport.log, before)
+
     def test_unreliable_hostname_invalidates_preview(self):
         transport = LabTransport()
         session = Session(Remote(transport), "cisco")

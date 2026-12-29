@@ -231,6 +231,42 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.d.trace, trace)
         self.assertEqual(self.d.state.hostname, "External")
 
+    def test_parse_failure_does_not_reuse_a_previous_verification(self):
+        for bad in ("vlan 5000", "vlna 12", "hostname " + "X" * 1024, "description token=private"):
+            s = Session(Simulator("cisco"))
+            self.addCleanup(s.journal.close)
+            original = s.device.snapshot()
+            for cmd in ("en", "conf t", "hostname Lab", "do show vlan", "vlan ?", ":verify"):
+                s.run(cmd)
+            with self.assertRaises(Error):
+                s.run(bad)
+            with self.assertRaisesRegex(Error, "E6004"):
+                s.run(":verify")
+            self.assertEqual(s.run(":plan"), "∅")
+            self.assertEqual(s.run(":diff"), "∅")
+            self.assertEqual(len(s.undos), 1)
+            s.run(":rollback")
+            s.run(":verify")
+            self.assertEqual(s.device.snapshot(), original)
+
+    def test_rejected_command_preserves_confirmation_and_accumulated_preview(self):
+        for preview in (True, False):
+            s = Session(Simulator("huawei"), manual=not preview, dry_run=preview)
+            self.addCleanup(s.journal.close)
+            s.run("system-view")
+            s.run("vlan batch 10")
+            ticket = s.code
+            with self.assertRaisesRegex(Error, "E1003" if preview else "E7003"):
+                s.run("vlan 5000")
+            if preview:
+                self.assertIn(10, s.preview.vlans)
+                self.assertEqual(s.run(":plan"), "∅")
+                self.assertFalse(s.device.trace)
+            else:
+                self.assertIn(ticket, s.run(":plan"))
+                s.run(":apply " + ticket)
+                self.assertIn(10, s.device.snapshot().vlans)
+
     def test_failed_plan_cannot_verify_an_older_success(self):
         for fault in ("fail:1", "partial", "verify"):
             s = Session(Simulator("cisco"), "huawei")

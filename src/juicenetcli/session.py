@@ -186,6 +186,11 @@ class Session:
             op = parse(line, self.ctx)
             return clean(self.dispatch(op), simulated_output=self.device.simulation)
         except Error as exc:
+            if (op is None and not line.lstrip().startswith(":") and not self.pending
+                    and not self.recovery_failed and not self.offline and not self.closed):
+                # No operation was parsed. A previous success cannot verify this input.
+                self.last = self.expected = None
+                self.ssh_preview = ""
             if exc.d.error_code == "E7004":
                 self.audit_failed = True
             if exc.d.error_code == "E6002" or exc.d.configuration_state in ("unknown", "partial"):

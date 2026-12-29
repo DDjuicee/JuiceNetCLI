@@ -138,6 +138,9 @@ def main() -> int:
             if args.action == "start":
                 return start(lang, log, basic=args.basic_terminal)
             stream = stack.enter_context(args.file.open(encoding="utf-8-sig")) if args.file else sys.stdin
+            if not args.file and hasattr(stream, "reconfigure") and not stream.isatty():
+                # A redirected UTF-8 script must not depend on the console code page.
+                stream.reconfigure(encoding="utf-8-sig", errors="strict", newline=None)
             if not args.no_banner:
                 print(BRAND + "\n")
             if args.action == "simulate":

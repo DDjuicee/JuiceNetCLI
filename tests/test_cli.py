@@ -29,6 +29,32 @@ class TerminalTests(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         return result.stdout + result.stderr
 
+    def test_redirected_utf8_matches_file_even_with_a_different_console_encoding(self):
+        args = ("simulate", "--vendor", "cisco", "--ephemeral", "--errors", "brief", "--lang", "en")
+        data = "\ufeffen\r\n# 测试\rconf t\nvlan 5000\r\n".encode("utf8")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "script.jncli"
+            path.write_bytes(data)
+            from_file = self.launch(*args, "--file", str(path), status=1)
+        for payload, code in ((data, "E1003"), (b"# invalid \xff\nshow vlan\n", "E1005")):
+            result = subprocess.run([sys.executable, "-m", "juicenetcli", *args], cwd=ROOT,
+                                    env={**os.environ, "PYTHONPATH": str(ROOT / "src"),
+                                         "PYTHONIOENCODING": "cp1252:replace"},
+                                    input=payload, capture_output=True, timeout=15, check=False)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            err = result.stderr.decode("utf8")
+            self.assertNotIn("Traceback", err)
+            self.assertIn(code, err)
+            if payload == data:
+                for text in (err, from_file):
+                    self.assertIn("Script line 4", text)
+                    self.assertIn("E1003", text)
+
+    def test_pipe_accepts_a_bom_before_the_first_command(self):
+        out = self.launch("simulate", "--vendor", "cisco", "--ephemeral",
+                          data="\ufeffen\nconf t\nvlan 67\n:verify\n")
+        self.assertIn("已回读验证", out)
+
     def test_script_cannot_silently_skip_commands_or_be_empty(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "input.jncli"

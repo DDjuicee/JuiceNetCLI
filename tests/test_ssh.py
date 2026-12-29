@@ -260,9 +260,11 @@ class SSHTests(unittest.TestCase):
             self.assertIn("interface GE0/0/2\n port link-type trunk", output)
             self.assertNotIn("private-value", output)
             self.assertEqual(remote.snapshot().hostname, "LAB")
-        with patch.object(remote.transport, "query", return_value=raw + "\ninterface\n shutdown"):
-            with self.assertRaisesRegex(Error, "E4002"):
-                remote.read("config")
+        with (
+            patch.object(remote.transport, "query", return_value=raw + "\ninterface\n shutdown"),
+            self.assertRaisesRegex(Error, "E4002"),
+        ):
+            remote.read("config")
         self.assertEqual(remote.profile.support("hostname"), Support.UNKNOWN)
         self.assertEqual(remote.snapshot().hostname, remote.transport.host)
 

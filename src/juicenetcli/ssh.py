@@ -119,10 +119,9 @@ def checked_output(command: str, output: str) -> str:
         err.d.device_raw_response = match.group().strip()
         raise err
     text = clean(normalized)
-    if command in CONFIG_QUERIES:
-        # Never let redaction erase an interface boundary and reassign the following commands.
-        if _scopes(normalized) != _scopes(text):
-            raise Error("E4002", "configuration boundary obscured")
+    # Never let redaction erase an interface boundary and reassign the following commands.
+    if command in CONFIG_QUERIES and _scopes(normalized) != _scopes(text):
+        raise Error("E4002", "configuration boundary obscured")
     if not text.strip():
         raise Error("E4002", "empty output")
     return text

@@ -186,6 +186,25 @@ class TerminalTests(unittest.TestCase):
         self.assertIn("会话 1 · 脚本第 3 行", out)
         self.assertIn("会话 2 · 脚本第 8 行", out)
 
+    def test_error_reports_both_blocked_line_and_original_unconfirmed_line(self):
+        out = self.launch("simulate", "--vendor", "cisco", "--ephemeral", "--lang", "en",
+                          data="en\nconf t\nint Gi0/1\nshutdown\ndo show interfaces\nprivate-tail\n", status=1)
+        self.assertIn("E7003", out)
+        self.assertIn("Script line 5", out)
+        self.assertIn("session 1 · Script line 4", out)
+        self.assertEqual(out.count("W7001"), 1)
+        self.assertNotIn("Try :apply", out)
+        self.assertIn("--dry-run", out)
+        self.assertNotIn("private-tail", out)
+
+    def test_early_failure_preserves_origins_for_each_pending_session(self):
+        out = self.launch("simulate", "--vendor", "cisco", "--manual", "--ephemeral",
+                          data="en\nconf t\nvlan 10\n:new huawei\nen\nconf t\nvlan 11\n:exit\n", status=1)
+        self.assertIn("脚本第 8 行", out)
+        self.assertIn("会话 1 · 脚本第 3 行", out)
+        self.assertIn("会话 2 · 脚本第 7 行", out)
+        self.assertEqual(out.count("W7001"), 2)
+
     def test_discarded_plan_has_no_stale_origin(self):
         out = self.launch("simulate", "--vendor", "cisco", "--manual", "--lang", "en",
                           data="en\nconf t\nvlan 47\n:discard\nen\nconf t\nvlan 58\n:plan\n", status=1)

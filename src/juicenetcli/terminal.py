@@ -219,6 +219,21 @@ def display(text: str, interactive: bool) -> None:
         print(line)
 
 
+def _report_pending(workspace: Workspace, origins: dict[str, int]) -> bool:
+    found = False
+    for key, item in workspace.sessions.items():
+        if not item.pending:
+            continue
+        found = True
+        origin = origins.get(item.id)
+        location = ""
+        if origin:
+            location = item.tr(f" · 会话 {key} · 脚本第 {origin} 行", f" · session {key} · Script line {origin}")
+        hint = item.tr(" · 可用 --dry-run 预演", " · use --dry-run to preview")
+        print("W7001 · pending plan discarded / 未确认的计划已丢弃" + location + hint, file=sys.stderr)
+    return found
+
+
 def check_tail(stream: TextIO, consumed: int, lang: str, errors: str = "standard") -> int:
     """Inspect only regular files. A live pipe can stay open after the user exits."""
     zh = lang == "zh"
@@ -275,8 +290,11 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False, file_input: 
             sys.stdout.flush()
             if command_line is not None:
                 print(s.tr(f"脚本第 {command_line} 行", f"Script line {command_line}"), file=sys.stderr)
+                if exc.d.error_code == "E7003" and s.pending:
+                    exc.d.suggestions = (s.tr("先检查下方未确认操作的行号", "Review the pending lines below"),)
             print(exc.d.render(s.lang, s.errors), file=sys.stderr, flush=True)
             if not interactive or not workspace.sessions:
+                _report_pending(workspace, pending_lines)
                 return 1
         except EOFError:
             break
@@ -290,13 +308,4 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False, file_input: 
         return 1
     if file_input and not workspace.sessions:
         return check_tail(stream, line_number, session.lang, session.errors)
-    pending = [(key, item) for key, item in workspace.sessions.items() if item.pending]
-    if pending:
-        for key, item in pending:
-            origin = pending_lines.get(item.id)
-            location = ""
-            if origin:
-                location = item.tr(f" · 会话 {key} · 脚本第 {origin} 行", f" · session {key} · Script line {origin}")
-            print("W7001 · pending plan discarded / 未确认的计划已丢弃" + location, file=sys.stderr)
-        return 1
-    return 0
+    return int(_report_pending(workspace, pending_lines))

@@ -95,10 +95,19 @@ class Profile:
 
 
 @dataclass(frozen=True)
+class InverseCheck:
+    """Required evidence between two native commands of the same undo step."""
+    state: State
+    view: str
+    feature: str
+
+
+@dataclass(frozen=True)
 class Step:
     command: str
     inverse: tuple[str, ...]
     expected: State
+    inverse_checks: tuple[InverseCheck, ...] = ()
 
 
 @dataclass

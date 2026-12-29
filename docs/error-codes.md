@@ -24,6 +24,8 @@
 
 ### 脚本和离线检查
 
+- 撤销删除带名称的 VLAN 时，若重建后名称、视图或命名能力发生变化，会返回 E6003。自动恢复遇到同一问题时保留原错误码，并标记 `unknown/unconfirmed`。这意味着恢复可能只完成了一部分，请核对当前状态，不要直接重试。
+
 - 尝试关闭端口或更改已有地址时，如果 E3004 指向 `:route-impact`，请在当前模拟接口视图中运行该命令。错误信息只列出前 3 条依赖，命令会列出全部。需要保留路由时，请取消对应的端口变更。程序不会代替用户删除路由。
 
 - `replay --paged-brief` 缺少独立清单时返回 E1003，`stage` 为 `expect`。分页格式异常时返回 E4002，`reason` 可能为 `missing_page_break`、`empty_page`、`missing_header` 或 `inconsistent_header`。`line` 指向原文件中发现问题的行，从 1 开始。整页缺失但格式仍正确时，检查 `compare` 阶段的 E6001 和 `comparison.missing`。

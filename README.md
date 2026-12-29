@@ -3,15 +3,15 @@
 **Different Vendors. One Language.**  
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.9.0 · Python 3.11+
+DDjuice · JuiceNet · 0.9.1 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.9.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.9.0/JuiceNetCLI-v0.9.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.9.1.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.9.1/JuiceNetCLI-v0.9.1.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.9.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.9.1 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -38,7 +38,7 @@ jncli --version
 安装源码时 pip 需要 setuptools 构建环境。离线机器可使用构建好的通用 wheel，核心无第三方运行时依赖。
 
 ```sh
-python -m pip install --no-index --no-deps dist/juicenetcli-0.9.0-py3-none-any.whl
+python -m pip install --no-index --no-deps dist/juicenetcli-0.9.1-py3-none-any.whl
 ```
 
 下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
@@ -247,6 +247,7 @@ standby 0 ip 198.51.100.254
 - Access 口绑定其他 VLAN 后，需先显式恢复到 VLAN 1 才能切换为 Trunk。已配置的 Trunk 暂不支持切回 Access。移除当前 PVID 时请先检查 W3002 和对端设置。
 - 关闭三层接口或更改已有地址前，可以输入 `:route-impact`。例如运行 `jncli simulate --vendor cisco --syntax huawei --file examples/routing.jncli --ephemeral`，会列出经过第三个端口的 `203.0.113.0/24 via 198.51.100.2`。只要仍有静态路由依赖该端口，模拟器就会阻止此类变更。它不会自动删除路由。这里仅检查本地直连下一跳，不判断真实流量。
 - `:rollback preview` 不消耗撤销记录。执行 `:rollback` 时会重新检查权限、能力和快照。若回滚失败或状态无法确认，应停止变更并检查实际状态。
+- 恢复带名称的 VLAN 时，程序会先重建，再确认 VLAN 仍为空名且位于正确视图，最后才恢复原名。若途中已有其他修改，程序会保留该修改并停止写入。
 
 ## 5　授权设备的只读 SSH
 

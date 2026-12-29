@@ -6,7 +6,7 @@ from ipaddress import IPv4Address, IPv4Interface
 
 from .drivers import Driver
 from .errors import Error
-from .model import Intent, Plan, Port, Profile, State, Step, Support, vlan_text
+from .model import Intent, InverseCheck, Plan, Port, Profile, State, Step, Support, vlan_text
 
 
 def require(profile: Profile, feature: str) -> None:
@@ -59,6 +59,7 @@ def _vlan(plan: Plan, driver: Driver, profile: Profile) -> None:
             continue
         state = deepcopy(plan.after)
         inverse = (driver.vlan(vid, not create),)
+        checks = ()
         if create:
             state.vlans[vid] = ""
         else:
@@ -68,8 +69,12 @@ def _vlan(plan: Plan, driver: Driver, profile: Profile) -> None:
                     raise Error("E3004", f"VLAN {vid} → {name}", hints=("show vlan / display vlan",))
             name = state.vlans.pop(vid)
             if name:
+                require(profile, "vlan_name")
+                recreated = deepcopy(state)
+                recreated.vlans[vid] = ""
+                checks = (InverseCheck(recreated, f"vlan {vid}", "vlan_name"),)
                 inverse += (driver.name(name),)
-        plan.steps.append(Step(driver.vlan(vid, create), inverse, state))
+        plan.steps.append(Step(driver.vlan(vid, create), inverse, state, checks))
     if len(plan.steps) > 1:
         plan.level = "L2"
 

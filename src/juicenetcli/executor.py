@@ -5,7 +5,7 @@ from threading import RLock
 from typing import Protocol
 
 from .errors import Error, clean
-from .model import Plan, Profile, State
+from .model import Plan, Profile, State, Support
 from .planner import plan_change
 
 
@@ -41,13 +41,18 @@ def _uncertain(exc: Error) -> Error:
 def _undo(device: Writable, plan: Plan, count: int) -> None:
     for i in reversed(range(count)):
         step = plan.steps[i]
-        if device.snapshot() != step.expected:
+        if len(step.inverse_checks) != len(step.inverse) - 1 or device.snapshot() != step.expected:
             raise Error("E6003")
         device.start(plan.scope)
         try:
             if device.snapshot() != step.expected:
                 raise Error("E6003")
-            for cmd in step.inverse:
+            for index, cmd in enumerate(step.inverse):
+                if index:
+                    check = step.inverse_checks[index - 1]
+                    if (device.snapshot() != check.state or device.view != check.view or
+                            not device.profile.writable or device.profile.support(check.feature) != Support.YES):
+                        raise Error("E6003")
                 device.execute(cmd, compensating=True)
         finally:
             device.finish()

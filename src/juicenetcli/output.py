@@ -63,6 +63,13 @@ def valid_row(row: Row, vendor: Vendor) -> bool:
                 (vendor == "cisco" and row.physical.casefold() == "administratively down"))
 
 
+def _missing_name(cols: list[str]) -> bool:
+    """An address followed by status columns is data, even before the first header."""
+    if len(cols) < 2 or not _ADDRESS_FIELD.fullmatch(cols[0]):
+        return False
+    return cols[1].casefold() in ("yes", "no") or bool(_STATUS.fullmatch(cols[1]))
+
+
 def _looks_like_header(cols: list[str]) -> bool:
     """A clipped first column must not make an explicit column order disappear."""
     if cols[0].casefold() == "interface":
@@ -136,7 +143,7 @@ def inspect_inventory(raw: str, vendor: Vendor, *,
             continue
         if not _PORT.fullmatch(cols[0]):
             # Allow introductory text before the table, never silently drop a broken continuation.
-            if (header_seen or rows or _BROKEN_PORT.fullmatch(cols[0])
+            if (header_seen or rows or _BROKEN_PORT.fullmatch(cols[0]) or _missing_name(cols)
                     or (len(cols) >= 2 and _ADDRESS_FIELD.fullmatch(cols[1]))):
                 rejected.append(number)
             continue

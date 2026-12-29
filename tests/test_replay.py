@@ -279,6 +279,24 @@ class ReplayTests(unittest.TestCase):
             report = self.check(vendor, brief=self.path, error="E4002")
             self.assertEqual(report["rejected_lines"], [1])
 
+    def test_clipped_first_row_fails_even_if_the_remaining_rows_match(self):
+        for vendor, fragment in (
+            ("cisco", "192.0.2.99 YES manual up up"),
+            ("cisco", "unassigned NO unset administratively down down"),
+            ("huawei", "unassigned *down down --"),
+            ("huawei", "198.51.100.2/24 up up(s) EXAMPLE-VPN"),
+        ):
+            raw = (SAMPLES / f"{vendor}-brief.txt").read_text("utf8")
+            for body in (raw, raw.split("\n", 1)[1]):
+                with self.subTest(vendor=vendor, fragment=fragment, header=body == raw):
+                    self.path.write_text("\n  " + fragment + "\n" + body, encoding="utf8")
+                    report = self.check(vendor, brief=self.path, config=SAMPLES / f"{vendor}-config.txt",
+                                        expect=SAMPLES / f"{vendor}-expect.json", error="E4002")
+                    self.assertEqual(report["stage"], "brief")
+                    self.assertEqual(report["interfaces"], 2)
+                    self.assertEqual(report["rejected_lines"], [2])
+                    self.assertNotIn("comparison", report)
+
     def test_introductory_text_and_legend_before_the_header(self):
         body = (SAMPLES / "huawei-brief.txt").read_text("utf8")
         self.path.write_text("IP brief summary\n*down: administratively down\n(s): spoofing\n" + body,

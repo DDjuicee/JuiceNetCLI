@@ -177,6 +177,18 @@ class SSHTests(unittest.TestCase):
             self.assertEqual(session.profile.support("brief"), Support.UNKNOWN)
             self.assertEqual(child.call_count, 5)
 
+    def test_address_without_interface_marks_partial_inventory_unknown(self):
+        device = Remote(LabTransport())
+        session = Session(device, "cisco", strict_queries=True)
+        self.addCleanup(session.journal.close)
+        raw = "unassigned *down down --\nGE0/0/2 unassigned up up --"
+        with (patch.object(device.transport, "query", return_value=raw),
+              self.assertRaisesRegex(Error, "E4002")):
+            session.run("show ip interface brief")
+        self.assertEqual(device.profile.support("brief"), Support.UNKNOWN)
+        self.assertEqual(list(device.snapshot().ports), ["GE0/0/2"])
+        self.assertIn("*down", session.run(":raw"))
+
     def test_leading_interface_fragment_marks_live_inventory_incomplete(self):
         transport = LabTransport()
         remote = Remote(transport)

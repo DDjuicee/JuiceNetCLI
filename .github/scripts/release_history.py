@@ -29,20 +29,22 @@ def releases(tag):
     last = "refs/tags/" + tag
     git("merge-base", "--is-ancestor", first, last)
     original = git("rev-parse", first + "^{commit}").decode().strip()
-    commits = git("log", "--first-parent", "--reverse", "--format=%H", first + ".." + last,
-                  "--", "pyproject.toml").decode().splitlines()
+    commits = git("log", "--first-parent", "--reverse", "--format=%H", first + ".." + last).decode().splitlines()
     versions = {}
     previous = None
+    pinned_here = False
     for commit in (original, *commits):
         manifest = tomllib.loads(git("show", commit + ":pyproject.toml").decode("utf8"))
         version = "v" + manifest["project"]["version"]
-        if version == previous:
-            continue
-        require(VERSION.fullmatch(version) and version not in versions, "Invalid version history")
-        pinned = git("rev-parse", "refs/tags/" + version + "^{commit}").decode().strip()
-        require(pinned == commit, f"{version} does not point to the version change")
-        versions[version] = commit
-        previous = version
+        if version != previous:
+            require(previous is None or pinned_here, f"{previous} does not point to a matching commit")
+            require(VERSION.fullmatch(version) and version not in versions, "Invalid version history")
+            versions[version] = git("rev-parse", "refs/tags/" + version + "^{commit}").decode().strip()
+            previous, pinned_here = version, False
+        # The tested commit can follow an unsuccessful candidate with the same manifest version.
+        if versions[version] == commit:
+            pinned_here = True
+    require(pinned_here, f"{previous} does not point to a matching commit")
     require(previous == tag and "v0.1.0" in versions, f"Incomplete history through {tag}")
     return versions
 

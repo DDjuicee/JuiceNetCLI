@@ -113,6 +113,14 @@ jobs:
 
           old, new = version("HEAD^"), version("HEAD")
           if new == old:
+              # A rejected candidate may need a follow-up commit before its first publication.
+              previous = subprocess.check_output([
+                  "git", "describe", "--tags", "--abbrev=0", "--first-parent", "--match", "v[0-9]*", "HEAD^"
+              ], text=True).strip()
+              old = version("refs/tags/" + previous)
+              if previous != "v" + old:
+                  raise SystemExit("Previous release tag and manifest disagree")
+          if new == old:
               print("No version change")
               raise SystemExit(0)
           if tuple(map(int, new.split("."))) <= tuple(map(int, old.split("."))):

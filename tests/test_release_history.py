@@ -25,6 +25,16 @@ class HistoryTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "does not point"):
                 history.releases("v0.2.0")
 
+    def test_release_points_to_the_tested_fix_after_a_failed_candidate(self):
+        first = b'[project]\nversion = "0.1.0"'
+        second = b'[project]\nversion = "0.2.0"'
+        with patch.object(history, "git", side_effect=[b"", b"a\n", b"b\nc\n", first, b"a\n",
+                                                      second, b"c\n", second]):
+            self.assertEqual(history.releases("v0.2.0"), {"v0.1.0": "a", "v0.2.0": "c"})
+        with patch.object(history, "git", side_effect=[b"", b"a\n", b"b\nc\n", first, b"b\n", second]), \
+                self.assertRaisesRegex(SystemExit, "does not point"):
+            history.releases("v0.2.0")
+
     def test_same_version_metadata_change_is_not_a_second_release(self):
         first = b'[project]\nversion = "0.1.0"'
         with patch.object(history, "git", side_effect=[b"", b"a\n", b"b\nc\n", first, b"a\n",

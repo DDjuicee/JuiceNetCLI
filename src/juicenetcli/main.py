@@ -91,9 +91,9 @@ def main() -> int:
     args = parser.parse_args(["start"] if len(sys.argv) == 1 and sys.stdin.isatty() else None)
     if args.action == "check" and args.vlan_range and not 1 <= args.vlan_range[0] <= args.vlan_range[1] <= 4094:
         parser.error("--vlan-range requires 1 <= FIRST <= LAST <= 4094")
-    if args.action == "check" and args.trunk_range:
-        if not 1 <= args.trunk_range[0] <= args.trunk_range[1] <= TRUNK_CASES:
-            parser.error(f"--trunk-range requires 1 <= FIRST <= LAST <= {TRUNK_CASES}")
+    if (args.action == "check" and args.trunk_range
+            and not 1 <= args.trunk_range[0] <= args.trunk_range[1] <= TRUNK_CASES):
+        parser.error(f"--trunk-range requires 1 <= FIRST <= LAST <= {TRUNK_CASES}")
     if args.action == "replay":
         from .replay import inspect_captures
 

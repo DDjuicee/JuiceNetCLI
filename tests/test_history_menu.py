@@ -80,6 +80,12 @@ class HistoryMenuTests(unittest.TestCase):
                 (self.root / self.tag).rename(self.root / candidate)
             self.assertIn("未启动", self.launch("1\n", 1))
 
+    def test_numeric_selection_runs_preflight_without_example_files(self):
+        out = self.launch("1\n14\n0\n", batch=os.name == "nt")
+        self.assertIn(f"JuiceNetCLI {self.tag}  ·  已核对版本和源码", out)
+        self.assertIn("E3004", out)
+        self.assertIn("2/2 个目标通过预演，全程没有写入。", out)
+
     def test_download_probe_requires_all_versions_and_checks_only_selected_output(self):
         choose = runpy.run_path(str(SCRIPTS / "windows_restore.py"))["choose_history"]
         tags = [self.tag, "v0.7.0", "v0.1.0"]
@@ -89,11 +95,20 @@ class HistoryMenuTests(unittest.TestCase):
         manifest.write_text(json.dumps([{"tag": tag} for tag in tags]), encoding="utf8")
         replies = ["6/6", "JuiceNetCLI v0.7.0   /   Offline lab", "default"]
         screens = [f"JuiceNetCLI {tag}  ·  已核对版本和源码\n{reply}" for tag, reply in zip(tags, replies)]
+        demo = "2/2 个目标通过预演，全程没有写入。"
+        screens.extend([f"JuiceNetCLI {self.tag}  ·  已核对版本和源码\n{demo}", screens[-1]])
         results = [subprocess.CompletedProcess([], 0, screen) for screen in screens]
         with patch("subprocess.run", side_effect=results) as run, patch("builtins.print"):
             choose(self.root, self.tag)
             self.assertEqual([call.kwargs["input"] for call in run.call_args_list],
-                             [self.tag + "\n6\n0\n", "v0.7.0\n0\n", "v0.1.0\nshow vlan\n:exit\n"])
+                             [self.tag + "\n6\n0\n", "v0.7.0\n0\n", "v0.1.0\nshow vlan\n:exit\n",
+                              "1\n14\n0\n", "3\nshow vlan\n:exit\n"])
+        for index, stale in ((3, demo + "\n" + screens[0]), (4, screens[1])):
+            wrong = results.copy()
+            wrong[index] = subprocess.CompletedProcess([], 0, stale)
+            with (patch("subprocess.run", side_effect=wrong), patch("builtins.print"),
+                  self.assertRaisesRegex(SystemExit, "Could not run menu choice")):
+                choose(self.root, self.tag)
         old = "6/6\n" + screens[0].splitlines()[0]
         with (
             patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, old)),

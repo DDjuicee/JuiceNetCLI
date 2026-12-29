@@ -47,8 +47,12 @@ class Workspace:
             # Workspace commands such as :use bypass Session.run.
             s.point.ticket = ""
         if command == ":sessions":
-            return "\n".join(f"{'*' if n == self.active else ' '} {n}  {v.mode}  {v.prompt()}"
-                             for n, v in self.sessions.items())
+            rows = []
+            for n, item in self.sessions.items():
+                marker = "*" if n == self.active else " "
+                status = s.tr("  [待确认]", "  [Pending]") if item.pending else ""
+                rows.append(f"{marker} {n}  {item.mode}  {item.prompt()}{status}")
+            return "\n".join(rows)
         if command in (":new cisco", ":new huawei"):
             # SSH forces read-only and preview on the remote device only.
             inherit = s.device.simulation
@@ -70,8 +74,12 @@ class Workspace:
             self.detached = None
             return self.current.summary()
         if command == ":exit":
-            if any(item.pending for item in self.sessions.values()):
-                raise Error("E7003", "pending change", hints=(":sessions", ":discard"))
+            pending = [n for n, item in self.sessions.items() if item.pending]
+            if pending:
+                number = self.active if self.active in pending else pending[0]
+                location = s.tr(f"会话 {number} 有待确认的变更", f"Pending change in session {number}")
+                hints = (":plan", ":discard") if number == self.active else (":sessions", f":use {number}", ":plan")
+                raise Error("E7003", location, hints=hints)
             self.sessions.clear()
             return ""
         if command == ":disconnect" and s.pending:

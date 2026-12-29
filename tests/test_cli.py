@@ -399,6 +399,46 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(edit("\xe0H!\xe0H"), "show vlan!")
         self.assertEqual(list(s.history), original)
 
+    def test_pending_session_marker_and_exit_hint_follow_only_the_live_plans(self):
+        for lang, label in (("zh", "[待确认]"), ("en", "[Pending]")):
+            s = Session(Simulator("cisco"), lang=lang, manual=True)
+            self.addCleanup(s.journal.close)
+            w = Workspace(s)
+            for command in ("en", "conf t", "hostname FutureLab", ":new huawei"):
+                w.send(command)
+            other = w.current
+            plan, code = s.pending, s.code
+            self.assertIsNotNone(plan)
+            self.assertTrue(code)
+            rows = w.send(":sessions").splitlines()
+            self.assertIn(label, rows[0])
+            self.assertNotIn(label, rows[1])
+            self.assertTrue(rows[1].startswith("* 2 "))
+            with self.assertRaisesRegex(Error, "E7003") as blocked:
+                w.send(":exit")
+            detail = blocked.exception.d
+            self.assertEqual(detail.suggestions, (":sessions", ":use 1", ":plan"))
+            for value in (code, "FutureLab"):
+                self.assertNotIn(value, "\n".join(rows) + detail.render(lang, "standard"))
+            self.assertIs(w.current, other)
+            self.assertIs(s.pending, plan)
+            self.assertEqual(s.code, code)
+            for command in ("en", "conf t", "vlan 42"):
+                w.send(command)
+            self.assertEqual(w.send(":sessions").count(label), 2)
+            with self.assertRaisesRegex(Error, "E7003") as active:
+                w.send(":exit")
+            self.assertEqual(active.exception.d.suggestions, (":plan", ":discard"))
+            self.assertIn("2", active.exception.d.root_cause)
+            w.send(":discard")
+            self.assertEqual(w.send(":sessions").count(label), 1)
+            w.send(":use 1")
+            w.send(":discard")
+            self.assertNotIn(label, w.send(":sessions"))
+            self.assertFalse(s.device.trace or other.device.trace)
+            w.send(":exit")
+            self.assertFalse(w.sessions)
+
     def test_live_session_numbers_are_visible_and_complete_without_switching(self):
         s = Session(Simulator("cisco"))
         self.addCleanup(s.journal.close)

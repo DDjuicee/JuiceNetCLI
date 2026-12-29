@@ -85,6 +85,7 @@
 | [v0.30.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.30.1) | 逐个 VLAN 交叉验证两种语法的比对结论 | [4d95af7](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52537966062) |
 | [v0.31.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.31.0) | 逐行解释脚本改了什么、哪些操作被撤销 | [58927ab](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52538832819) |
 | [v0.31.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.31.1) | 混合两种语法验证连续操作和整段恢复 | [437c6c6](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52539792942) |
+| [v0.32.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.0) | 分步学习 Trunk 预演和实际回读 | [0c3db93](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52540695738) |
 
 ### v0.27.1　批量故障和检查点复用
 
@@ -95,6 +96,12 @@
 批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
+
+### v0.32.0　解压后完成两个方向的 Trunk 练习
+
+[发布与恢复检查](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52540695738) 中，四个 Windows 环境各通过 412 项测试和 134 项子测试。四个 Ubuntu 环境各通过 405 项测试和 126 项子测试，跳过 7 项 Windows 专用测试。两种语言的已安装入口分别读取对应目标的练习答案，最后均确认模拟端口仍允许 10、20、30 通过。
+
+Windows 恢复任务重新下载单版 ZIP 与历史合集，核对校验值后从两份解压目录各启动一次 `JuiceNetCLI.cmd`。每次启动都在同一个菜单中完成演示、安装检查和两份 Trunk 练习，核对预演中的目标命令和两次丢弃结果。此外，`Versions.cmd` 逐版打开了 89 个版本。Ubuntu 核对了对应的 89 个标签和 8,584 个归档文件。
 
 ### v0.31.1　安装包双向比对与混合恢复
 

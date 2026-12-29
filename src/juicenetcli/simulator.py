@@ -1,7 +1,6 @@
 """Independent native-command interpreter. No calls to the IR parser or planner."""
 from __future__ import annotations
 
-from copy import deepcopy
 from ipaddress import IPv4Interface, IPv4Network
 from threading import RLock
 
@@ -76,7 +75,7 @@ class Simulator:
     def snapshot(self) -> State:
         if not self.connected:
             raise Error("E2003", "SIM offline")
-        return deepcopy(self.state)
+        return self.state.clone()
 
     def begin(self) -> None:
         self.count = 0

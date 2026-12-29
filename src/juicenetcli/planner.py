@@ -1,7 +1,6 @@
 """Compute a bounded change plan from an observed snapshot. No I/O."""
 from __future__ import annotations
 
-from copy import deepcopy
 from ipaddress import IPv4Address, IPv4Interface
 
 from .drivers import Driver
@@ -40,7 +39,7 @@ def _vlan(plan: Plan, driver: Driver, profile: Profile) -> None:
         old = plan.before.vlans[vid]
         plan.scope = f"vlan {vid}"
         if old != op.value:
-            state = deepcopy(plan.before)
+            state = plan.before.clone()
             state.vlans[vid] = str(op.value)
             plan.steps.append(Step(driver.name(str(op.value)), (driver.name(old),), state))
         return
@@ -57,7 +56,7 @@ def _vlan(plan: Plan, driver: Driver, profile: Profile) -> None:
         exists = vid in plan.after.vlans
         if create == exists:
             continue
-        state = deepcopy(plan.after)
+        state = plan.after.clone()
         inverse = (driver.vlan(vid, not create),)
         checks = ()
         if create:
@@ -70,7 +69,7 @@ def _vlan(plan: Plan, driver: Driver, profile: Profile) -> None:
             name = state.vlans.pop(vid)
             if name:
                 require(profile, "vlan_name")
-                recreated = deepcopy(state)
+                recreated = state.clone()
                 recreated.vlans[vid] = ""
                 checks = (InverseCheck(recreated, f"vlan {vid}", "vlan_name"),)
                 inverse += (driver.name(name),)
@@ -101,7 +100,7 @@ def _trunk(plan: Plan, driver: Driver, profile: Profile, p: Port) -> None:
         plan.notes.append("W3003 · transient superset / check isolation")
     for adding, delta in ((True, add), (False, remove)):
         for ids in driver.allowed_batches(delta):
-            state = deepcopy(plan.after)
+            state = plan.after.clone()
             q = state.ports[op.target]
             q.allowed = q.allowed | ids if adding else q.allowed - ids
             command = driver.allowed(adding, ids)
@@ -184,7 +183,7 @@ def _interface(plan: Plan, driver: Driver, profile: Profile) -> None:
     if prop == "enabled" and not value:
         plan.risk = "high"
         _guard_routes(plan, p)
-    state = deepcopy(plan.before)
+    state = plan.before.clone()
     setattr(state.ports[op.target], prop, value)
     plan.steps.append(Step(driver.port(prop, value), (driver.port(prop, old),), state))
 
@@ -210,7 +209,7 @@ def _route(plan: Plan, driver: Driver) -> None:
                 break
         else:
             raise Error("E3004", f"next-hop {hop}", hints=("configure connected L3 interface first",))
-    state = deepcopy(plan.before)
+    state = plan.before.clone()
     (state.routes.add if create else state.routes.remove)(route)
     plan.notes.append("W3005 · local static route only / preference and forwarding not verified")
     plan.steps.append(Step(driver.route(*route, create), (driver.route(*route, not create),), state))
@@ -222,7 +221,7 @@ def plan_change(profile: Profile, state: State, op: Intent) -> Plan:
     if profile.mechanism != "immediate":
         raise Error("E3003", f"activation = {profile.mechanism}")
     driver = Driver(profile.vendor)
-    plan = Plan(op, deepcopy(state), risk="medium")
+    plan = Plan(op, state.clone(), risk="medium")
     if op.resource == "vlan":
         _vlan(plan, driver, profile)
     elif op.resource == "interface":
@@ -231,7 +230,7 @@ def plan_change(profile: Profile, state: State, op: Intent) -> Plan:
         _route(plan, driver)
     elif op.resource == "device" and op.prop == "hostname":
         if state.hostname != op.value:
-            after = deepcopy(state)
+            after = state.clone()
             after.hostname = str(op.value)
             plan.steps.append(Step(driver.hostname(after.hostname), (driver.hostname(state.hostname),), after))
     else:

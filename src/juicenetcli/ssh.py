@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import re
 import subprocess
-from copy import deepcopy
 from ipaddress import IPv6Address
 from pathlib import Path
 from typing import Protocol
@@ -270,7 +269,7 @@ class Remote:
                     raise
 
     def snapshot(self) -> State:
-        return deepcopy(self.state)
+        return self.state.clone()
 
     def _expire(self) -> None:
         self.connected = False

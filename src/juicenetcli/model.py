@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from ipaddress import IPv4Interface
 from typing import Literal
@@ -70,6 +70,11 @@ class State:
     ports: dict[str, Port] = field(default_factory=dict)
     vlans: dict[int, str] = field(default_factory=dict)
     routes: set[tuple[str, str]] = field(default_factory=set)
+
+    def clone(self) -> State:
+        """Copy all mutable state. Port memberships are immutable and can be shared."""
+        ports = {name: replace(port, allowed=frozenset(port.allowed)) for name, port in self.ports.items()}
+        return replace(self, ports=ports, vlans=self.vlans.copy(), routes=self.routes.copy())
 
 
 @dataclass

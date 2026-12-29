@@ -1,6 +1,5 @@
 """Exhaustive, reproducible transitions for the five VLANs in the offline Trunk lab."""
 from contextlib import closing
-from copy import deepcopy
 
 from .audit import Journal
 from .errors import Error
@@ -47,7 +46,7 @@ def _exercise(index: int, syntax: Vendor, target: Vendor) -> None:
     device = Simulator(target, trunk=True)
     device.state.ports[port].allowed = old
     baseline = device.snapshot()
-    changed = deepcopy(baseline)
+    changed = baseline.clone()
     changed.ports[port].allowed = new
     if syntax == "cisco":
         commands = ["switchport trunk allowed vlan " + (",".join(map(str, sorted(new))) or "none")]

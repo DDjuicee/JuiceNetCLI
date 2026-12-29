@@ -99,7 +99,12 @@ def rollback(device: Writable, plan: Plan) -> None:
             if exc.d.error_code.startswith("E2") or exc.d.error_code == "E6003":
                 raise _uncertain(exc)
             err = Error("E6002", exc.d.error_code)
-            err.d.configuration_state = "changed" if device.snapshot() == plan.after else "partial"
+            try:
+                observed = device.snapshot()
+            except (Error, KeyboardInterrupt) as read_error:
+                # A second failure cannot prove that the inverse made no changes.
+                raise _uncertain(err) from read_error
+            err.d.configuration_state = "changed" if observed == plan.after else "partial"
             err.d.rollback_state = "failed"
             raise err from exc
 

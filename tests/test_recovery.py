@@ -350,6 +350,57 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(len(self.d.trace), count)
         self.assertIsNone(self.s.pending)
 
+    def test_failed_undo_and_failed_diagnostic_read_never_reopen_writes(self):
+        for restore in (False, True):
+            for interrupt in (False, True):
+                with self.subTest(restore=restore, interrupt=interrupt):
+                    self.check_failed_undo_read(restore, interrupt)
+
+    def check_failed_undo_read(self, restore, interrupt):
+        device = Simulator("cisco")
+        session = Session(device, "huawei")
+        self.addCleanup(session.journal.close)
+        for cmd in ("sys", "vlan 200", "name Blue", "quit", ":checkpoint", "undo vlan 200"):
+            session.run(cmd)
+        session.run(":apply " + session.code)
+        command = ":rollback"
+        if restore:
+            session.run(":restore preview")
+            command = ":restore " + session.point.ticket
+        execute, snapshot = device.execute, device.snapshot
+        missed = []
+
+        def reject_name(cmd, *, compensating=False):
+            if compensating and cmd == "name Blue":
+                missed.append(True)
+                raise Error("E5002")
+            return execute(cmd, compensating=compensating)
+
+        def read():
+            if missed:
+                missed.pop()
+                if interrupt:
+                    raise KeyboardInterrupt
+                raise Error("E2003")
+            return snapshot()
+
+        with (patch.object(device, "execute", reject_name), patch.object(device, "snapshot", read),
+              self.assertRaisesRegex(Error, "E6002") as failure):
+            session.run(command)
+        diagnostic = failure.exception.d
+        self.assertEqual((diagnostic.configuration_state, diagnostic.rollback_state),
+                         ("unknown", "unconfirmed"))
+        self.assertEqual(device.snapshot().vlans[200], "")
+        self.assertIsNone(session.expected)
+        self.assertIsNotNone(session.failed_undo)
+        self.assertTrue(session.recovery_failed)
+        self.assertEqual(session.point.depth, 1)
+        trace = device.trace.copy()
+        for refused in ("vlan 201", ":rollback", ":restore preview"):
+            with self.assertRaisesRegex(Error, "E7001"):
+                session.run(refused)
+        self.assertEqual(trace, device.trace)
+
     def test_deleted_name_recovered(self):
         s = Session(Simulator("cisco"), "huawei")
         for cmd in ("sys", "vlan 200", "name group200", "quit", "undo vlan 200"):

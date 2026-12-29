@@ -283,8 +283,8 @@ jobs:
               if [[ "$tag" == v0.17.9 && "$tag" != "${VERSIONS%% *}" ]]; then exit 0; fi
               test -f "$wheel"
               sha256sum "$wheel" | grep -Fx -f - SHA256SUMS.txt
-              python -I -m venv install
-              export PATH="$PWD/install/bin:$PATH"
+              python -I -m venv "$RUNNER_TEMP/.venv-${tag#v}"
+              export PATH="$RUNNER_TEMP/.venv-${tag#v}/bin:$PATH"
               python -I -m pip install --no-index --no-deps --disable-pip-version-check "./$wheel"
               python -I -m pip check
               mkdir empty
@@ -299,6 +299,18 @@ jobs:
               jncli demo --simple --vendor huawei
               echo "Verified offline installation of $wheel"
             )
+          done
+          current=${VERSIONS%% *}
+          for tag in $VERSIONS "$current"; do
+            if [[ "$tag" == v0.17.9 ]]; then continue; fi
+            bin="$RUNNER_TEMP/.venv-${tag#v}/bin"
+            cd "$RUNNER_TEMP/$tag/empty"
+            test "$("$bin/jncli" --version)" = "JuiceNetCLI ${tag#v}"
+            test "$("$bin/juicenetcli" --version)" = "JuiceNetCLI ${tag#v}"
+            if test -f "$RUNNER_TEMP/$tag/JuiceNetCLI-$tag/src/juicenetcli/doctor.py"; then
+              "$bin/jncli" doctor --require-metadata --json
+            fi
+            echo "Switched offline environment to $tag"
           done
       - name: Verify each numbered release in the downloaded history
         run: |

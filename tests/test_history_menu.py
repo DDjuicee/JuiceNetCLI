@@ -105,6 +105,31 @@ class HistoryMenuTests(unittest.TestCase):
             choose(self.root, self.tag)
         launch.assert_not_called()
 
+    def test_history_launcher_checks_both_entry_files_before_python(self):
+        source = (self.root / "Versions.cmd").read_text("utf8")
+        guard = source.index("for %%F in (versions.py versions.json)")
+        self.assertLess(guard, source.index("python.exe"))
+        self.assertIn('if "%%~zF"=="0" goto incomplete', source)
+
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_windows_history_launcher_never_succeeds_with_an_empty_entry_file(self):
+        for name in ("versions.py", "versions.json"):
+            path = self.root / name
+            content = path.read_bytes()
+            for missing in (True, False):
+                with self.subTest(name=name, missing=missing):
+                    if missing:
+                        path.unlink()
+                    else:
+                        path.write_bytes(b"")
+                    try:
+                        out = self.launch("\n", status=1, batch=True)
+                        self.assertIn("Extract the complete history ZIP", out)
+                        self.assertNotIn("已核对版本和源码", out)
+                    finally:
+                        path.write_bytes(content)
+        self.assertIn("6/6", self.launch(self.tag + "\n6\n0\n", batch=True))
+
     @unittest.skipUnless(os.name == "nt", "Windows launcher")
     def test_windows_batch_starts_the_selected_tag(self):
         out = self.launch(self.tag + "\n6\n0\n", batch=True)

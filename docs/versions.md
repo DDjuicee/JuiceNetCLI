@@ -19,13 +19,17 @@
 ## Windows 上使用旧版
 
 1. 打开 [GitHub 版本列表](https://github.com/DDjuicee/JuiceNetCLI/releases)，按功能名称选择版本。预览版标有 Pre-release。
-2. 在该版本的 Assets 下下载文件名以 `JuiceNetCLI-v` 开头的 ZIP，解压到一个新文件夹。保留当前版本的文件夹。
+2. 在 Assets 下选择 `JuiceNetCLI-vX.Y.Z.zip`，将 X.Y.Z 换为要使用的版本号。解压到新文件夹并保留当前版本。名称以 `-history.zip` 结尾的是多版本合集，启动入口见上节。
 3. 双击新文件夹中的 `JuiceNetCLI.cmd`，核对菜单第一行的版本号。需要 Python 3.11 或更高版本。以后要换回来，打开原文件夹即可。
 4. 从 v0.8.0 起，在菜单选 6 做离线自检，确认显示 `6/6`。v0.2.0 到 v0.7.0 可用菜单 1 和 2 检查两个方向的模拟演示。
 
 从 v0.24.0 起，选 9 还能核对当前 Python 中可见的安装记录。用 ZIP 打开历史版本时，程序可能提示已安装的版本不同。先看菜单首行，确认正在运行的版本。要避免多个版本互相影响，可在新的虚拟环境中安装指定版本的 wheel，再运行 `jncli doctor --require-metadata`。
 
 从 v0.24.1 起，Windows 启动器发现程序模块缺失或大小为零时会提示重新解压。请保留原来的文件夹，完整解压到另一个目录。若仍提示有缺失，请核对 ZIP 的 SHA-256 后再试。
+
+从 v0.25.6 开始，合集里的 `Versions.cmd` 会检查 `versions.py` 和 `versions.json` 是否存在且非空。出现 `Missing history files` 时，请重新核对下载并完整解压，避免把不同版本的文件拼在一起。
+
+如果使用 wheel，建议把每版安装到各自的 `.venv-X.Y.Z` 目录。Windows 在下载目录中运行 `.\.venv-X.Y.Z\Scripts\jncli.exe --version` 核对版本号，再将 `--version` 换成 `start`。切换版本只需改用另一个目录的程序，无需卸载。wheel 不含 ZIP 中的 Windows 启动器或示例目录。
 
 切换的是程序代码，不会撤销设备上的配置或还原本地审计数据。模拟练习退出后不会保存进度。
 

@@ -1,8 +1,11 @@
 @echo off
 setlocal DisableDelayedExpansion
 cd /d "%~dp0" || exit /b 1
-if not exist versions.py goto incomplete
-if not exist versions.json goto incomplete
+for %%F in (versions.py versions.json) do (
+    if not exist "%%F" goto incomplete
+    if exist "%%F\" goto incomplete
+    if "%%~zF"=="0" goto incomplete
+)
 if not exist ".venv\Scripts\python.exe" goto systempython
 ".venv\Scripts\python.exe" -I -S -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
 if errorlevel 1 goto systempython

@@ -70,7 +70,7 @@ def main() -> None:
         choose_history(extracted, tag)
         clean = root / "empty"
         clean.mkdir()
-        scripts = root / "venv" / "Scripts"
+        scripts = root / f".venv-{version}" / "Scripts"
         subprocess.run([sys.executable, "-I", "-m", "venv", scripts.parent],
                        cwd=clean, timeout=120, check=True)
         subprocess.run([scripts / "python.exe", "-I", "-m", "pip", "install", "--no-index",

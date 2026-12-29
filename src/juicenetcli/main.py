@@ -48,6 +48,10 @@ def arguments() -> argparse.ArgumentParser:
     preflight.add_argument("--dry-run", action="store_true", help="Check cumulative previews only")
     preflight.add_argument("--lang", choices=("zh", "en"), default="zh")
     preflight.add_argument("--json", action="store_true", help="Output counts and diagnostics without input text")
+    suite = sub.add_parser("replay-suite", help="Check both vendors' plain and paged captures offline")
+    suite.add_argument("directory", type=Path, help="Directory with the ten sanitized replay files")
+    suite.add_argument("--json", action="store_true", help="Print a machine-readable offline report")
+    suite.add_argument("--lang", choices=("zh", "en"), default="zh")
     replay = sub.add_parser("replay", help="Check sanitized UTF-8 outputs offline and print JSON")
     replay.add_argument("--vendor", choices=("cisco", "huawei"), required=True, help="Expected vendor")
     replay.add_argument("--version-file", type=Path, required=True, help="Version output")
@@ -120,6 +124,10 @@ def main() -> int:
         if (args.action in ("simulate", "connect", "start") and not getattr(args, "file", None)
                 and hasattr(sys.stdin, "reconfigure") and not sys.stdin.isatty()):
             sys.stdin.reconfigure(encoding="utf-8-sig", errors="strict", newline=None)
+        if args.action == "replay-suite":
+            from .suite import run_suite
+
+            return run_suite(args.directory, lang=lang, as_json=args.json)
         if args.action == "preflight":
             from .preflight import MAX_FILES, run_preflight
 

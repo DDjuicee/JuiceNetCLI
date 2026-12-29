@@ -2,6 +2,27 @@
 
 只检查文本能否解析时，一份少了最后一行的接口摘要也可能通过。`jncli replay --expect-file` 会把每个解析结果和实验人员独立确认的记录比对。以下示例全部使用合成数据。
 
+## 一条命令核对四份摘要
+
+```sh
+jncli replay-suite examples/replay
+jncli replay-suite examples/replay --json
+```
+
+命令只读取指定目录里的 10 个固定文件。准备自己的样本时请新建目录，使用 UTF-8，先在本地脱敏，不要将真实回显提交到仓库。
+
+| 样本 | Cisco IOS | Huawei VRP |
+| --- | --- | --- |
+| 版本 | `cisco-version.txt` | `huawei-version.txt` |
+| 普通摘要 | `cisco-brief.txt` | `huawei-brief.txt` |
+| 分页摘要 | `cisco-paged.txt` | `huawei-paged.txt` |
+| 配置片段 | `cisco-config.txt` | `huawei-config.txt` |
+| 独立清单 | `cisco-expect.json` | `huawei-expect.json` |
+
+每个厂商的两种摘要须来自相同的设备状态，并共用一份独立确认的清单、版本回显和配置片段。每个文件最多 2 MiB。清单必须包含配置投影，解析失败时不会退回宽松检查。某项失败后仍会继续其他项。只检查单台设备或没有分页样本时，使用下文的 `replay` 命令。
+
+全部通过返回 0。任一项失败返回 1，先查看该项的阶段、错误编号和行号。JSON 字段 `cases` 按 Cisco 普通、Cisco 分页、华为普通、华为分页排列，`comparison` 记录差异字段及序号。报告不含路径、地址、配置原文或设备名。内置示例是合成数据，检查程序不会验证采集来源，也不会独立认证硬件。
+
 ## 哪些接口摘要需要重新采集
 
 表头里的两个状态字段都可能出现 `up` 或 `down`。如果把它们的列顺序颠倒，单看数据行无法发现。检查器会核对 IOS 和 VRP 各自的表头。遇到无法识别的表头时，该行和后续无法可靠定位的记录都在拒绝范围内。不要通过删除异常表头让样本通过。

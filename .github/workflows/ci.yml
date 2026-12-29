@@ -62,6 +62,8 @@ jobs:
         working-directory: ${{ runner.temp }}
       - run: juicenetcli demo --simple --vendor huawei
         working-directory: ${{ runner.temp }}
+      - name: Check the complete offline replay suite from the installed wheel
+        run: jncli replay-suite examples/replay --json
       - name: Check synthetic IOS output with the installed wheel
         run: >-
           jncli replay --vendor cisco

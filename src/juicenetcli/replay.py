@@ -1,5 +1,6 @@
 """Offline checks for sanitized CLI captures. No transport, journal or raw output."""
 from bisect import bisect_left
+from collections.abc import Callable
 from pathlib import Path
 
 from .capture import CaptureError, separate_pages
@@ -27,7 +28,8 @@ def _read_text(path: Path) -> str:
 
 
 def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | None = None,
-                     expect: Path | None = None, *, paged_brief: bool = False) -> dict:
+                     expect: Path | None = None, *, paged_brief: bool = False,
+                     reader: Callable[[Path], str] = _read_text) -> dict:
     """Describe parsing evidence only. No file names, addresses, hostnames or device text."""
     commands = QUERIES[vendor]
     result = {
@@ -40,9 +42,9 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
     try:
         if paged_brief and expect is None:
             raise Error("E1003")
-        expected = parse_expected(_read_text(expect), vendor, config is not None) if expect else None
+        expected = parse_expected(reader(expect), vendor, config is not None) if expect else None
         stage = "version"
-        profile = identify(checked_output(commands["version"], _read_text(version)))
+        profile = identify(checked_output(commands["version"], reader(version)))
         model_known = profile.model != "unknown"
         version_known = not profile.os_version.endswith(" unknown")
         result.update(vendor=profile.vendor, model_known=model_known, version_known=version_known)
@@ -50,7 +52,7 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
             raise Error("E3003")
 
         stage = "brief"
-        raw = _read_text(brief)
+        raw = reader(brief)
         if paged_brief:
             raw, breaks = separate_pages(raw)
             result["pages"] = len(breaks) + 1
@@ -65,7 +67,7 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
         projection = None
         if config is not None:
             stage = "config"
-            lines = config_lines(checked_output(commands["config"], _read_text(config)))
+            lines = config_lines(checked_output(commands["config"], reader(config)))
             projection = [line.strip() for line in lines]
             result["hostname_unique"] = unique_hostname("\n".join(projection), vendor) is not None
             if not result["hostname_unique"]:

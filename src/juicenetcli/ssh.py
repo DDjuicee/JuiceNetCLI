@@ -226,7 +226,7 @@ _CONFIG_LINE = re.compile(
     r"(?:switchport mode|port link-type) (?:trunk|access)|"
     r"(?:vlan|switchport access vlan|port default vlan|switchport trunk native vlan|"
     r"port trunk pvid vlan) (?P<single>[0-9]{1,4})|"
-    r"switchport trunk allowed vlan (?:all|none|(?:(?:add|remove) )?(?P<ios>[0-9,-]+))|"
+    r"switchport trunk allowed vlan (?:all|none|(?:(?:add|remove|except) )?(?P<ios>[0-9,-]+))|"
     r"(?:undo )?port trunk allow-pass vlan (?P<vrp>[0-9]+(?: (?:to )?[0-9]+)*))")
 
 

@@ -33,6 +33,16 @@ def _delta(vendor: Vendor, add: frozenset[int], remove: frozenset[int]) -> list[
             for prefix, delta in zip(prefixes, (add, remove)) if delta]
 
 
+def _exclusions(keep: frozenset[int]) -> str:
+    """Independently express the gaps between the five possible lab members."""
+    first, gaps = 1, []
+    for member in [*sorted(keep), 4095]:
+        if first < member:
+            gaps.append(str(first) if first + 1 == member else f"{first}-{member-1}")
+        first = member + 1
+    return "switchport trunk allowed vlan except " + ",".join(gaps)
+
+
 def _exercise(index: int, syntax: Vendor, target: Vendor) -> None:
     old, new = transition(index)
     add, remove = new - old, old - new
@@ -50,6 +60,13 @@ def _exercise(index: int, syntax: Vendor, target: Vendor) -> None:
         commands = _delta("huawei", new, frozenset(VLANS) - new)
 
     with closing(Journal()) as log:
+        if syntax == "cisco":
+            candidate = Session(device, syntax, dry_run=True, journal=log)
+            for cmd in ("en", "conf t", "int " + port, _exclusions(new)):
+                candidate.run(cmd)
+            require(candidate.effective() == changed and candidate.last is not None)
+            require([step.command for step in candidate.last.steps] == expected)
+            require(device.snapshot() == baseline and not device.trace and candidate.pending is None)
         s = Session(device, syntax, journal=log)
         for cmd in (("en", "conf t") if syntax == "cisco" else ("system-view",)):
             s.run(cmd)

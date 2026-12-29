@@ -13,6 +13,47 @@ class TrunkBatchTests(unittest.TestCase):
     current = frozenset(range(1000, 1210, 2))
     target = frozenset(range(1001, 1211, 2))
 
+    def test_except_replaces_from_full_universe_with_normal_guardrails(self):
+        for vendor, suffix in (("cisco", "Gi0/2"), ("huawei", "GE0/0/2")):
+            lab = Simulator(vendor, trunk=True)
+            s = Session(lab, "cisco")
+            self.addCleanup(s.journal.close)
+            original = lab.snapshot()
+            for line in ("en", "conf t", "int " + suffix):
+                s.run(line)
+            with self.assertRaisesRegex(Error, "E3004"):
+                s.run("sw tr al vl except 20,30")
+            self.assertEqual(lab.trace, [])
+            self.assertEqual(s.complete("sw tr al vl ex"), ["except"])
+            command = "sw tr al vl EXCEPT 1-9,11-39,41-4094"
+            s.run(command)
+            self.assertTrue(s.pending)
+            self.assertEqual(s.pending.risk, "high")
+            self.assertEqual(lab.snapshot(), original)
+            s.run(":apply " + s.code)
+            s.run(":verify")
+            self.assertEqual(lab.snapshot().ports[s.ctx.target].allowed, {10, 40})
+            trace = list(lab.trace)
+            self.assertEqual(len(trace), 2)
+            s.run(command)
+            self.assertIsNone(s.pending)
+            self.assertEqual(lab.trace, trace)
+            s.run(":rollback")
+            self.assertEqual(lab.snapshot(), original)
+
+    def test_exclusion_errors_point_to_the_original_input_and_never_accept_keywords(self):
+        ctx = Context("cisco", "interface", "Gi0/2")
+        for tail in ("all", "none", "add 10", "", "3-2", "-1", "4095", "10,,11"):
+            with self.assertRaisesRegex(Error, "E1003"):
+                parse("sw tr al vl except " + tail, ctx)
+        text = "sw tr al vl EXCEPT   10,20,5000,40"
+        with self.assertRaisesRegex(Error, "E1003") as error:
+            parse(text, ctx)
+        self.assertEqual(text[slice(*error.exception.d.source_span)], "5000")
+        self.assertEqual(parse("sw tr al vl except 1-4094", ctx).value, frozenset())
+        op = parse("sw tr al vl except 10,20-21", ctx)
+        self.assertEqual((op.action, op.value), ("replace", ALL - {10, 20, 21}))
+
     def test_cisco_default_all_repeated_in_both_syntaxes_only_reads_back(self):
         for syntax, lines, repeated in (
             ("cisco", ("en", "conf t", "int Gi0/1", "switchport mode trunk"),

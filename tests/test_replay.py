@@ -546,6 +546,20 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(result["rejected_lines"], [1])
         self.assertNotIn("comparison", result)
 
+    def test_cisco_trunk_exclusions_are_compared_and_cannot_be_truncated(self):
+        data = self.expected()
+        cmd = "switchport trunk allowed vlan except 10,20-30"
+        data["config"] += ["interface GigabitEthernet0/1", cmd]
+        ref = self.path.with_suffix(".json")
+        ref.write_text(json.dumps(data), encoding="utf8")
+        block = "\n".join(data["config"])
+        self.path.write_text(block, encoding="utf8")
+        self.check(config=self.path, expect=ref)
+        for suffix in ("", "none", "all", "30-20", "20,5000", "10,20-30\n,40"):
+            self.path.write_text(block.removesuffix("10,20-30") + suffix, encoding="utf8")
+            report = self.check(config=self.path, expect=ref, error="E4002")
+            self.assertEqual(report["reason"], "invalid_config_line")
+
     def test_replay_never_loses_a_wrapped_trunk_list_tail(self):
         for vendor, command, tail in (
             ("huawei", "port trunk allow-pass vlan 10 20", "30 40"),

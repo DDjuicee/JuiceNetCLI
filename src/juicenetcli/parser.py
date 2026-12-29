@@ -103,14 +103,14 @@ def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> lis
             results.add(words[len(tokens)-1])
         elif len(tokens) == len(words)+1:
             opts = {"port": ports, "mode": ["access", "trunk"],
-                    "list": ["add", "remove", "all", "none", "<vlans>"]}.get(
+                    "list": ["add", "remove", "except", "all", "none", "<vlans>"]}.get(
                         rule.arg, [f"<{rule.arg}>" if rule.arg else "<cr>"])
             results.update(v for v in opts if v.lower().startswith(tokens[-1]))
             if rule.arg == "port" and tokens[-1]:
                 present = set(ports)
                 results.update(name for alias, name in profile.aliases.items()
                                if alias.casefold().startswith(tokens[-1]) and name in present)
-        elif rule.arg == "list" and tokens[len(words)] in ("add", "remove"):
+        elif rule.arg == "list" and tokens[len(words)] in ("add", "remove", "except"):
             results.add("<vlans>")
     return sorted(results)
 
@@ -296,7 +296,7 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
     if arg in ("list", "vlans"):
         action = "replace" if key == "allowed" else key
         offset = 0
-        if c and parts[0].lower() in ("add", "remove"):
+        if c and parts[0].lower() in ("add", "remove", "except"):
             action = parts.pop(0).lower()
             if parts:
                 offset = len(value) - len(value.split(None, 1)[1])
@@ -304,6 +304,12 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
             raise ValueError("VLAN list")
         if c and action == "replace" and len(parts) == 1 and parts[0].lower() == "none":
             ids = frozenset()
+        elif action == "except":
+            # IOS exclusion starts from the full ID space, never the current permit list.
+            if parts[0].lower() == "all":
+                raise _InvalidField("VLAN list", offset, parts[0])
+            ids = ALL - vlan_set(value[offset:], True, offset=offset)
+            action = "replace"
         else:
             ids = vlan_set(value[offset:], c, offset=offset)
         return Intent(action, "interface", "allowed", ids, ctx.target, preconditions=("trunk",))

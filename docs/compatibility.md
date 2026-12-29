@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.29.0 兼容性矩阵
+# JuiceNetCLI 0.30.0 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -22,6 +22,7 @@
 | switchport trunk allowed vlan add 40 | port trunk allow-pass vlan 40 | add allowed | L3 / 中 | Trunk，比较完整集合 | 通过 | 未测 | 需核对厂商默认放行集合 |
 | switchport trunk allowed vlan remove 20,30 | undo port trunk allow-pass vlan 20 30 | remove allowed | L3 / 高 | Trunk，回读并支持反向补偿 | 通过 | 未测 | 影响业务流量 |
 | switchport trunk allowed vlan 10,40 | 先 add 40，后 undo 20 30，具体取决于原列表 | replace allowed | L3 / 高或中 | 单向，原列表 10、20、30，验证精确集合 | 通过 | 未测 | 有移除时高风险，临时扩大集合 |
+| switchport trunk allowed vlan except 1-9,11-39,41-4094 | 计算出 10、40 后按目标增删 | replace allowed | L3 / 高或中 | 以 1 至 4094 为全集，依赖新增 VLAN 清单 | 通过 | 未测 | 不等同于删除指定成员 |
 | switchport trunk native vlan 10 | port trunk pvid vlan 10 | set native | L3 / 高 | VLAN 已创建且放行，回读 PVID | 通过 | 未测 | 未验证标签策略及对端 |
 | description Lab | description Lab | set description | L1 / 中 | 接口视图，回读内容 | 通过 | 未测 | 最多 80 个可打印字符。允许 snmp-server-lab 和完整的 token-lab 标签，拒绝敏感赋值 |
 | shutdown / no shutdown | shutdown / undo shutdown | set enabled | L1 / 高或中 | 关闭需确认，核对管理状态 | 通过 | 未测 | 保护管理接口。静态路由依赖的端口拒绝关闭 |
@@ -45,6 +46,8 @@
 
 - `replay` 与 SSH 复用版本识别、回显检查、接口摘要和设备名解析。内置 IOS 与 VRP 文本均为合成样本。可识别 `10GE1/0/1`、`100GE1/0/2` 形式的接口名，仍须存在于目标清单中，不推断端口硬件能力。
 - 地址摘要的重复、残缺、被脱敏或无法识别名称的数据行会让清单保持 UNKNOWN。显式脚本查询失败时返回非零状态，交互模式保留可解析的行和警告。
+排除列表的语法对照 [Cisco Catalyst 9200 IOS XE 17.18 VLAN 指南](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9200/software/release/17-18/configuration_guide/vlan/b_1718_vlan_9200_cg.pdf#page=62)。模拟器按 1 到 4094 的补集解释，集合定义另见 [Cisco VLAN 命令说明](https://www.cisco.com/c/en/us/td/docs/switches/campus-lan-switches-access/Catalyst-1200-and-1300-Switches/cli/C1300-cli/vlan-commands.html)。两份资料涉及不同产品，不能据此认定具体实机的可用范围和保留编号。
+
 - Cisco 模拟端口初始允许集合包括全部编号。保留原有成员时无需对应的 VLAN 对象。例如重复执行 `switchport trunk allowed vlan all` 只回读。移除成员仍需确认，普通命令重新加入时需要先创建该 VLAN。回滚则按此前验证的原始允许集合恢复。
 - Trunk 替换测试覆盖两个目标上 5 个实验 VLAN 的全部 32 种子集，包括空集和原集合。逐项核对最终集合、重复执行不下发命令，以及发生变更后回滚到原状态。
 

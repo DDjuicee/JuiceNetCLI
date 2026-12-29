@@ -177,6 +177,8 @@ jobs:
               "\n\n离线保留历次版本可下载 JuiceNetCLI-v" + new +
               "-history.zip。完整解压后双击 Versions.cmd，输入编号或版本号。"
               "\n\n这是隔离实验用的预览版。更换版本不会撤销设备配置。"
+              "\n\n[查看本版测试和下载恢复进度](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/" +
+              os.environ["GITHUB_RUN_ID"] + ")。发布后还会重新下载并核对文件。"
               "\n\nGit 备份包含此版本的完整提交历史。提交号为 " + os.environ["GITHUB_SHA"] + "。\n",
               encoding="utf-8")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:

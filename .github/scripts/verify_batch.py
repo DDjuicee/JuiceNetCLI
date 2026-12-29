@@ -81,6 +81,8 @@ def compare():
 
 
 def cycle(session, baseline, number):
+    from juicenetcli.errors import Error
+
     device = session.device
     ios = session.ctx.syntax == "cisco"
     vlan = 2 + number % 4093
@@ -99,10 +101,25 @@ def cycle(session, baseline, number):
     writes = len(device.trace)
     session.run(group)
     session.run(":restore preview")
+    stale = session.point.ticket
+    require(bool(stale), f"No confirmation at {number}")
+    report = session.run("do show vlan" if ios else "display vlan")
+    require([str(vlan), name, port] in [row.split() for row in report.splitlines()],
+            f"Missing access member at {number}")
+    try:
+        session.run(":restore " + stale)
+    except Error as exc:
+        require(exc.d.error_code == "E7003", f"Unexpected stale confirmation result at {number}")
+    else:
+        raise RuntimeError(f"Expired confirmation accepted at {number}")
     require(device.snapshot() == configured and len(device.trace) == writes and session.point.depth == 4,
             f"Preview or no-op drift at {number}")
+    session.run(":restore preview")
     session.run(":restore " + session.point.ticket)
     session.run(":verify")
+    report = session.run("show vlan" if ios else "display vlan")
+    rows = [line.split() for line in report.splitlines() if line.lstrip()[:1].isdigit()]
+    require(rows == [["1", "default", port + ",", port[:-1] + "2"]], f"Stale restored VLAN view at {number}")
     require(device.snapshot() == baseline and not session.undos and not session.blocked and
             session.point.depth == 0 and session.ctx.view == "user" and len(session.history) <= 100,
             f"Recovery mismatch at {number}")
@@ -148,6 +165,7 @@ def endurance(minutes):
             break
     print(json.dumps({"pid": os.getpid(), "duration_seconds": round(time.monotonic() - start, 2),
                       "verified_cycles": rounds * 4, "verified_changes": rounds * 16,
+                      "expired_confirmations_rejected": rounds * 4,
                       "retained_sessions": len(sessions), "events": counts}), flush=True)
 
 

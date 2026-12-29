@@ -25,6 +25,35 @@
 | [v0.17.7](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.7) | 首行残缺的清单 | [6b3d898](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52441879456) |
 | [v0.17.8](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.8) | 接口广播地址拦截 | [5ce8507](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52442332530) |
 | [v0.17.9](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.9) | Windows 启动与备用终端 | [0effa27](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52442723655) |
+| [v0.18.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.18.0) | 提供可直接离线安装的发布包 | [150ec5f](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52443111255) |
+| [v0.18.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.18.1) | 模拟器异常断开后先选会话 | [771cb78](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52472193994) |
+| [v0.18.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.18.2) | 按实际差量校验 Trunk 允许列表 | [05957b6](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52472610534) |
+| [v0.18.3](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.18.3) | 让管道与文件一致读取 UTF-8 脚本 | [6abe4a3](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52473603440) |
+| [v0.18.4](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.18.4) | 避免解压版误用其他安装版本 | [e8edfec](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52474093451) |
+| [v0.18.5](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.18.5) | 补齐中英文混排的敏感字段保护 | [aec2c6c](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52474522686) |
+| [v0.18.6](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.18.6) | 回放拒绝残缺的配置命令 | [af7f813](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52474976907) |
+| [v0.18.7](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.18.7) | 定位分页摘要中未通过的页 | [40d9fc3](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52475551965) |
+| [v0.18.8](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.18.8) | 补齐重定向脚本和菜单的输入检查 | [e345a30](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52475948014) |
+| [v0.18.9](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.18.9) | 拒绝把旧计划当作本次验证结果 | [81c64fa](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52476427854) |
+| [v0.19.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.19.0) | 一条命令批量验收双厂商离线样本 | [235a565](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52476921245) |
+| [v0.19.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.19.1) | 定位可选终端测试的间歇超时 | [f1d6f86](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52477311356) |
+| [v0.19.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.19.2) | 区分写入失败和撤销失败 | [9409009](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52477804745) |
+| [v0.20.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.20.0) | 带提示的双向分步练习 | [eec5846](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52478238739) |
+| [v0.21.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.21.0) | 比对不同厂商语法的脚本结果 | [cafa4a6](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52478700429) |
+| [v0.21.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.21.1) | 自检核对用户实际看到的 VLAN 表 | [18b506d](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52479158105) |
+| [v0.21.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.21.2) | 删除静态路由时核对下一跳 | [40c933d](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52479598317) |
+| [v0.21.3](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.21.3) | 统一模拟器的 IPv4 单播地址判断 | [c39c12d](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52480054314) |
+| [v0.22.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.22.0) | 一条命令核验全部 IPv4 路由前缀 | [3da276c](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52480498097) |
+| [v0.23.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.0) | Windows 合集一键选择历史版本 | [b27db03](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52481015158) |
+
+### v0.23.0 合集与脚本验收
+
+[本版检查](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52481015158) 的 11 个任务全部完成。下列数字只统计这次运行。
+
+- Windows 的 Python 3.11 至 3.14 分别通过 327 项测试。Ubuntu 各版本通过 323 项，跳过 4 项 Windows 专用测试。每个环境另有 30 项子测试通过。
+- 安装包在八个任务中分段运行，编号连续且无重叠。16,376 个 VLAN 场景、4,096 个 Trunk 场景和 132 个 IPv4 路由场景均通过。各环境也通过了合成回显的两种厂商、两种分页方式比对。
+- 重新下载 v0.23.0 和 v0.22.0 的发布文件并校验。最新版的全版本合集通过 48 个标签和 4,194 个文件的比对，逐版启动并完成双向 VLAN 查询。Windows 从含中文、空格和分号的解压路径通过 `Versions.cmd` 选择了 v0.1.0、v0.18.3 和 v0.23.0。
+- 以上检查没有使用真实设备。更新版本的结果请从对应[发布页](https://github.com/DDjuicee/JuiceNetCLI/releases)进入运行记录，确认下载恢复任务也已通过。
 
 ### v0.17 系列实测
 

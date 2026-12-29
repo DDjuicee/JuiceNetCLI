@@ -372,6 +372,29 @@ class ReplayTests(unittest.TestCase):
         self.path.write_text("sysname A\nsysname \t B\n", encoding="utf8")
         self.check("huawei", config=self.path, error="E3003")
 
+    def test_missing_vlan_keyword_cannot_hide_a_truncated_setting(self):
+        for vendor, fragments in (
+            ("cisco", ("switchport access", "switchport trunk", "switchport trunk native",
+                       "SWITCHPORT   TRUNK\tALLOWED")),
+            ("huawei", ("port default", "port trunk", "port trunk allow-pass", "port trunk pvid",
+                        "undo port trunk", "undo port trunk allow-pass", "undo port trunk pvid")),
+        ):
+            original = (SAMPLES / f"{vendor}-config.txt").read_text("utf8").rstrip("\n")
+            expect = SAMPLES / f"{vendor}-expect.json"
+            for fragment in fragments:
+                with self.subTest(fragment=fragment):
+                    self.path.write_text(original + "\n\n " + fragment + " \n", encoding="utf8")
+                    report = self.check(vendor, config=self.path, expect=expect, error="E4002")
+                    self.assertEqual((report["stage"], report["reason"]), ("config", "invalid_config_line"))
+                    self.assertEqual(report["line"], len(original.splitlines()) + 2)
+                    self.assertNotIn("comparison", report)
+
+    def test_unrelated_trunk_settings_and_banner_content_still_stay_out_of_scope(self):
+        original = (SAMPLES / "cisco-config.txt").read_text("utf8")
+        self.path.write_text(original + "\n switchport trunk encapsulation dot1q\n"
+                             "banner motd ^C\nswitchport trunk allowed\n^C\n", encoding="utf8")
+        self.check(config=self.path, expect=SAMPLES / "cisco-expect.json")
+
     def test_projected_command_fragments_do_not_disappear_from_comparison(self):
         cases = (
             "switchport trunk allowed vlan add", "switchport trunk allowed vlan 10,",

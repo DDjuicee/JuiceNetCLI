@@ -274,6 +274,17 @@ class SSHTests(unittest.TestCase):
         with self.assertRaisesRegex(Error, "E3003"):
             session.run("shutdown")
 
+    def test_truncated_trunk_declaration_invalidates_cached_configuration(self):
+        device = Remote(LabTransport())
+        device.read("config")
+        self.assertEqual(device.snapshot().hostname, "LAB")
+        sample = "sysname LAB\ninterface GE0/0/2\n undo port trunk allow-pass\n"
+        with (patch.object(device.transport, "query", return_value=sample),
+              self.assertRaisesRegex(Error, "E4002")):
+            device.read("config")
+        self.assertEqual(device.profile.support("hostname"), Support.UNKNOWN)
+        self.assertEqual(device.snapshot().hostname, device.transport.host)
+
     def test_configuration_spacing_and_incomplete_boundary(self):
         remote = Remote(LabTransport())
         raw = "sysname   LAB\ninterface\tGE0/0/2\n port   link-type\t trunk\n description private-value"

@@ -209,7 +209,9 @@ def _outside_banners(text: str):
 
 
 _SCOPE = re.compile(
-    r"(?i)^(?:interface|hostname|sysname|vlan(?=$|\s+[0-9])|(?:no |undo )?shutdown|ip address|"
+    r"(?i)^(?:switchport (?:access|trunk(?: native| allowed)?)|port default|"
+    r"(?:undo )?port trunk(?: pvid| allow-pass)?)$|"
+    r"^(?:interface|hostname|sysname|vlan(?=$|\s+[0-9])|(?:no |undo )?shutdown|ip address|"
     r"switchport (?:mode|access vlan|trunk (?:native|allowed) vlan)|port (?:link-type|default vlan)|"
     r"(?:undo )?port trunk (?:pvid|allow-pass) vlan)(?:\s|$)")
 

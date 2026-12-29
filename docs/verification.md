@@ -77,6 +77,9 @@
 | [v0.26.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.26.2) | 比较演示，解释两个目标为什么会给出不同结论 | [c2e0d73](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52524910982) |
 | [v0.27.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.27.0) | 逐步注入批量 VLAN 故障并验证补偿 | [2a2e36e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52525675766) |
 | [v0.27.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.27.1) | 故障恢复后验证同一会话还能继续工作 | [13daccc](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52526418754) |
+| [v0.28.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.28.0) | 预检可要求每个脚本留下实际变更 | [2b1bf57](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52534041355) |
+| [v0.28.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.28.1) | Windows 历史浏览保留草稿和光标 | [8880c8e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52534774131) |
+| [v0.28.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.28.2) | 按接口短名查找完整端口 | [2b26129](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52535514639) |
 
 ### v0.27.1　批量故障和检查点复用
 

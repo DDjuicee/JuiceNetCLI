@@ -27,7 +27,14 @@ class Workspace:
         if self.detached:
             return self.detached.tr("已断开 · :sessions / :use 编号 >",
                                     "Disconnected · :sessions / :use number >")
-        return self.current.prompt()
+        prefix = f"[{self.active}] " if len(self.sessions) > 1 else ""
+        return prefix + self.current.prompt()
+
+    def complete(self, prefix: str) -> list[str]:
+        value = prefix.lstrip()
+        if value.startswith(":use "):
+            return [f":use {n}" for n in self.sessions if str(n).startswith(value[5:])]
+        return self.current.complete(prefix)
 
     def send(self, line: str) -> str:
         s = self.current
@@ -55,6 +62,8 @@ class Workspace:
             self.active = self.serial
             return new.summary()
         if command.startswith(":use "):
+            if command.endswith("?"):
+                return "  ".join(self.complete(command[:-1])) or "∅"
             if command[5:] not in {str(n) for n in self.sessions}:
                 raise Error("E1003", hints=(":sessions",))
             self.active = int(command[5:])
@@ -100,10 +109,11 @@ def _fill_word(line: str, pos: int, match: str) -> tuple[str, int] | None:
     return line[:start] + match + suffix, start + len(match) + 1
 
 
-def _windows_input(s: Session, prompt: str) -> str:
+def _windows_input(workspace: Workspace, prompt: str) -> str:
     """Minimal editable line for offline Windows installations."""
     import msvcrt
 
+    s = workspace.current
     line, pos = "", 0
     history = [(entry, len(entry)) for entry in s.history] + [("", 0)]
     index = len(history)-1
@@ -144,7 +154,7 @@ def _windows_input(s: Session, prompt: str) -> str:
             line = line[:pos-1] + line[pos:]
             pos -= 1
         elif key in ("?", "\t"):
-            opts = s.complete(line[:pos])
+            opts = workspace.complete(line[:pos])
             unique = key == "\t" and len(opts) == 1 and not opts[0].startswith("<")
             filled = _fill_word(line, pos, opts[0]) if unique else None
             if filled:
@@ -166,7 +176,7 @@ def _top(s: Session) -> str:
 
 def _basic_reader(workspace: Workspace):
     if os.name == "nt":
-        return lambda prompt: _windows_input(workspace.current, prompt)
+        return lambda prompt: _windows_input(workspace, prompt)
     try:
         import readline
         readline.set_auto_history(False)
@@ -175,7 +185,7 @@ def _basic_reader(workspace: Workspace):
 
         def complete(text, index):
             buf = readline.get_line_buffer()[:readline.get_endidx()]
-            opts = workspace.current.complete(buf)
+            opts = workspace.complete(buf)
             if index < len(opts) and not opts[index].startswith("<"):
                 return opts[index].split()[-1] + " "
             return None
@@ -207,8 +217,8 @@ def reader(workspace: Workspace, *, basic: bool = False):
     class CompletionSource(Completer):
         def get_completions(self, document, complete_event):
             part = document.text_before_cursor
-            word = part if part.startswith(":") else part.split(" ")[-1]
-            for match in workspace.current.complete(part):
+            word = part.lstrip() if part.lstrip().startswith(":") else part.split(" ")[-1]
+            for match in workspace.complete(part):
                 if not match.startswith("<"):
                     yield Completion(match, start_position=-len(word))
 
@@ -225,7 +235,7 @@ def reader(workspace: Workspace, *, basic: bool = False):
     @keys.add("?")
     def help_key(event):
         from prompt_toolkit.application import run_in_terminal
-        values = workspace.current.complete(event.current_buffer.document.text_before_cursor)
+        values = workspace.complete(event.current_buffer.document.text_before_cursor)
         run_in_terminal(lambda: print("  ".join(values) or "∅"))
 
     session = PromptSession(completer=CompletionSource(), complete_while_typing=False,

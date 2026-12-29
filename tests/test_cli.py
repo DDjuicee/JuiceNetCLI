@@ -383,7 +383,7 @@ class TerminalTests(unittest.TestCase):
         def edit(keys):
             console = SimpleNamespace(getwch=iter(keys + "\r").__next__)
             with patch.dict(sys.modules, {"msvcrt": console}), patch("builtins.print"):
-                return _windows_input(s, "> ")
+                return _windows_input(Workspace(s), "> ")
 
         self.assertEqual(edit("sho\xe0P"), "sho")
         self.assertEqual(edit("sho\xe0H"), "sho")
@@ -398,6 +398,47 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(edit("  :new h\t"), "  :new huawei ")
         self.assertEqual(edit("\xe0H!\xe0H"), "show vlan!")
         self.assertEqual(list(s.history), original)
+
+    def test_live_session_numbers_are_visible_and_complete_without_switching(self):
+        s = Session(Simulator("cisco"))
+        self.addCleanup(s.journal.close)
+        workspace = Workspace(s)
+        self.assertEqual(workspace.prompt(), s.prompt())
+        workspace.send(":new cisco")
+        second = workspace.current
+        self.assertEqual(s.prompt(), second.prompt())
+        self.assertEqual(workspace.prompt(), "[2] " + second.prompt())
+        self.assertEqual(workspace.send(":use ?"), ":use 1  :use 2")
+        self.assertEqual(workspace.complete("  :use 1"), [":use 1"])
+        self.assertEqual(workspace.send(":use 9?"), "∅")
+        self.assertIs(workspace.current, second)
+        self.assertFalse(s.device.trace or second.device.trace)
+        workspace.send(":use 1")
+        self.assertEqual(workspace.prompt(), "[1] " + s.prompt())
+        workspace.send(":disconnect")
+        self.assertEqual(workspace.prompt(), second.prompt())
+        self.assertEqual(workspace.complete(":use "), [":use 2"])
+        self.assertFalse(workspace.complete(":use 1"))
+        with self.assertRaisesRegex(Error, "E1003"):
+            workspace.send(":use 1")
+        self.assertIs(workspace.current, second)
+
+    def test_windows_number_completion_uses_the_workspace_and_only_edits_the_line(self):
+        from types import SimpleNamespace
+
+        from juicenetcli.terminal import _windows_input
+
+        s = Session(Simulator("cisco"))
+        self.addCleanup(s.journal.close)
+        w = Workspace(s)
+        w.send(":new huawei")
+        console = SimpleNamespace(getwch=iter("  :use 1\t\r").__next__)
+        with patch.dict(sys.modules, {"msvcrt": console}), patch("builtins.print"):
+            command = _windows_input(w, "> ")
+        self.assertEqual(command, "  :use 1 ")
+        self.assertEqual(w.active, 2)
+        w.send(command)
+        self.assertEqual(w.active, 1)
 
     def test_terminal_modes_are_mutually_exclusive(self):
         out = self.launch("start", "--enhanced-terminal", "--basic-terminal", status=2)

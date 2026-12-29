@@ -106,6 +106,10 @@ def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> lis
                     "list": ["add", "remove", "all", "none", "<vlans>"]}.get(
                         rule.arg, [f"<{rule.arg}>" if rule.arg else "<cr>"])
             results.update(v for v in opts if v.lower().startswith(tokens[-1]))
+            if rule.arg == "port" and tokens[-1]:
+                present = set(ports)
+                results.update(name for alias, name in profile.aliases.items()
+                               if alias.casefold().startswith(tokens[-1]) and name in present)
         elif rule.arg == "list" and tokens[len(words)] in ("add", "remove"):
             results.add("<vlans>")
     return sorted(results)

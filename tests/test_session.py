@@ -10,6 +10,22 @@ def run(session, *lines):
 
 
 class SessionTests(unittest.TestCase):
+    def test_interface_help_completes_the_short_names_used_in_the_lessons(self):
+        for target, syntax, setup, alias, extension in (
+                ("huawei", "cisco", ("en", "conf t"), "GE0/0/", "0/0/"),
+                ("cisco", "huawei", ("sys",), "Gi0/", "0/")):
+            lab = Session(Simulator(target), syntax)
+            self.addCleanup(lab.journal.close)
+            run(lab, *setup)
+            names = ["GigabitEthernet" + extension + str(n) for n in range(1, 5)]
+            prefix = "int " + alias
+            self.assertEqual(lab.run(prefix + "?").split(), names)
+            self.assertEqual(lab.complete(prefix + "1"), names[:1])
+            self.assertEqual(lab.ctx.view, "global")
+            self.assertEqual(lab.device.trace, [])
+            lab.run(prefix + "1")
+            self.assertEqual(lab.ctx.target, names[0])
+
     def test_invalid_broadcast_address_does_not_create_a_plan_or_mutate_the_lab(self):
         for vendor, syntax, commands, mask in (
                 ("huawei", "cisco", ("en", "conf t", "int GE0/0/3"), "255.255.255.255"),

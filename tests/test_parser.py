@@ -12,6 +12,16 @@ class ParserTests(unittest.TestCase):
         self.h = Context("huawei", "interface", "p1")
         self.profile = Profile("cisco", "mock", "mock", {}, {"gi2": "GigabitEthernet2"})
 
+    def test_port_alias_completion_uses_only_live_canonical_entries(self):
+        ctx = Context("huawei", "global")
+        name = "GigabitEthernet2"
+        self.profile.aliases.update({"g2": name, "gi21": "GigabitEthernet21"})
+        self.assertEqual(offers(ctx, "int gi2", self.profile, [name]), [name])
+        self.assertEqual(offers(ctx, "interface G", self.profile, [name]), [name])
+        self.assertFalse(offers(ctx, "interface gi2", self.profile, []))
+        self.assertFalse(offers(ctx, "interface gi21", self.profile, [name]))
+        self.assertFalse(offers(Context("huawei"), "int gi2", self.profile, [name]))
+
     def test_zero_block_is_not_an_endpoint_but_default_routes_are_supported(self):
         for ctx, mask, route in ((self.c, "255.255.255.255", "ip route 0.0.0.0 0.0.0.0"),
                                  (self.h, "32", "ip route-static 0.0.0.0 0")):

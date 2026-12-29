@@ -1,5 +1,10 @@
 # JuiceNetCLI 变更记录
 
+## 0.24.5 · Trunk 清空命令接受大小写混写
+
+- Cisco 语法下的 `NONE`、`NoNe` 和 `none` 均表示清空 Trunk 允许列表。确认、回读、重复操作和回滚继续使用相同规则。
+- `add none`、`remove none`、附带多余值和华为语法下的 `none` 仍会被拒绝。
+
 ## 0.24.4 · 预演和回读保留 Trunk 分批结果
 
 - 模拟配置查询、`:raw` 与 `:preview config` 共用命令分批逻辑，避免把长允许列表拼成超过 240 个字符的单条命令。

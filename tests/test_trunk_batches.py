@@ -81,6 +81,30 @@ class TrunkBatchTests(unittest.TestCase):
     def replace(self, s, values):
         return s.run("switchport trunk allowed vlan " + vlan_text(values))
 
+    def test_none_is_case_insensitive_but_still_requires_confirmation(self):
+        for vendor in ("cisco", "huawei"):
+            s = self.lab(vendor)
+            port = s.ctx.target
+            before = s.device.snapshot()
+            self.assertIn("none", s.complete("sw tr al vl NON"))
+            s.run("SWITCHPORT TRUNK ALLOWED VLAN NONE")
+            self.assertTrue(s.pending)
+            self.assertEqual(s.device.snapshot(), before)
+            s.run(":apply " + s.code)
+            self.assertEqual(s.device.snapshot().ports[port].allowed, frozenset())
+            count = len(s.device.trace)
+            s.run("sw tr al vl NoNe")
+            self.assertEqual(len(s.device.trace), count)
+            self.assertFalse(s.pending)
+            s.run(":rollback")
+            self.assertEqual(s.device.snapshot(), before)
+
+    def test_none_is_not_a_member_or_a_huawei_keyword(self):
+        for vendor, command in (("cisco", "sw tr al vl add NONE"), ("cisco", "sw tr al vl remove none"),
+                                ("cisco", "sw tr al vl NoNe 10"), ("huawei", "p t a v NONE")):
+            with self.subTest(command=command), self.assertRaisesRegex(Error, "E1003"):
+                parse(command, Context(vendor, "interface", "p1"))
+
     def test_multistep_replacement_is_one_verified_undo_unit(self):
         for vendor in ("huawei", "cisco"):
             s = self.lab(vendor)

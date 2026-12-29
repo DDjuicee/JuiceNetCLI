@@ -298,7 +298,7 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
                 offset = len(value) - len(value.split(None, 1)[1])
         if not parts:
             raise ValueError("VLAN list")
-        if c and parts == ["none"] and action == "replace":
+        if c and action == "replace" and len(parts) == 1 and parts[0].lower() == "none":
             ids = frozenset()
         else:
             ids = vlan_set(value[offset:], c, offset=offset)

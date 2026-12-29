@@ -29,6 +29,12 @@ def _deny(session: Session, command: str, code: str) -> None:
     _require(session.device.snapshot() == before and session.device.trace == trace and session.pending is None)
 
 
+def _vlan_table(s: Session, query: str, expected: list[list[str]]) -> None:
+    for output in (s.run(query), s.run(":raw")):
+        rows = [line.split() for line in output.splitlines() if line.lstrip()[:1].isdigit()]
+        _require(rows == expected)
+
+
 def _translation(log: Journal, target: str) -> None:
     ios = target == "cisco"
     device = Simulator(target)
@@ -43,9 +49,16 @@ def _translation(log: Journal, target: str) -> None:
     expected = "switchport access vlan 20" if ios else "port default vlan 20"
     port = "GigabitEthernet0/1" if ios else "GigabitEthernet0/0/1"
     _require(device.trace == ["vlan 20", expected] and device.snapshot().ports[port].access_vlan == 20)
-    for _ in range(2):
+    query = "display vlan" if ios else "do show vlan"
+    other = port[:-1] + "2"
+    default = ["1", "default", port + ",", other]
+    _vlan_table(s, query, [["1", "default", other], ["20", "-", port]])
+    for rows in ([default, ["20", "-"]], [default]):
         s.run(":rollback")
         s.run(":verify")
+        if not ios:
+            s.run("enable")
+        _vlan_table(s, "display vlan" if ios else "show vlan", rows)
     _require(device.snapshot() == original and not s.undos)
 
 

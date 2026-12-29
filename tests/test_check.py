@@ -13,6 +13,7 @@ from unittest.mock import patch
 from juicenetcli import __version__
 from juicenetcli.errors import Error
 from juicenetcli.main import main
+from juicenetcli.output import simulated
 from juicenetcli.simulator import Simulator
 
 
@@ -84,6 +85,25 @@ class OfflineCheckTests(unittest.TestCase):
             report = json.loads(self.launch("check", "--json", status=1))
         self.assertEqual(report["checks"][0]["error_code"], "E6001")
         self.assertEqual(report["checks"][1]["error_code"], "E6001")
+
+    def test_wrong_vlan_display_or_raw_fails_even_when_the_state_matches(self):
+        for fault in ("empty", "raw", "stale"):
+            def bad_vlan(key, state, profile, syntax, fault=fault):
+                text = simulated(key, state, profile, syntax)
+                if key == "vlans":
+                    if fault == "empty" and syntax != profile.vendor:
+                        return ""
+                    if fault == "raw" and syntax == profile.vendor:
+                        return text.replace("Ethernet", "private-detail")
+                    if fault == "stale" and 20 not in state.vlans:
+                        return text + "\n20   -   private-detail"
+                return text
+
+            with self.subTest(fault=fault), patch("juicenetcli.session.simulated", bad_vlan):
+                out = self.launch("check", "--json", status=1)
+                checks = json.loads(out)["checks"]
+                self.assertEqual([r["error_code"] for r in checks], ["E6001"] * 2 + [None] * 4)
+                self.assertNotIn("private-detail", out)
 
     def test_unexpected_failure_is_sanitized_and_menu_signals_failure(self):
         with patch.object(Simulator, "snapshot", side_effect=RuntimeError("private-detail")):

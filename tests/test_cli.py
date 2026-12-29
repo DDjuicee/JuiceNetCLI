@@ -345,7 +345,32 @@ class TerminalTests(unittest.TestCase):
         for args in (["start"], ["simulate", "--vendor", "cisco"], ["connect", "lab.invalid"]):
             with self.subTest(args=args):
                 self.assertTrue(arguments().parse_args([*args, "--basic-terminal"]).basic_terminal)
-                self.assertFalse(arguments().parse_args(args).basic_terminal)
+                self.assertFalse(arguments().parse_args([*args, "--enhanced-terminal"]).basic_terminal)
+                self.assertEqual(arguments().parse_args(args).basic_terminal, os.name == "nt")
+
+    def test_terminal_modes_are_mutually_exclusive(self):
+        out = self.launch("start", "--enhanced-terminal", "--basic-terminal", status=2)
+        self.assertIn("--enhanced-terminal", out)
+        self.assertIn("--basic-terminal", out)
+
+    @unittest.skipUnless(os.name == "nt", "Windows console")
+    def test_windows_default_menu_uses_console_without_prompt_toolkit(self):
+        from io import StringIO
+
+        from juicenetcli.main import main
+
+        with (
+            patch("sys.argv", ["jncli", "start"]),
+            patch("builtins.input", return_value="3"),
+            patch("builtins.print"),
+            patch("sys.stdin", StringIO()),
+            patch.object(sys.stdin, "isatty", return_value=True),
+            patch("msvcrt.getwch", side_effect="ena\t\rconf t\r\x1ashow vlan\r\xe0H\r:exit\r"),
+            patch.object(Workspace, "send", autospec=True, side_effect=Workspace.send) as sent,
+        ):
+            self.assertEqual(main(), 0)
+            self.assertEqual([call.args[1].strip() for call in sent.call_args_list],
+                             ["enable", "conf t", "end", "show vlan", "show vlan", ":exit"])
 
     def test_interactive_basic_terminal_and_script_input(self):
         from io import StringIO

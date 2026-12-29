@@ -87,8 +87,12 @@ def arguments() -> argparse.ArgumentParser:
     ssh.add_argument("--timeout", type=int, default=10)
     ssh.add_argument("--known-hosts", type=Path)
     for item in (menu, sim, ssh):
-        item.add_argument("--basic-terminal", action="store_true",
-                          help="Use built-in terminal input without prompt_toolkit")
+        terminal = item.add_mutually_exclusive_group()
+        terminal.add_argument("--basic-terminal", action="store_true",
+                              help="Use built-in terminal input (default on Windows)")
+        terminal.add_argument("--enhanced-terminal", action="store_false", dest="basic_terminal",
+                              help="Use prompt_toolkit if installed (default on other platforms)")
+        item.set_defaults(basic_terminal=os.name == "nt")
     for item in (sim, ssh):
         item.add_argument("--syntax", choices=("cisco", "huawei", "native"), default="native")
         item.add_argument("--dry-run", action="store_true")

@@ -4,15 +4,15 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.23.7 · Python 3.11+
+DDjuice · JuiceNet · 0.23.8 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.23.7.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.23.7/JuiceNetCLI-v0.23.7.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.23.8.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.23.8/JuiceNetCLI-v0.23.8.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.23.7 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.23.8 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -42,13 +42,13 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.7)下载 `juicenetcli-0.23.7-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.8)下载 `juicenetcli-0.23.8-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
 python -m venv .venv-offline
-.\.venv-offline\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.23.7-py3-none-any.whl
+.\.venv-offline\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.23.8-py3-none-any.whl
 .\.venv-offline\Scripts\jncli.exe check
 ```
 
@@ -56,11 +56,11 @@ macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
 python3 -m venv .venv-offline
-.venv-offline/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.23.7-py3-none-any.whl
+.venv-offline/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.23.8-py3-none-any.whl
 .venv-offline/bin/jncli check
 ```
 
-下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
+下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。Windows 默认使用内置控制台，支持问号帮助、Tab、历史和 Ctrl+Z。需要增强终端时，可用 `python -m pip install ".[terminal]"` 安装可选组件，再运行 `jncli start --enhanced-terminal`。其他平台优先使用已安装的 prompt_toolkit，否则使用基础终端。在最简输入模式下可输入 `?` 后回车。
 
 ## 2　马上试一遍
 
@@ -354,7 +354,7 @@ jncli preflight --vendor huawei --syntax cisco --trunk --dry-run --json --file e
 
 ### 进入练习后无法输入
 
-如果装了可选终端组件，进入练习时卡在第一条命令之前，可以重新打开终端，运行 `jncli start --basic-terminal`。这个选项只对本次运行生效。Windows 使用内置控制台输入，其他平台优先使用 readline。可以直接输入 `?` 后按回车查看帮助。
+Windows 默认使用内置输入，避免可选组件在创建异步事件循环时卡住。若主动选择增强输入后在第一条命令前停住，可以重新打开终端，运行 `jncli start --basic-terminal`。其他平台的基础终端优先使用 readline。`--basic-terminal` 与 `--enhanced-terminal` 只能选一个，仅本次运行生效，不需要管理员权限。
 
 使用解压版时，在对应文件夹的 PowerShell 中运行 `.\JuiceNetCLI.cmd --basic-terminal` 即可，不需要事先安装 `jncli`。加上 `--lang en` 可以切换到英文菜单。启动器先检查项目内的 `.venv` 能否运行 Python 3.11 或更高版本，失效时再尝试 `python` 和 `py -3`。它不会删除或重建已有的虚拟环境。
 

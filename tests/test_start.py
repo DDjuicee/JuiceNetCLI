@@ -101,7 +101,8 @@ class StartTests(unittest.TestCase):
                 data = f"# menu\r\n{choice}\r\n?\r\n# note\r\n{first}\r\n"
                 result = subprocess.run([sys.executable, "-m", "juicenetcli", "start", "--lang", "en"],
                                         env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
-                                        cwd=ROOT, input=data.encode("utf-8-sig"), capture_output=True, timeout=20)
+                                        cwd=ROOT, input=data.encode("utf-8-sig"), capture_output=True,
+                                        timeout=20, check=False)
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertIn(b"Script line 6 is missing", result.stderr)
                 self.assertIn(b"Practice incomplete", result.stdout)

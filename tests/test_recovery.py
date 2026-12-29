@@ -28,6 +28,54 @@ class RecoveryTests(unittest.TestCase):
             self.s.run(line)
         self.approve = ":apply " + self.s.code
 
+    def test_unreachable_fault_is_rejected_before_writes_and_cannot_leak(self):
+        for fault in ("fail:2", "partial"):
+            session = Session(Simulator("cisco"), "huawei")
+            self.addCleanup(session.journal.close)
+            for cmd in ("sys", ":checkpoint", "vlan batch 10", ":fault " + fault):
+                session.run(cmd)
+            self.assertIn("当前故障 " + fault, session.run(":fault"))
+            session.run("display vlan")
+            session.run("vlan batch 10")
+            self.assertEqual(session.device.fault, fault)
+            before = session.device.snapshot()
+            with self.assertRaisesRegex(Error, "E1003") as caught:
+                session.run("vlan batch 10 20")
+            self.assertIn("plan steps 1", caught.exception.d.root_cause)
+            self.assertEqual(session.device.trace, ["vlan 10"])
+            self.assertEqual(session.device.snapshot(), before)
+            self.assertEqual(session.point.depth, 1)
+            self.assertFalse(session.device.fault)
+            session.run("vlan batch 30 40")
+            session.run(":verify")
+            self.assertEqual(set(session.device.snapshot().vlans), {1, 10, 30, 40})
+
+    def test_pending_delete_uses_effective_step_count_and_clear_cancels_fault(self):
+        s = Session(Simulator("huawei"), "cisco")
+        self.addCleanup(s.journal.close)
+        for cmd in ("en", "conf t", "vlan 20,30", "no vlan 20,40", ":fault fail:2"):
+            s.run(cmd)
+        with self.assertRaisesRegex(Error, "E1003"):
+            s.run(":apply " + s.code)
+        self.assertEqual(set(s.device.snapshot().vlans), {1, 20, 30})
+        self.assertFalse(s.device.fault or s.pending)
+        s.run(":fault fail:1")
+        s.run(":fault clear")
+        self.assertIn("∅", s.run(":fault"))
+        s.run("no vlan 20,30")
+        s.run(":apply " + s.code)
+        self.assertEqual(set(s.device.snapshot().vlans), {1})
+
+    def test_numbered_fault_expires_even_if_an_earlier_command_failed(self):
+        s = self.s
+        s.run(":fault fail:2")
+        with patch.object(self.d, "execute", side_effect=Error("E5002")), self.assertRaises(Error):
+            s.run(self.approve)
+        self.assertFalse(self.d.fault)
+        s.run("sw tr al vl 10,40")
+        s.run(":apply " + s.code)
+        s.run(":verify")
+
     def test_partial(self):
         self.d.fault = "partial"
         with self.assertRaisesRegex(Error, "E5002") as e:

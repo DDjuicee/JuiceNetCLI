@@ -1,6 +1,7 @@
 """Verified in-memory transactions and guarded compensation, never blind restore."""
 from __future__ import annotations
 
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import replace
 from threading import RLock
 from typing import Protocol
@@ -22,7 +23,7 @@ class Device(Protocol):
 class Writable(Device, Protocol):
     lock: RLock
 
-    def begin(self) -> None: ...
+    def batch(self, steps: int) -> AbstractContextManager[None]: ...
     def start(self, scope: str) -> None: ...
     def execute(self, cmd: str, *, compensating: bool = False) -> None: ...
     def finish(self) -> None: ...
@@ -112,9 +113,9 @@ def rollback(device: Writable, plan: Plan) -> None:
 def execute(device: Writable, plan: Plan) -> None:
     if not device.simulation or not device.profile.writable:
         raise Error("E7001")
-    with device.lock:
+    with device.lock, ExitStack() as execution:
         profile = _check_plan(device, plan, plan.before)
-        device.begin()
+        execution.enter_context(device.batch(len(plan.steps)))
         done = 0
         for step in plan.steps:
             acknowledged = False

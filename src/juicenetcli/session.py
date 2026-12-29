@@ -472,7 +472,13 @@ class Session:
             self.errors = line.split()[1]
             return self.errors
         if line == ":fault" and self.device.simulation:
-            return "SIM · :fault verify | partial | fail:<n> | disconnect | rollback"
+            return ("SIM · " + self.tr("当前故障 ", "Active fault ") + (self.device.fault or "∅") +
+                    "\n:fault verify | partial | fail:<n> | disconnect | rollback | clear")
+        if line == ":fault clear":
+            if not self.device.simulation:
+                raise Error("E7001")
+            self.device.fault = ""
+            return self.tr("SIM · 已清除故障注入", "SIM · Fault injection cleared")
         if re.fullmatch(r":fault (verify|partial|disconnect|rollback|fail:[1-9]\d*)", line):
             if not self.device.simulation:
                 raise Error("E7001")

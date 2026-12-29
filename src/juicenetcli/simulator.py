@@ -1,6 +1,8 @@
 """Independent native-command interpreter. No calls to the IR parser or planner."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from ipaddress import IPv4Interface, IPv4Network
 from threading import RLock
 
@@ -77,8 +79,20 @@ class Simulator:
             raise Error("E2003", "SIM offline")
         return self.state.clone()
 
-    def begin(self) -> None:
+    @contextmanager
+    def batch(self, steps: int) -> Iterator[None]:
+        """A numbered fault must never survive an attempted batch, even on a prior rejection."""
         self.count = 0
+        fault = self.fault
+        position = 2 if fault == "partial" else int(fault[5:]) if fault.startswith("fail:") else 0
+        try:
+            if position > steps:
+                raise Error("E1003", f"SIM · :fault {fault} · 实际步数 / plan steps {steps}",
+                            hints=(":fault", ":plan"))
+            yield
+        finally:
+            if position and self.fault == fault:
+                self.fault = ""
 
     def start(self, scope: str) -> None:
         self.snapshot()

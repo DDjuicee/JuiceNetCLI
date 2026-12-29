@@ -7,9 +7,11 @@ from pathlib import Path
 from typing import Literal
 
 from . import __version__
-from .model import Port, State, Vendor
+from .errors import Error
+from .model import ALL, Port, State, Vendor, vlan_text
 from .preflight import LabInputs, inspect_run, read_lab_inputs
 from .simulator import Simulator
+from .sweep import require
 
 
 def _port_fields(a: Port | None, b: Port | None) -> list[str]:
@@ -110,6 +112,61 @@ def compare_scripts(vendor: Vendor, cisco: Path, huawei: Path, *, trunk: bool = 
     else:
         result.update(ok=True, reason=None)
     return result
+
+
+def _example_target(vendor: Vendor, fix: str) -> tuple[str, str, str]:
+    """Previews share only the input text. No script or audit files are opened."""
+    ios = ["enable", "configure terminal", "vlan 10", "exit", "interface Gi0/1", "switchport mode trunk"]
+    vrp = ["system-view", "vlan 10", "quit", "interface GE0/0/1", "port link-type trunk",
+           "port trunk allow-pass vlan 10"]
+    states = []
+    allowed = []
+    for index, (syntax, lines) in enumerate((("cisco", ios), ("huawei", vrp), ("cisco", [*ios, fix])), 1):
+        key = Path(f"example-{index}")
+        report, state = inspect_run(key, index, vendor, syntax, dry_run=True, lab_inputs={key: lines})
+        if not report["ok"] or state is None:
+            raise Error(report["error_code"] or "E6001")
+        port = state.ports.get("GigabitEthernet0/1" if vendor == "cisco" else "GigabitEthernet0/0/1")
+        require(10 in state.vlans and port is not None and port.mode == "trunk")
+        states.append(state)
+        allowed.append(port.allowed)
+    first, second, revised = states
+    require(revised == second)
+    if vendor == "cisco":
+        require(first == second and allowed[0] == ALL)
+    else:
+        require(allowed[0] == {1} and allowed[1] == {1, 10})
+        require(list(_changed(first, second)) == [("port", "GigabitEthernet0/0/1", "allowed")])
+    return vlan_text(allowed[0]), vlan_text(allowed[1]), vlan_text(allowed[2])
+
+
+def compare_demo(lang: str) -> int:
+    fix = "switchport trunk allowed vlan add 10"
+    cisco = _example_target("cisco", fix)
+    huawei = _example_target("huawei", fix)
+    if lang == "zh":
+        print("双目标对比演示 · JN-SIM-4 离线预演")
+        print("\n1/3  两份脚本都创建 VLAN 10，并将端口 1 设为 Trunk。")
+        print("     只有华为脚本还明确放行 VLAN 10。创建分组和允许它通过端口是两件事。")
+        print("     华为脚本第 6 行    port trunk allow-pass vlan 10")
+        print("\n2/3  对比允许通过的 VLAN。左边是思科脚本，右边是华为脚本。")
+        print(f"     思科模拟器    {cisco[0]} 和 {cisco[1]}    相同，默认已包含 10")
+        print(f"     华为模拟器    {huawei[0]} 和 {huawei[1]}    不同，默认只允许 1")
+        print(f"\n3/3  给思科脚本补一行    {fix}")
+        print(f"     再次预演    思科模拟器 {cisco[2]}    华为模拟器 {huawei[2]}")
+        print("     2/2 个目标通过。每个模拟器上，两份脚本的最终配置都相同。")
+    else:
+        print("Compare two targets · Offline JN-SIM-4 previews")
+        print("\n1/3  Both scripts create VLAN 10 and set port 1 to trunk mode.")
+        print("     Only the Huawei script explicitly allows VLAN 10 to cross the port.")
+        print("     Huawei line 6    port trunk allow-pass vlan 10")
+        print("\n2/3  Allowed VLANs from the Cisco and Huawei scripts, respectively.")
+        print(f"     Cisco simulator    {cisco[0]} vs {cisco[1]}    Same. VLAN 10 is allowed by default.")
+        print(f"     Huawei simulator   {huawei[0]} vs {huawei[1]}    Different. Only VLAN 1 is allowed by default.")
+        print(f"\n3/3  Add one line to the Cisco script    {fix}")
+        print(f"     New previews    Cisco {cisco[2]}    Huawei {huawei[2]}")
+        print("     2/2 targets passed. Both scripts now agree on each simulator.")
+    return 0
 
 
 def _origin_summary(rows: list[dict], zh: bool) -> None:

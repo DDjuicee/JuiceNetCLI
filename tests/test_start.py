@@ -199,6 +199,38 @@ class StartTests(unittest.TestCase):
         self.assertNotIn("已恢复到演示前", out)
         self.launch("start")
 
+    def test_compare_demo_requires_verified_previews_and_no_files(self):
+        for args, data, expected in (
+            (("start",), "11\n0\n", "2/2 个目标通过"),
+            (("compare-demo", "--lang", "en"), "", "2/2 targets passed"),
+        ):
+            with patch("juicenetcli.preflight._read", side_effect=AssertionError) as read:
+                out, err = self.launch(*args, data=data)
+            read.assert_not_called()
+            self.assertEqual(err, "")
+            self.assertIn(expected, out)
+            self.assertIn("1-4094", out)
+            self.assertIn("1,10", out)
+            self.assertIn("switchport trunk allowed vlan add 10", out)
+            self.assertNotIn(":apply", out)
+
+    def test_compare_demo_stops_on_a_failed_or_divergent_last_preview(self):
+        from juicenetcli.preflight import inspect_run
+
+        for fail, code in ((True, "E1003"), (False, "E6001")):
+            def change_final(path, index, vendor, syntax, fail=fail, **kwargs):
+                report, state = inspect_run(path, index, vendor, syntax, **kwargs)
+                if vendor == "huawei" and index == 3:
+                    if fail:
+                        return {"ok": False, "error_code": "E1003"}, None
+                    state.hostname = "unexpected"
+                return report, state
+
+            with patch("juicenetcli.compare.inspect_run", side_effect=change_final):
+                out, err = self.launch("compare-demo", status=1)
+            self.assertIn(code, err)
+            self.assertNotIn("2/2", out)
+
     def test_recovery_demo_replays_real_compensation_in_both_languages(self):
         for args, data, message in (
             (("start",), "10\n0\n", "已恢复原状，完整状态核对通过"),

@@ -1,0 +1,8 @@
+# Cisco IOS input on the Huawei trunk fixture
+enable
+configure terminal
+interface GE0/0/2
+switchport trunk allowed vlan 10,40
+:preview ports
+do show interfaces
+:discard

@@ -4,15 +4,15 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.31.1 · Python 3.11+
+DDjuice · JuiceNet · 0.32.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.31.1.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.31.1/JuiceNetCLI-v0.31.1.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.32.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.32.0/JuiceNetCLI-v0.32.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.31.1 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.32.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -42,26 +42,26 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.31.1)下载 `juicenetcli-0.31.1-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.0)下载 `juicenetcli-0.32.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.31.1
-.\.venv-0.31.1\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.31.1-py3-none-any.whl
-.\.venv-0.31.1\Scripts\jncli.exe --version
-.\.venv-0.31.1\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.31.1\Scripts\jncli.exe start
+python -m venv .venv-0.32.0
+.\.venv-0.32.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.32.0-py3-none-any.whl
+.\.venv-0.32.0\Scripts\jncli.exe --version
+.\.venv-0.32.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.32.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.31.1
-.venv-0.31.1/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.31.1-py3-none-any.whl
-.venv-0.31.1/bin/jncli --version
-.venv-0.31.1/bin/jncli doctor --require-metadata
-.venv-0.31.1/bin/jncli start
+python3 -m venv .venv-0.32.0
+.venv-0.32.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.32.0-py3-none-any.whl
+.venv-0.32.0/bin/jncli --version
+.venv-0.32.0/bin/jncli doctor --require-metadata
+.venv-0.32.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `start` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -202,6 +202,20 @@ jncli simulate --vendor huawei --syntax cisco --file examples/diagnostic.jncli
 最后一条故意输入 `vlan 5000`，预期显示 E1003、范围 1–4094 和指向 5000 的四个标记，退出码为 1。脚本采用 UTF-8，忽略空行和以 # 开头的行，遇错即停。模拟会话之间不共享配置。
 
 ## 3　亲手检查 Trunk 差异
+
+**想跟着提示一步一步练，就选菜单 12 或 13。** 两个方向都以同样的端口设置开始。先把允许通过的 VLAN 从 10、20、30 预演为 10、40，然后分别查看预演和实际端口，最后丢弃预演。输入 `?` 查看当前步骤示例。整个练习不会写入端口。
+
+```sh
+jncli practice --lesson trunk --vendor huawei
+jncli practice --lesson trunk --vendor cisco
+```
+
+`--vendor` 指目标模拟器，在华为目标上练思科命令，在思科目标上练华为命令。原有接入口练习可使用 `--lesson access`，也可省略该选项。
+
+也可以打开两份带注释的参考答案，逐行对照输入。文件名以目标模拟器命名。
+
+- [练习 12，思科命令操作华为](examples/practice-trunk-huawei.jncli)
+- [练习 13，华为命令操作思科](examples/practice-trunk-cisco.jncli)
 
 **`remove` 和 `except` 有什么区别？** 在端口原本只允许 10、20、30 的实验里，`remove 20,30` 最后只剩 10。`except 20,30` 表示希望允许 1 到 4094 中除了 20、30 的所有编号。模拟器发现要新增的 VLAN 尚未创建时会报 E3004，不会擅自扩展放行范围。
 

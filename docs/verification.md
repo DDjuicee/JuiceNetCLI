@@ -80,6 +80,11 @@
 | [v0.28.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.28.0) | 预检可要求每个脚本留下实际变更 | [2b1bf57](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52534041355) |
 | [v0.28.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.28.1) | Windows 历史浏览保留草稿和光标 | [8880c8e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52534774131) |
 | [v0.28.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.28.2) | 按接口短名查找完整端口 | [2b26129](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52535514639) |
+| [v0.29.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.29.0) | 多会话显示当前编号，切换时可以补全 | [0c34db3](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52536328941) |
+| [v0.30.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.30.0) | 支持 Cisco Trunk 的 except 排除列表 | [57a64df](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52537124066) |
+| [v0.30.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.30.1) | 逐个 VLAN 交叉验证两种语法的比对结论 | [4d95af7](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52537966062) |
+| [v0.31.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.31.0) | 逐行解释脚本改了什么、哪些操作被撤销 | [58927ab](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52538832819) |
+| [v0.31.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.31.1) | 混合两种语法验证连续操作和整段恢复 | [437c6c6](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52539792942) |
 
 ### v0.27.1　批量故障和检查点复用
 
@@ -90,6 +95,18 @@
 批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
+
+### v0.31.1　安装包双向比对与混合恢复
+
+[这次运行](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52539792942) 在 Windows 和 Ubuntu 上各跑了 Python 3.11、3.12、3.13、3.14。以下是从八份日志逐段相加的结果。单元测试在每种环境独立运行，未计入表中。
+
+| 检查 | 合计 | 核对方法 |
+| --- | ---: | --- |
+| VLAN、Trunk、IPv4 路由和批量故障 | 21,116 个场景 | 四类检查的编号范围各自连续，每个编号运行四种语法与目标组合 |
+| 双向脚本比对 | 24,688 对 | 24,560 对接入口脚本覆盖 1 到 4094，128 对 Trunk 脚本覆盖五个编号的全部 32 种子集。核对等价情况，也检查故意漏改时报告的差异及行号 |
+| 混合操作 | 6,144 次 | 场景编号 0 至 255，每组 24 步。每一步对照预期状态，最后逐组恢复检查点，共 256 次 |
+
+混合操作包含 3,762 次确认变更、606 次撤销、681 次无需变更、554 次放弃待确认变更、533 次首步被拒以及 8 次失败后补偿。数据来自合成场景。
 
 ### 混合操作的本机分段检查
 

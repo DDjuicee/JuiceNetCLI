@@ -64,6 +64,12 @@ jobs:
             --route-range "$route_first" "$route_last" --failure-range "$fault_first" "$fault_last" --json
           python -I "$GITHUB_WORKSPACE/.github/scripts/verify_pairs.py" "$JOB_INDEX" "$JOB_TOTAL"
           python -I "$GITHUB_WORKSPACE/.github/scripts/verify_mixed.py" --first "$((32 * JOB_INDEX))"
+      - name: Verify both guided trunk lessons using the installed CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          jncli practice --lesson trunk --vendor huawei < examples/practice-trunk-huawei.jncli
+          juicenetcli practice --lesson trunk --vendor cisco --lang en < examples/practice-trunk-cisco.jncli
       - run: jncli compare-demo --lang en
         working-directory: ${{ runner.temp }}
       - run: jncli recovery-demo --lang en

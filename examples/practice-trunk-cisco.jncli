@@ -1,0 +1,8 @@
+# Huawei VRP input on the Cisco trunk fixture
+system-view
+interface Gi0/2
+port trunk allow-pass vlan 40
+undo port trunk allow-pass vlan 20 30
+:preview ports
+display interface
+:discard

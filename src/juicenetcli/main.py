@@ -53,7 +53,8 @@ def arguments() -> argparse.ArgumentParser:
     doctor.add_argument("--lang", choices=("zh", "en"), default="zh")
     doctor.add_argument("--json", action="store_true", help="Print a machine-readable report")
     doctor.add_argument("--require-metadata", action="store_true", help="Fail if no package record is visible")
-    exercise = sub.add_parser("practice", help="Learn one access-port change and verify its undo step by step")
+    exercise = sub.add_parser("practice", help="Practice an access-port change or a trunk preview step by step")
+    exercise.add_argument("--lesson", choices=("access", "trunk"), default="access")
     exercise.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     exercise.add_argument("--lang", choices=("zh", "en"), default="zh")
     recovery = sub.add_parser("recovery-demo", help="Watch a simulated partial change recover and verify")
@@ -224,7 +225,8 @@ def main() -> int:
             if args.action == "practice":
                 from .practice import practice
 
-                return 0 if practice(args.vendor, lang, log, file_input=_regular_file(sys.stdin)) else 1
+                return 0 if practice(args.vendor, lang, log, file_input=_regular_file(sys.stdin),
+                                     trunk=args.lesson == "trunk") else 1
             if args.action == "recovery-demo":
                 return recovery_demo(lang, log)
             if args.action == "demo":

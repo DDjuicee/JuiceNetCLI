@@ -1,6 +1,7 @@
 """The beginner entry point must remain offline and show only checked outcomes."""
 import io
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -115,6 +116,71 @@ class StartTests(unittest.TestCase):
         self.assertNotIn("JuiceNetCLI Session", out)
         self.assertTrue(device.trace)
         self.assertEqual(device.snapshot(), before)
+
+    def test_guided_trunk_both_directions_compare_preview_to_readback_without_writing(self):
+        for choice, vendor, answers, native in (
+                ("12", "huawei", "en\nconf t\nint GE0/0/2\n?\nsw tr al vl 40,10\n:preview ports\ndo sh int\n",
+                 "port trunk allow-pass vlan 40"),
+                ("13", "cisco", ("sys\nint Gi0/2\n?\nport tr allow-pass vl 40\nundo port tr allow-pass vl 30 20\n"
+                                ":preview ports\ndis int\n"), "switchport trunk allowed vlan add 40")):
+            for args, data, done in (
+                (("start",), choice + "\n" + answers + ":discard\n0\n", "已丢弃预演，实际放行列表仍为"),
+                (("practice", "--lesson", "trunk", "--vendor", vendor, "--lang", "en"),
+                 answers + ":discard\n", "Actual VLANs remain 10, 20, 30. No writes.")):
+                device = Simulator(vendor, trunk=True)
+                original = device.snapshot()
+                with patch("juicenetcli.practice.Simulator", return_value=device):
+                    out, err = self.launch(*args, data=data)
+                self.assertEqual(err, "")
+                self.assertIn(native, out)
+                self.assertIn("allowed 10,40", out)
+                self.assertIn("allowed 10,20,30", out)
+                self.assertIn(done, out)
+                self.assertFalse(device.trace)
+                self.assertEqual(device.snapshot(), original)
+
+    def test_trunk_lesson_files_work_in_order_and_reject_the_other_target(self):
+        for vendor in ("huawei", "cisco"):
+            text = (ROOT / f"examples/practice-trunk-{vendor}.jncli").read_text(encoding="utf8")
+            with patch("juicenetcli.main._regular_file", return_value=True):
+                args = ("practice", "--lesson", "trunk", "--vendor")
+                out, err = self.launch(*args, vendor, data=text)
+                self.assertEqual(err, "")
+                self.assertIn("练习通过", out)
+                other = "huawei" if vendor == "cisco" else "cisco"
+                out, err = self.launch(*args, other, data=text, status=1)
+                self.assertIn("脚本第 2 行", err)
+                self.assertNotIn("练习通过", out)
+
+    def test_trunk_lesson_rejects_bad_steps_and_divergent_candidate(self):
+        from juicenetcli.session import Session
+
+        data = "en\nconf t\nint GE0/0/2\nsw tr al vl 10,40\n:preview ports\ndo show interfaces\n:discard\n"
+        args = ("practice", "--lesson", "trunk")
+        with patch("juicenetcli.main._regular_file", return_value=True):
+            for invalid, line in ((data.replace("10,40", "10,30"), 4),
+                                  (data.replace(":preview ports", ":apply 000000"), 5),
+                                  (data.removesuffix(":discard\n"), 7), (data + "private-tail\n", 8)):
+                out, err = self.launch(*args, data=invalid, status=1)
+                self.assertIn(f"脚本第 {line} 行", err)
+                self.assertNotIn("练习通过", out)
+                self.assertNotIn("private-tail", out + err)
+        run = Session.run
+
+        def wrong(s, cmd):
+            output = run(s, cmd)
+            if s.preview:
+                s.preview.ports[s.ctx.target].allowed = frozenset({10})
+            return output
+
+        def wrong_readback(s, cmd):
+            return run(s, cmd).replace("allowed 10,20,30", "allowed 10,20,300")
+
+        for fault in (wrong, wrong_readback):
+            with patch.object(Session, "run", fault):
+                out, err = self.launch(*args, data=data, status=1)
+            self.assertIn("E6001", err)
+            self.assertNotIn("练习通过", out)
 
     def test_guided_practice_grades_both_directions_and_restores_the_original(self):
         for vendor, answers, native in (
@@ -358,6 +424,11 @@ class StartTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("First time? Press Enter", result.stdout)
             self.assertFalse((root / "audit").exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_both_trunk_examples_in_one_windows_menu_before_packaging(self):
+        probe = runpy.run_path(str(ROOT / ".github" / "scripts" / "windows_restore.py"))
+        probe["launch"](ROOT, f"v{__version__}")
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher")
     def test_windows_launcher_from_another_directory(self):

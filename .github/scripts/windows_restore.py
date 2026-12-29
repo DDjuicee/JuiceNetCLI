@@ -18,13 +18,27 @@ def verified(path: Path) -> Path:
 
 
 def launch(folder: Path, tag: str) -> None:
-    result = subprocess.run(["cmd.exe", "/d", "/c", "JuiceNetCLI.cmd", "--basic-terminal", "--lang", "en"],
-                            cwd=folder, check=True, input="\n9\n0\n", capture_output=True,
-                            encoding="utf8", errors="replace", timeout=40)
+    # Feed both shipped lessons to the same menu, just like a redirected answer file.
+    answers = ["", "9"]
+    for choice, target in (("12", "huawei"), ("13", "cisco")):
+        example = folder / "examples" / f"practice-trunk-{target}.jncli"
+        answers.extend((choice, example.read_text(encoding="utf8").rstrip("\n")))
+    answers.append("0")
+    with tempfile.TemporaryFile("w+b") as stream:
+        stream.write(("\n".join(answers) + "\n").encode("utf-8-sig"))
+        stream.seek(0)
+        result = subprocess.run(["cmd.exe", "/d", "/c", "JuiceNetCLI.cmd", "--basic-terminal", "--lang", "en"],
+                                cwd=folder, check=True, stdin=stream, capture_output=True,
+                                encoding="utf8", errors="replace", timeout=40)
     if f"JuiceNetCLI {tag}" not in result.stdout or "Restored and verified" not in result.stdout:
         raise SystemExit(f"Failed to launch the downloaded {tag} demo")
     if "Offline installation check" not in result.stdout or "6/6 simulator checks passed" not in result.stdout:
         raise SystemExit(f"Failed to check the downloaded {tag} installation from the menu")
+    if (result.stdout.count("Actual VLANs remain 10, 20, 30. No writes.") != 2
+            or "port trunk allow-pass vlan 40" not in result.stdout
+            or "switchport trunk allowed vlan add 40" not in result.stdout):
+        raise SystemExit(f"Failed to complete both trunk lessons for {tag}")
+    print(f"Verified both trunk lessons in {folder.name}")
     print(f"Verified menu option 9 in {folder.name}")
     print(f"Restored {tag} using {folder.name}/JuiceNetCLI.cmd")
 

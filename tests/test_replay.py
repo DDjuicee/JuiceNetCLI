@@ -18,6 +18,30 @@ class ReplayTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / "private-capture.txt"
 
+    def test_repeated_capture_paths_are_refused_without_reading_or_printing_them(self):
+        files = {"version": "version.txt", "brief": "brief.txt", "config": "config.txt", "expect": "expect.json"}
+        for kind, filename in files.items():
+            for reverse in (True, False):
+                option = f"--{kind}-file"
+                other = [f"--{k}-file={SAMPLES / ('cisco-' + name)}" for k, name in files.items() if k != kind]
+                values = [str(self.path), str(SAMPLES / ("cisco-" + filename))]
+                if reverse:
+                    values.reverse()
+                argv = ["jncli", "replay", "--vendor", "cisco", *other, option, values[0], f"{option}={values[1]}"]
+                out, err = io.StringIO(), io.StringIO()
+                with (
+                    self.subTest(option=option, reverse=reverse),
+                    patch("sys.argv", argv), patch("juicenetcli.replay.inspect_captures") as inspect,
+                    redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as caught,
+                ):
+                    main()
+                self.assertEqual(caught.exception.code, 2)
+                inspect.assert_not_called()
+                self.assertIn(option + " accepts only one file", err.getvalue())
+                self.assertNotIn("private-capture", err.getvalue())
+                self.assertNotIn("cisco-", err.getvalue())
+                self.assertEqual(out.getvalue(), "")
+
     def check(self, vendor="cisco", *, version=None, brief=None, config=None, expect=None, error=None,
               paged=False):
         argv = ["jncli", "replay", "--vendor", vendor,

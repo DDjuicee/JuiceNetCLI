@@ -21,6 +21,15 @@ from .trunk_check import TOTAL as TRUNK_CASES
 BRAND = f"JuiceNetCLI {__version__}   /   Different Vendors. One Language.\nDeveloped by DDjuice"
 
 
+class _SinglePath(argparse.Action):
+    """Reject ambiguous captures before inspecting any user-supplied path."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{self.option_strings[0]} accepts only one file")
+        setattr(namespace, self.dest, values)
+
+
 def arguments() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="jncli", description=BRAND)
     root.add_argument("--version", action="version", version="JuiceNetCLI " + __version__)
@@ -74,10 +83,10 @@ def arguments() -> argparse.ArgumentParser:
     suite.add_argument("--lang", choices=("zh", "en"), default="zh")
     replay = sub.add_parser("replay", help="Check sanitized UTF-8 outputs offline and print JSON")
     replay.add_argument("--vendor", choices=("cisco", "huawei"), required=True, help="Expected vendor")
-    replay.add_argument("--version-file", type=Path, required=True, help="Version output")
-    replay.add_argument("--brief-file", type=Path, required=True, help="IP interface summary")
-    replay.add_argument("--config-file", type=Path, help="Optional sanitized configuration excerpt")
-    replay.add_argument("--expect-file", type=Path, help="Compare against an independent JSON reference")
+    replay.add_argument("--version-file", type=Path, action=_SinglePath, required=True, help="Version output")
+    replay.add_argument("--brief-file", type=Path, action=_SinglePath, required=True, help="IP interface summary")
+    replay.add_argument("--config-file", type=Path, action=_SinglePath, help="Optional sanitized configuration excerpt")
+    replay.add_argument("--expect-file", type=Path, action=_SinglePath, help="Compare against an independent JSON reference")
     replay.add_argument("--paged-brief", action="store_true",
                         help="Check a saved multi-page interface summary (requires --expect-file)")
     sim = sub.add_parser("simulate", help="Stateful in-memory lab")

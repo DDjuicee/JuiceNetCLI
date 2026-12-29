@@ -4,15 +4,15 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.25.2 · Python 3.11+
+DDjuice · JuiceNet · 0.25.3 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.25.2.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.25.2/JuiceNetCLI-v0.25.2.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.25.3.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.25.3/JuiceNetCLI-v0.25.3.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.25.2 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.25.3 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -42,13 +42,13 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.2)下载 `juicenetcli-0.25.2-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.3)下载 `juicenetcli-0.25.3-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
 python -m venv .venv-offline
-.\.venv-offline\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.25.2-py3-none-any.whl
+.\.venv-offline\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.25.3-py3-none-any.whl
 .\.venv-offline\Scripts\jncli.exe check
 ```
 
@@ -56,7 +56,7 @@ macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
 python3 -m venv .venv-offline
-.venv-offline/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.25.2-py3-none-any.whl
+.venv-offline/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.25.3-py3-none-any.whl
 .venv-offline/bin/jncli check
 ```
 
@@ -458,6 +458,8 @@ Pop-Location
 ```
 
 内置样本应通过 4/4 项。每个厂商都检查普通、分页两种接口摘要，同时核对版本、配置和独立清单。要检查自己的脱敏样本或导出 JSON，请看[批量回放说明](docs/replay.md)。此结果不能代替实机验收。
+
+单次 `replay` 的 `--version-file`、`--brief-file`、`--config-file` 和 `--expect-file` 各自只能指定一次。重复提供同一类输入会在读取任何文件前停止，退出码为 2。
 
 `jncli replay` 从本地文件检查版本标识、IP 接口摘要和可选的配置片段。加上 `--expect-file` 可与独立清单比对，发现漏报的接口、字段变化和配置差异。它不会启动 SSH、写入审计库或显示原始配置。在项目根目录试用以下两组合成样本。
 

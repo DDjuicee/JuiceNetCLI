@@ -201,9 +201,10 @@ class RecoveryTests(unittest.TestCase):
             original = getattr(device, hook)
 
             def interleave(*args):
-                original(*args)
+                result = original(*args)
                 if external_vid == 10 or device.count == 1:
                     device.state.vlans[external_vid] = ""
+                return result
 
             with (
                 patch.object(device, hook, side_effect=interleave),
@@ -217,7 +218,7 @@ class RecoveryTests(unittest.TestCase):
             self.assertTrue(session.blocked)
             self.assertFalse(session.undos)
 
-        check("begin", 10)
+        check("batch", 10)
         check("start", 20)
 
     def test_matching_external_change_during_a_rejected_command_is_never_undone(self):

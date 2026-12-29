@@ -70,7 +70,7 @@ def run_demo(vendor: Vendor, lang: str, journal: Journal, *, simple: bool = Fals
     return 0
 
 
-def start(lang: str, journal: Journal) -> int:
+def start(lang: str, journal: Journal, *, basic: bool = False) -> int:
     zh = lang == "zh"
     title = "第一次使用，直接按回车看自动演示。" if zh else "First time? Press Enter for a guided demo."
     menu = """
@@ -120,4 +120,4 @@ def start(lang: str, journal: Journal) -> int:
         print(f"先试试 {first} 查看网络分组，输入 :exit 退出练习。" if zh else
               f"Try {first} to view VLANs. Use :exit to finish.")
         session = Session(Simulator(vendor, trunk=choice == "5"), syntax, lang=lang, journal=journal)
-        return shell(session, sys.stdin)
+        return shell(session, sys.stdin, basic=basic)

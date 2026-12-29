@@ -5,10 +5,12 @@ import tempfile
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import patch
 
 from juicenetcli import __version__
 from juicenetcli.audit import Journal
 from juicenetcli.errors import Error
+from juicenetcli.main import arguments
 from juicenetcli.session import Session
 from juicenetcli.simulator import Simulator
 from juicenetcli.terminal import Workspace, reader
@@ -139,24 +141,53 @@ class TerminalTests(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("prompt_toolkit"), "optional terminal dependency")
     def test_prompt_toolkit_completion_history_and_ctrl_z(self):
-        from prompt_toolkit.application import create_app_session
-        from prompt_toolkit.document import Document
-        from prompt_toolkit.input import create_pipe_input
-        from prompt_toolkit.output import DummyOutput
+        # Some restricted Windows environments stall while asyncio sets up its event loop.
+        try:
+            result = subprocess.run([sys.executable, str(ROOT / "tests" / "prompt_probe.py")],
+                                    cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT / "src"),
+                                                  "PYTHONUTF8": "1"},
+                                    stdin=subprocess.DEVNULL, capture_output=True, encoding="utf8",
+                                    timeout=20, check=False)
+        except subprocess.TimeoutExpired:
+            self.fail("Optional terminal timed out after 20s. Try jncli start --basic-terminal.")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-        with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-            workspace = Workspace(Session(Simulator("cisco")))
-            read = reader(workspace)
-            terminal = read.__self__
-            pipe.send_text("description password example-value\r")
-            read("> ")
-            self.assertEqual(terminal.history.get_strings(), ["[redacted]"])
-            workspace.send("enable")
-            workspace.send("conf t")
-            matches = terminal.completer.get_completions(Document("do sh ip "), None)
-            self.assertEqual([match.text for match in matches], ["interface", "route"])
-            pipe.send_text("\x1a")
-            self.assertEqual(read("# "), "end")
+    def test_basic_reader_skips_optional_terminal(self):
+        workspace = Workspace(Session(Simulator("cisco")))
+        with patch("juicenetcli.terminal._basic_reader", return_value=input) as fallback:
+            self.assertIs(reader(workspace, basic=True), input)
+            fallback.assert_called_once_with(workspace)
+
+    def test_basic_terminal_option(self):
+        for args in (["start"], ["simulate", "--vendor", "cisco"], ["connect", "lab.invalid"]):
+            with self.subTest(args=args):
+                self.assertTrue(arguments().parse_args([*args, "--basic-terminal"]).basic_terminal)
+                self.assertFalse(arguments().parse_args(args).basic_terminal)
+
+    def test_interactive_basic_terminal_and_script_input(self):
+        from io import StringIO
+
+        from juicenetcli.terminal import shell
+
+        session = Session(Simulator("huawei"))
+        stream = StringIO("display vlan\n:exit\n")
+        with patch("sys.stdin", stream), patch("sys.stdout", StringIO()), \
+                patch.object(stream, "isatty", return_value=True), \
+                patch("juicenetcli.terminal._basic_reader", return_value=input) as fallback:
+            self.assertEqual(shell(session, stream, basic=True), 0)
+            fallback.assert_called_once()
+        self.assertIn("display vlan", session.history)
+        with patch("sys.stdout", StringIO()), patch("juicenetcli.terminal.reader") as read:
+            self.assertEqual(shell(session, StringIO(":exit\n"), basic=True), 0)
+            read.assert_not_called()
+
+    def test_basic_terminal_menu_practice(self):
+        from juicenetcli.start import start
+
+        with patch("builtins.input", return_value="3"), patch("builtins.print"), \
+                patch("juicenetcli.start.shell", return_value=0) as practice:
+            self.assertEqual(start("zh", Journal(), basic=True), 0)
+            self.assertTrue(practice.call_args.kwargs["basic"])
 
     def test_no_credentials(self):
         s = Session(Simulator("cisco"))

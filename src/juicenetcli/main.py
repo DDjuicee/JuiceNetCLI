@@ -55,6 +55,9 @@ def arguments() -> argparse.ArgumentParser:
     ssh.add_argument("-u", "--user")
     ssh.add_argument("--timeout", type=int, default=10)
     ssh.add_argument("--known-hosts", type=Path)
+    for item in (menu, sim, ssh):
+        item.add_argument("--basic-terminal", action="store_true",
+                          help="Use built-in terminal input without prompt_toolkit")
     for item in (sim, ssh):
         item.add_argument("--syntax", choices=("cisco", "huawei", "native"), default="native")
         item.add_argument("--dry-run", action="store_true")
@@ -103,7 +106,7 @@ def main() -> int:
             if args.action == "demo":
                 return run_demo(args.vendor, lang, log, simple=args.simple)
             if args.action == "start":
-                return start(lang, log)
+                return start(lang, log, basic=args.basic_terminal)
             stream = stack.enter_context(args.file.open(encoding="utf-8-sig")) if args.file else sys.stdin
             if not args.no_banner:
                 print(BRAND + "\n")
@@ -126,7 +129,7 @@ def main() -> int:
                               lang=lang, journal=log,
                               strict_queries=args.file is not None or not stream.isatty())
             session.errors = args.errors
-            return shell(session, stream)
+            return shell(session, stream, basic=args.basic_terminal)
     except Error as exc:
         print(exc.d.render(lang, getattr(args, "errors", "standard")), file=sys.stderr)
         return 1

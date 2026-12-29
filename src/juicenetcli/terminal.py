@@ -118,39 +118,45 @@ def _top(s: Session) -> str:
     return "end" if s.ctx.syntax == "cisco" else "return"
 
 
-def reader(workspace: Workspace):
+def _basic_reader(workspace: Workspace):
+    if os.name == "nt":
+        return lambda prompt: _windows_input(workspace.current, prompt)
+    try:
+        import readline
+        readline.set_auto_history(False)
+        readline.set_completer_delims(" \t")
+        readline.parse_and_bind("tab: complete")
+
+        def complete(text, index):
+            buf = readline.get_line_buffer()[:readline.get_endidx()]
+            opts = workspace.current.complete(buf)
+            if index < len(opts) and not opts[index].startswith("<"):
+                return opts[index].split()[-1] + " "
+            return None
+
+        readline.set_completer(complete)
+
+        def read(prompt):
+            value = input(prompt)
+            if value.strip():
+                readline.add_history(clean(value))
+            return value
+
+        return read
+    except ImportError:
+        return input
+
+
+def reader(workspace: Workspace, *, basic: bool = False):
+    if basic:
+        return _basic_reader(workspace)
     try:
         from prompt_toolkit import PromptSession
         from prompt_toolkit.completion import Completer, Completion
         from prompt_toolkit.history import InMemoryHistory
         from prompt_toolkit.key_binding import KeyBindings
     except ImportError:
-        if os.name == "nt":
-            return lambda prompt: _windows_input(workspace.current, prompt)
-        try:
-            import readline
-            readline.set_auto_history(False)
-            readline.set_completer_delims(" \t")
-            readline.parse_and_bind("tab: complete")
-
-            def complete(text, index):
-                buf = readline.get_line_buffer()[:readline.get_endidx()]
-                opts = workspace.current.complete(buf)
-                if index < len(opts) and not opts[index].startswith("<"):
-                    return opts[index].split()[-1] + " "
-                return None
-
-            readline.set_completer(complete)
-
-            def read(prompt):
-                value = input(prompt)
-                if value.strip():
-                    readline.add_history(clean(value))
-                return value
-
-            return read
-        except ImportError:
-            return input
+        return _basic_reader(workspace)
 
     class CompletionSource(Completer):
         def get_completions(self, document, complete_event):
@@ -191,10 +197,10 @@ def display(text: str, interactive: bool) -> None:
         print(line)
 
 
-def shell(session: Session, stream: TextIO) -> int:
+def shell(session: Session, stream: TextIO, *, basic: bool = False) -> int:
     workspace = Workspace(session)
     interactive = stream is sys.stdin and stream.isatty()
-    read = reader(workspace) if interactive else None
+    read = reader(workspace, basic=basic) if interactive else None
     print(session.summary())
     print("  ?   :help   :plan   :diff   :exit\n")
     while workspace.sessions:

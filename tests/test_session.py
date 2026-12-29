@@ -10,6 +10,40 @@ def run(session, *lines):
 
 
 class SessionTests(unittest.TestCase):
+    def test_unknown_interface_invalidates_readback_but_not_recovery(self):
+        for vendor, syntax, setup, back, missing in (
+                ("huawei", "cisco", ("en", "conf t"), "exit", "GE0/0/99"),
+                ("cisco", "huawei", ("sys",), "quit", "Gi0/99")):
+            for preview in (False, True):
+                with self.subTest(vendor=vendor, preview=preview):
+                    s = Session(Simulator(vendor), syntax, dry_run=preview)
+                    self.addCleanup(s.journal.close)
+                    original = s.device.snapshot()
+                    if not preview:
+                        s.run(":checkpoint")
+                    run(s, *setup, "vlan 47", back)
+                    self.assertIn("47", s.run(":plan"))
+                    if not preview:
+                        s.run(":verify")
+                    before = s.device.trace.copy()
+                    with self.assertRaisesRegex(Error, "E3002"):
+                        s.run("interface " + missing)
+                    self.assertEqual(s.ctx.view, "global")
+                    self.assertEqual(run(s, ":plan", ":diff"), ["∅", "∅"])
+                    with self.assertRaisesRegex(Error, "E6004"):
+                        s.run(":verify")
+                    self.assertEqual(s.device.trace, before)
+                    if preview:
+                        self.assertIn(47, s.effective().vlans)
+                        self.assertIn("47", s.run(":preview"))
+                        s.run(":discard")
+                    else:
+                        self.assertEqual(s.point.depth, 1)
+                        self.assertIn("47", s.run(":rollback preview"))
+                        run(s, ":rollback", ":verify")
+                        self.assertEqual(s.point.depth, 0)
+                    self.assertEqual(s.device.snapshot(), original)
+
     def test_interface_help_completes_the_short_names_used_in_the_lessons(self):
         for target, syntax, setup, alias, extension in (
                 ("huawei", "cisco", ("en", "conf t"), "GE0/0/", "0/0/"),

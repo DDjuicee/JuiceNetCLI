@@ -329,6 +329,20 @@ class SSHTests(unittest.TestCase):
             self.assertNotIn("FAKE", reply)
             self.assertIn("hostname ACTUAL", reply)
 
+    def test_missing_interface_clears_previous_ssh_preview_without_transport(self):
+        transport = LabTransport()
+        s = Session(Remote(transport), "cisco")
+        self.addCleanup(s.journal.close)
+        for cmd in ("en", "conf t", "hostname Lab2"):
+            s.run(cmd)
+        self.assertIn("Lab2", s.run(":plan"))
+        before = transport.log.copy()
+        with self.assertRaisesRegex(Error, "E3003"):
+            s.run("interface GE0/0/99")
+        self.assertEqual(s.run(":plan"), "∅")
+        self.assertEqual(s.run(":diff"), "∅")
+        self.assertEqual(transport.log, before)
+
     def test_parse_failure_clears_obsolete_remote_preview_without_a_query(self):
         transport = LabTransport()
         s = Session(Remote(transport), "cisco")

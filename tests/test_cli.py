@@ -120,6 +120,13 @@ class TerminalTests(unittest.TestCase):
         self.assertIn("vlan 5000\n     ^^^^", out)
         self.assertIn("脚本第 4 行", out)
 
+    def test_bilingual_script_redaction_covers_echo_and_debug_errors(self):
+        out = self.launch("simulate", "--vendor", "huawei", "--ephemeral", "--errors", "debug",
+                          data="sys\nint GE0/0/1\ndescription 机柜token=private-value\n", status=1)
+        self.assertIn("E7002", out)
+        self.assertIn("[redacted]", out)
+        self.assertNotIn("private-value", out)
+
     def test_pipe_errors_use_physical_lines_and_hide_secrets(self):
         out = self.launch("simulate", "--vendor", "cisco", "--lang", "en", "--errors", "brief",
                           data="# start\n\nen\nconf t\nint Gi0/1\n  # note\ndescription password private-word\n"

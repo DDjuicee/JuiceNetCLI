@@ -64,6 +64,37 @@ class SessionTests(unittest.TestCase):
         self.assertIsNone(s.pending)
         self.assertTrue(s.device.state.ports[before.target].enabled)
 
+    def test_mixed_language_credentials_never_enter_the_lab(self):
+        for target, syntax, setup, query in (
+            ("huawei", "cisco", ("en", "conf t", "int GE0/0/1"), "do show running-config"),
+            ("cisco", "huawei", ("sys", "int Gi0/1"), "display current-configuration"),
+        ):
+            s = Session(Simulator(target), syntax)
+            self.addCleanup(s.journal.close)
+            run(s, *setup, "description 机柜东侧")
+            state, trace = s.device.snapshot(), list(s.device.trace)
+            for field in ("机柜token=", "机柜password ", "community值 ", "中文ｔｏｋｅｎ＝",
+                          "token-lab 机柜token=", "机柜API_KEY="):
+                with self.assertRaisesRegex(Error, "E7002") as caught:
+                    s.run("desc " + field + "private-value")
+                self.assertNotIn("private-value", caught.exception.d.render("en", "debug"))
+            self.assertEqual(s.device.snapshot(), state)
+            self.assertEqual(s.device.trace, trace)
+            self.assertNotIn("private-value", s.run(":history"))
+            self.assertIn("机柜东侧", s.run(query))
+
+    def test_description_abbreviations_keep_the_exact_lab_exceptions(self):
+        s = Session(Simulator("cisco"))
+        self.addCleanup(s.journal.close)
+        run(s, "en", "conf t", "int Gi0/1")
+        for label in ("token-lab", "snmp-server-lab", "username-lab"):
+            for cmd in ("desc", "descri", "descriptio", "description"):
+                s.run(f"{cmd} {label}")
+                self.assertIn(label, s.run("do show running-config"))
+                with self.assertRaisesRegex(Error, "E7002"):
+                    s.run(f"{cmd} {label} token=private-value")
+        self.assertNotIn("private-value", s.run(":history"))
+
     def test_sensitive_values_stay_out_of_history_and_device(self):
         s = Session(Simulator("huawei"))
         run(s, "sys", "int ge0/0/1", "description username-lab")

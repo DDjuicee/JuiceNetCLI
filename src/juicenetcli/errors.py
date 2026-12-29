@@ -44,16 +44,17 @@ STAGES = {
     "5": "execution", "6": "verification", "7": "policy", "9": "internal",
 }
 SENSITIVE = re.compile(
-    r"(?i)\b(?:pass(?:word|phrase|wd)|(?<!-)pass|secret|community|username|token|private[- ]key|"
+    r"(?i)(?a:\b)(?:pass(?:word|phrase|wd)|(?<!-)pass|secret|community|username|token|private[- ]key|"
     r"key-string|cipher|authentication-key|pre-shared-key|shared-key|snmp-server|"
     r"local-user|radius-server|tacacs-server|key-chain|public-key|credential|"
-    r"enable\s+sec\w*|user\s+pass\w*|api[-_]key)\b"
+    r"enable\s+sec\w*|user\s+pass\w*|api[-_]key)(?a:\b)"
 )
-FREE_TEXT = re.compile(r"(?i)^\s*(?:description|name)\s+\S")
+_DESCRIPTION = "|".join("description"[:n] for n in range(4, len("description") + 1))
+FREE_TEXT = re.compile(rf"(?i)^\s*(?:{_DESCRIPTION}|name)\s+\S")
 LABEL_WORD = re.compile(
     r"""(?i)\b(?:username|community|secret|snmp-server)(?=-[a-z0-9][a-z0-9_-]*(?:\s|['"]|$))"""
 )
-TOKEN_LAB_DESCRIPTION = re.compile(r"\s*description\s+token-lab\s*", re.IGNORECASE)
+TOKEN_LAB_DESCRIPTION = re.compile(rf"\s*(?:{_DESCRIPTION})\s+token-lab\s*", re.IGNORECASE)
 TOKEN_LAB_OUTPUT = re.compile(r"""(?<![\w-])token-lab(?=\s*$|['"])""", re.IGNORECASE)
 
 
@@ -67,7 +68,10 @@ def clean(text: str, *, simulated_output: bool = False) -> str:
         # A token may itself contain hyphens. Only the literal lab label is safe on input.
         if simulated_output or TOKEN_LAB_DESCRIPTION.fullmatch(line):
             checked = TOKEN_LAB_OUTPUT.sub("", checked)
-        rows.append("[redacted]" if SENSITIVE.search(checked) else line)
+        # Scan compatibility forms too, without rewriting legitimate descriptions.
+        sensitive = SENSITIVE.search(checked) or (
+            not checked.isascii() and SENSITIVE.search(unicodedata.normalize("NFKC", checked)))
+        rows.append("[redacted]" if sensitive else line)
     return "\n".join(rows)
 
 

@@ -23,7 +23,8 @@ def probe_phase(stderr: bytes | str | None) -> str:
     if isinstance(stderr, bytes):
         stderr = stderr.decode("utf8", errors="replace")
     stages = {"imports", "pipe", "reader", "first-input", "first-ready", "first-sent", "history",
-              "completion", "ctrl-z", "ctrl-z-ready", "ctrl-z-sent", "cleanup", "done"}
+              "completion", "ctrl-z", "ctrl-z-ready", "ctrl-z-sent", "cleanup", "done",
+              "first-queued", "ctrl-z-queued"}
     for line in reversed((stderr or "").splitlines()):
         if line.startswith("JNCLI_PROBE ") and (name := line.removeprefix("JNCLI_PROBE ")) in stages:
             return name
@@ -320,6 +321,7 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(probe_phase(body), "reader")
         self.assertEqual(probe_phase("JNCLI_PROBE first-ready\nJNCLI_PROBE first-sent"), "first-sent")
         self.assertEqual(probe_phase("JNCLI_PROBE ctrl-z-ready"), "ctrl-z-ready")
+        self.assertEqual(probe_phase("JNCLI_PROBE ctrl-z-queued"), "ctrl-z-queued")
 
     @unittest.skipUnless(find_spec("prompt_toolkit"), "optional terminal dependency")
     def test_prompt_toolkit_completion_history_and_ctrl_z(self):
@@ -334,6 +336,9 @@ class TerminalTests(unittest.TestCase):
             phase = probe_phase(exc.stderr)
             self.fail(f"Optional terminal timed out after 20s at {phase}. Try jncli start --basic-terminal.")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stderr.count("JNCLI_PROBE done"), 2)
+        for label in ("first-sent", "first-queued", "ctrl-z-sent", "ctrl-z-queued"):
+            self.assertIn("JNCLI_PROBE " + label, result.stderr)
 
     def test_basic_reader_skips_optional_terminal(self):
         workspace = Workspace(Session(Simulator("cisco")))

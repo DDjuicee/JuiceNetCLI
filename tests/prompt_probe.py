@@ -1,7 +1,9 @@
 """Exercise the real optional terminal in an isolated, time-limited test process."""
 import asyncio
+import os
 import sys
 import unittest
+from unittest.mock import patch
 
 from juicenetcli.session import Session
 from juicenetcli.simulator import Simulator
@@ -13,7 +15,15 @@ def stage(name: str) -> None:
 
 
 class PromptProbe(unittest.TestCase):
-    def test_prompt_toolkit_completion_history_and_ctrl_z(self):
+    @patch.dict(os.environ, TERM="xterm")
+    def test_normal_prompt(self):
+        self.exercise(dumb=False)
+
+    @patch.dict(os.environ, TERM="dumb")
+    def test_dumb_prompt(self):
+        self.exercise(dumb=True)
+
+    def exercise(self, *, dumb):
         stage("imports")
         from prompt_toolkit.application import create_app_session
         from prompt_toolkit.document import Document
@@ -39,9 +49,18 @@ class PromptProbe(unittest.TestCase):
 
                 return ready
 
+            def enter(prompt, label, text):
+                if dumb:
+                    # prompt_toolkit can create a separate application in this branch.
+                    # It does not call pre_run on the normal application.
+                    pipe.send_text(text)
+                    stage(label + "-queued")
+                    return read(prompt)
+                return read(prompt, pre_run=send_when_ready(label, text))
+
             stage("first-input")
             sample = "description password example-value"
-            answer = read("> ", pre_run=send_when_ready("first", sample + "\r"))
+            answer = enter("> ", "first", sample + "\r")
             self.assertTrue(answer == sample, "The test terminal did not read the complete line")
             stage("history")
             self.assertEqual(terminal.history.get_strings(), ["[redacted]"])
@@ -51,7 +70,7 @@ class PromptProbe(unittest.TestCase):
             matches = terminal.completer.get_completions(Document("do sh ip "), None)
             self.assertEqual([match.text for match in matches], ["interface", "route"])
             stage("ctrl-z")
-            self.assertEqual(read("# ", pre_run=send_when_ready("ctrl-z", "\x1a")), "end")
+            self.assertEqual(enter("# ", "ctrl-z", "\x1a"), "end")
             stage("cleanup")
         stage("done")
 

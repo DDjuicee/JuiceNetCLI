@@ -3,7 +3,8 @@ from pathlib import Path
 
 from juicenetcli.drivers import Driver
 from juicenetcli.errors import Error
-from juicenetcli.model import ALL, vlan_text
+from juicenetcli.model import ALL, Context, vlan_text
+from juicenetcli.parser import parse
 from juicenetcli.session import Session
 from juicenetcli.simulator import Simulator
 
@@ -164,6 +165,40 @@ class TrunkBatchTests(unittest.TestCase):
         s.run("undo " + add)
         s.run(":apply " + s.code)
         self.assertEqual(s.device.snapshot().ports[s.ctx.target].allowed, self.current)
+
+    def assert_allowed_config(self, lines, vendor, expected):
+        actual = ALL if vendor == "cisco" else frozenset({1})
+        commands = [line.strip() for line in lines if "trunk allowed vlan " in line or
+                    "trunk allow-pass vlan " in line]
+        self.assertTrue(commands)
+        for index, line in enumerate(commands):
+            self.assertLessEqual(len(line), 240)
+            op = parse(line, Context(vendor, "interface", "p1"))
+            if vendor == "cisco" and index == 0:
+                self.assertEqual(op.action, "replace")
+                actual = op.value
+            elif vendor == "huawei" and index == 0 and 1 not in expected:
+                self.assertEqual((op.action, op.value), ("remove", frozenset({1})))
+                actual = actual - op.value
+            else:
+                self.assertEqual(op.action, "add")
+                actual = actual | op.value
+        self.assertEqual(actual, expected)
+
+    def test_config_batches_reconstruct_defaults_and_sparse_members(self):
+        for vendor in ("cisco", "huawei"):
+            for values in (frozenset(), frozenset({1}), ALL, self.current, frozenset(range(1, 4095, 2))):
+                with self.subTest(vendor=vendor, count=len(values)):
+                    self.assert_allowed_config(Driver(vendor).allowed_config(values), vendor, values)
+
+    def test_running_raw_and_preview_config_reconstruct_distinct_sets(self):
+        for vendor in ("cisco", "huawei"):
+            s = self.lab(vendor, dry_run=True)
+            self.replace(s, self.target)
+            self.assert_allowed_config(s.run(":preview config").splitlines(), vendor, self.target)
+            self.assert_allowed_config(s.run("do show running-config").splitlines(), vendor, self.current)
+            self.assert_allowed_config(s.run(":raw").splitlines(), vendor, self.current)
+            self.assertFalse(s.device.trace)
 
     def test_long_ranges_stay_compact_and_do_not_split_at_digits(self):
         for vendor in ("cisco", "huawei"):

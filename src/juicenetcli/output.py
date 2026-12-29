@@ -208,14 +208,7 @@ def configuration(state: State, driver: Driver) -> str:
             lines.append(" " + driver.port("access_vlan", p.access_vlan))
         if p.mode == "trunk":
             lines.append(" " + driver.port("native", p.native))
-            ids = vlan_text(p.allowed, driver.vendor)
-            if driver.cisco:
-                lines.append(" switchport trunk allowed vlan " + (ids or "none"))
-            else:
-                if 1 not in p.allowed:
-                    lines.append(" undo port trunk allow-pass vlan 1")
-                if ids:
-                    lines.append(" port trunk allow-pass vlan " + ids)
+            lines.extend(" " + command for command in driver.allowed_config(p.allowed))
     lines.extend(driver.route(net, hop, True) for net, hop in sorted(state.routes))
     return clean("\n".join(lines))
 

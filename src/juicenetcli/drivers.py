@@ -74,6 +74,17 @@ class Driver:
         if batch:
             yield frozenset(batch)
 
+    def allowed_config(self, ids: frozenset[int]) -> Iterator[str]:
+        """Describe the complete allowed set starting from a fresh trunk."""
+        batches = self.allowed_batches(ids)
+        if self.cisco:
+            first = next(batches, frozenset())
+            yield "switchport trunk allowed vlan " + (vlan_text(first) or "none")
+        elif 1 not in ids:
+            yield self.allowed(False, frozenset({1}))
+        for batch in batches:
+            yield self.allowed(True, batch)
+
     def route(self, network: str, hop: str, add: bool) -> str:
         net = IPv4Network(network)
         prefix = "ip route" if self.cisco else "ip route-static"

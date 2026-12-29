@@ -90,6 +90,39 @@ class RouteImpactTests(unittest.TestCase):
         s.run(":rollback")
         self.assertEqual(s.device.snapshot(), before)
 
+    def test_wrong_next_hop_is_not_a_successful_delete(self):
+        for vendor in ("huawei", "cisco"):
+            for dry_run in (False, True):
+                with self.subTest(vendor=vendor, dry_run=dry_run):
+                    s, _, leave, route = self.lab(vendor, dry_run=dry_run)
+                    s.run(leave)
+                    before = s.effective().clone()
+                    trace, undo_count = list(s.device.trace), len(s.undos)
+                    remove = ("no " if s.ctx.syntax == "cisco" else "undo ") + route
+                    with self.assertRaisesRegex(Error, "E3004") as caught:
+                        s.run(remove[:-1] + "3")
+                    self.assertIn("next-hop mismatch", caught.exception.d.root_cause)
+                    self.assertIsNone(s.pending)
+                    self.assertEqual(s.effective(), before)
+                    self.assertEqual(s.device.trace, trace)
+                    self.assertEqual(len(s.undos), undo_count)
+                    with self.assertRaisesRegex(Error, "E6004"):
+                        s.run(":verify")
+                    s.run(remove)
+                    if not dry_run:
+                        self.assertIsNotNone(s.pending)
+                        s.run(":apply " + s.code)
+                    self.assertFalse(s.effective().routes)
+                    trace, undo_count = list(s.device.trace), len(s.undos)
+                    s.run(remove)
+                    self.assertIsNone(s.pending)
+                    self.assertEqual(s.device.trace, trace)
+                    self.assertEqual(len(s.undos), undo_count)
+                    if not dry_run:
+                        s.run(":verify")
+                        s.run(":rollback")
+                        self.assertEqual(s.device.snapshot(), before)
+
     def test_default_route_and_bounded_diagnostic(self):
         s, iface, leave, _ = self.lab("huawei")
         s.run(leave)

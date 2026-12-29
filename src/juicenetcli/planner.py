@@ -197,6 +197,9 @@ def _route(plan: Plan, driver: Driver) -> None:
     create = op.action == "create"
     route = (op.target, str(op.value))
     if (route in plan.before.routes) == create:
+        if not create and any(dest == op.target for dest, _ in plan.before.routes):
+            raise Error("E3004", f"{op.target} · 下一跳不匹配 / next-hop mismatch",
+                        hints=("do show ip route", "display ip routing-table"), level="L3")
         return
     plan.risk = "high" if not create or op.target == "0.0.0.0/0" else "medium"
     if create:

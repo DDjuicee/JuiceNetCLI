@@ -10,7 +10,7 @@ from .model import SYNTAX, State, Vendor
 from .parser import parse
 from .session import Session
 from .simulator import Simulator
-from .terminal import check_tail, validate_answer
+from .terminal import check_tail, is_console, validate_answer
 
 
 def _matches(session: Session, answer: str, example: str) -> bool:
@@ -105,7 +105,7 @@ def _check_trunk(session: Session, original: State, expected: State, target: str
 def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str], str] | None = None,
              file_input: bool = False, line_offset: int = 0, trunk: bool = False) -> bool | None:
     """Return None for a truncated script, False for cancellation or an invalid tail."""
-    scripted = file_input or not sys.stdin.isatty()
+    scripted = file_input or not is_console(sys.stdin)
     read = input if ask is None else ask
     consumed = line_offset
     syntax = "cisco" if vendor == "huawei" else "huawei"

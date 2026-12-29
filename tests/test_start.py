@@ -128,6 +128,33 @@ class StartTests(unittest.TestCase):
         self.launch("start", data="12\n:exit\n0\nunread\n")
         self.launch("start", data="0\nunread\n")
 
+    def test_null_device_input_never_counts_as_a_completed_session(self):
+        for args, expected in (
+            (["start"], b"E1003"),
+            (["practice"], b"Script line 1 is missing"),
+            (["simulate", "--vendor", "cisco", "--ephemeral"], b"E1003"),
+        ):
+            with self.subTest(command=args[0]):
+                result = subprocess.run([sys.executable, "-m", "juicenetcli", *args, "--lang", "en"],
+                                        env={**os.environ, "PYTHONPATH": str(ROOT / "src")}, cwd=ROOT,
+                                        stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=False)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(expected, result.stderr)
+                self.assertNotIn(b"Practice complete", result.stdout)
+
+    @unittest.skipUnless(os.name == "nt", "Windows console handle")
+    def test_console_mode_classifies_redirected_handles_without_changing_them(self):
+        from juicenetcli.terminal import is_console
+
+        with open(os.devnull, encoding="utf8") as stream, patch.object(stream, "isatty", return_value=True):
+            self.assertFalse(is_console(stream))
+            with patch("ctypes.WinDLL") as library:
+                mode = library.return_value.GetConsoleMode
+                mode.return_value = 1
+                self.assertTrue(is_console(stream))
+                mode.assert_called_once()
+                library.return_value.SetConsoleMode.assert_not_called()
+
     def test_live_pipe_can_stay_open_after_exit_or_a_completed_lesson(self):
         lesson = (ROOT / "examples/practice-trunk-cisco.jncli").read_text(encoding="utf8")
         for args, data in ((["start"], "0\n"), (["start"], "3\n:exit\n"),

@@ -11,7 +11,7 @@ from .model import SYNTAX, Vendor
 from .practice import practice
 from .session import Session
 from .simulator import Simulator
-from .terminal import check_tail, shell, validate_answer
+from .terminal import check_tail, is_console, shell, validate_answer
 
 
 def run_demo(vendor: Vendor, lang: str, journal: Journal, *, simple: bool = False) -> int:
@@ -74,7 +74,7 @@ def run_demo(vendor: Vendor, lang: str, journal: Journal, *, simple: bool = Fals
 def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool = False) -> int:
     consumed = 0
     # A pipe has strict script semantics, but only a regular file has a finite tail.
-    scripted = file_input or not sys.stdin.isatty()
+    scripted = file_input or not is_console(sys.stdin)
     selected = False
 
     def ask(prompt: str) -> str:

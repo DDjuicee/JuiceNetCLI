@@ -11,6 +11,29 @@ from .session import Session
 from .simulator import Simulator
 
 
+def is_console(stream: TextIO) -> bool:
+    """Distinguish a real Windows console from NUL, which also reports isatty()."""
+    if not stream.isatty():
+        return False
+    if os.name != "nt":
+        return True
+    try:
+        fd = stream.fileno()
+    except (AttributeError, OSError, ValueError):
+        # In-memory frontends have no underlying Windows handle.
+        return True
+    try:
+        import ctypes
+        import msvcrt
+
+        handle = ctypes.c_void_p(msvcrt.get_osfhandle(fd))
+        mode = ctypes.c_ulong()
+        # GetConsoleMode works for input and output. Never change the mode.
+        return bool(ctypes.WinDLL("kernel32").GetConsoleMode(handle, ctypes.byref(mode)))
+    except (ImportError, OSError, ValueError):
+        return False
+
+
 class Workspace:
     def __init__(self, first: Session):
         self.sessions = {1: first}
@@ -298,7 +321,7 @@ def check_tail(stream: TextIO, consumed: int, lang: str, errors: str = "standard
 def shell(session: Session, stream: TextIO, *, basic: bool = False, file_input: bool = False,
           line_offset: int = 0) -> int:
     workspace = Workspace(session)
-    interactive = stream is sys.stdin and stream.isatty()
+    interactive = stream is sys.stdin and is_console(stream)
     read = reader(workspace, basic=basic) if interactive else None
     line_number = line_offset
     saw_command = False

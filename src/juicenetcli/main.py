@@ -15,7 +15,7 @@ from .model import SYNTAX
 from .session import Session
 from .simulator import FAULTS, Simulator
 from .start import run_demo, start
-from .terminal import shell
+from .terminal import is_console, shell
 from .trunk_check import TOTAL as TRUNK_CASES
 from .vlan_check import FAILURE_STEPS
 
@@ -150,25 +150,12 @@ def _regular_file(stream) -> bool:
         return False
 
 
-def _terminal_output(stream) -> bool:
-    if not stream.isatty():
-        return False
-    # The Windows CRT also reports NUL as a tty. It has no console screen
-    # buffer and can default to a code page unable to encode the Chinese menu.
-    if os.name == "nt":
-        try:
-            os.get_terminal_size(stream.fileno())
-        except (AttributeError, OSError, ValueError):
-            return False
-    return True
-
-
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure") and not _terminal_output(stream):
+        if hasattr(stream, "reconfigure") and not is_console(stream):
             stream.reconfigure(encoding="utf-8")
     parser = arguments()
-    args = parser.parse_args(["start"] if len(sys.argv) == 1 and sys.stdin.isatty() else None)
+    args = parser.parse_args(["start"] if len(sys.argv) == 1 and is_console(sys.stdin) else None)
     if args.action == "check" and args.vlan_range and not 1 <= args.vlan_range[0] <= args.vlan_range[1] <= 4094:
         parser.error("--vlan-range requires 1 <= FIRST <= LAST <= 4094")
     if (args.action == "check" and args.failure_range
@@ -193,7 +180,7 @@ def main() -> int:
         args.file = args.file[0]
     try:
         if (args.action in ("simulate", "connect", "start", "practice") and not getattr(args, "file", None)
-                and hasattr(sys.stdin, "reconfigure") and not sys.stdin.isatty()):
+                and hasattr(sys.stdin, "reconfigure") and not is_console(sys.stdin)):
             sys.stdin.reconfigure(encoding="utf-8-sig", errors="strict", newline=None)
         if args.action == "replay-suite":
             from .suite import run_suite
@@ -276,7 +263,7 @@ def main() -> int:
                 log.register(transport.destination, device.profile.vendor)
             session = Session(device, args.syntax, dry_run=args.dry_run, manual=getattr(args, "manual", False),
                               lang=lang, journal=log,
-                              strict_queries=args.file is not None or not stream.isatty())
+                              strict_queries=args.file is not None or not is_console(stream))
             session.errors = args.errors
             return shell(session, stream, basic=args.basic_terminal,
                          file_input=_regular_file(stream))

@@ -384,6 +384,15 @@ class SSHTests(unittest.TestCase):
         p = identify("Cisco IOS XE Software, Version 17.9.1\nModel Number : C9200L")
         self.assertEqual((p.vendor, p.model, p.os_version), ("cisco", "C9200L", "IOS XE 17.9.1"))
 
+    def test_identification_retains_significant_suffixes(self):
+        vrp = "VRP (R) software, Version 5.0SPC100\nHuawei S5700 uptime is 1 day"
+        self.assertEqual(identify(vrp).os_version, "VRP Version 5.0SPC100")
+        ios = "Cisco IOS XE Software, Version 17.9.1\nModel Number : C9200L/ALT"
+        self.assertEqual(identify(ios).model, "C9200L/ALT")
+        self.assertEqual(identify(ios.replace("/ALT", "@ALT")).model, "unknown")
+        product = vrp.replace("SPC100", " (S5700 V200R019C10SPC500/ALT)")
+        self.assertTrue(identify(product).os_version.endswith(" unknown"))
+
     def test_release_comes_from_the_identified_software(self):
         rom = "ROM: Version 12.1\n"
         ios = "Cisco IOS Software, LAB Software (LAB-TEST), Version 15.2(7)E, RELEASE SOFTWARE\n"

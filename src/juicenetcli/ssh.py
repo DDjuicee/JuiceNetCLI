@@ -132,6 +132,19 @@ def _unique(values: list[str]) -> str:
     return next(iter(distinct.values())) if len(distinct) == 1 else "unknown"
 
 
+def _model_token(value: str) -> str:
+    # Check the entire identifier. A plausible prefix cannot identify a replacement device.
+    if re.fullmatch(r"(?a)(?=[^ \t]*\d)(?=[^ \t]*[a-zA-Z])[a-zA-Z0-9][\w./+-]*[\w+]", value):
+        return value
+    return "unknown"
+
+
+def _software_token(value: str) -> str:
+    if re.fullmatch(r"(?a)\d(?:[\w.-]|\([\w.-]+\))*", value) and not value.endswith((".", "-")):
+        return value
+    return "unknown"
+
+
 def identify(version: str) -> Profile:
     # Scope release numbers to the software banner. ROM, BIOS and bootloader versions are unrelated.
     cisco = re.findall(r"(?im)^[ \t]*Cisco IOS([ -]XE)? Software\b(.*)$", version)
@@ -140,23 +153,28 @@ def identify(version: str) -> Profile:
         raise Error("E3003", "IOS / VRP identity")
     vendor = "cisco" if cisco else "huawei"
     if cisco:
-        models = re.findall(r"(?im)^[ \t]*model number[ \t]*:[ \t]*([a-z0-9][\w.-]*\d[\w.-]*)", version)
+        models = re.findall(r"(?im)^[ \t]*model number[ \t]*:[ \t]*([^\n]*)$", version)
         if not models:
-            models = re.findall(r"(?im)^[ \t]*cisco +([a-z0-9][\w.-]*\d[\w.-]*)", version)
+            models = re.findall(r"(?im)^[ \t]*cisco[ \t]+(\S*\d\S*)", version)
         # XE output may also contain an IOS compatibility banner with its own version.
         xe = any(marker for marker, _ in cisco)
         system = "IOS XE" if xe else "IOS"
-        releases = [match.group(1) for marker, line in cisco if bool(marker) == xe
-                    if (match := re.search(r"(?i)\bVersion[ \t]+(\d[\w().-]*)", line))]
+        releases = [_software_token(token) for marker, line in cisco if bool(marker) == xe
+                    for token in re.findall(r"(?i)\bVersion[ \t]+([^,\s]+)", line)]
     else:
-        models = re.findall(r"(?im)^[ \t]*(?:Huawei +)?([a-z]+[a-z0-9.-]*\d[\w.-]*) +(?:routing |ethernet )?"
+        models = re.findall(r"(?im)^[ \t]*(?:Huawei +)?(\S*\d\S*) +(?:routing |ethernet )?"
                             r"(?:switch |router )?uptime", version)
         banners = re.findall(r"(?im)^[ \t]*(?:Huawei Versatile Routing Platform|VRP \(R\) software)\b.*$", version)
         software = "\n".join(banners)
-        releases = re.findall(r"(?i)\bV\d{3}R\d{3}[\w.-]*", software)
-        if not releases:
-            releases = re.findall(r"(?i)\bVersion[ \t]+\d+(?:\.\d+)*", software)
+        products = re.findall(r"(?i)\bV\d{3}R\d{3}[^\s,)]*", software)
+        if products:
+            releases = [p if re.fullmatch(r"(?ai)V\d{3}R\d{3}[\w.-]*", p) and not p.endswith((".", "-"))
+                        else "unknown" for p in products]
+        else:
+            tokens = re.findall(r"(?i)\bVersion[ \t]+([^\s,)]+)", software)
+            releases = ["Version " + _software_token(token) for token in tokens]
         system = "VRP"
+    models = [_model_token(model.strip()) for model in models]
     features = dict.fromkeys([*QUERIES[vendor], "hostname", "vlan", "vlan_name", "mode", "access_vlan",
                               "native", "allowed", "enabled", "address", "route", "description", "hsrp",
                               "license", "write_permission"], Support.UNKNOWN)

@@ -168,6 +168,8 @@ class Error(Exception):
             d.suggestions = ("?",)
             d.ir = d.root_cause = d.device_raw_response = "[redacted]"
         d.source_syntax, d.current_view = SYNTAX[ctx.syntax], ctx.view
-        d.target_vendor, d.target_model = profile.vendor, profile.model
-        d.target_os_version = profile.os_version
+        # A failed read retains the identity observed before the session expired.
+        d.target_vendor = d.target_vendor or profile.vendor
+        d.target_model = d.target_model or profile.model
+        d.target_os_version = d.target_os_version or profile.os_version
         return self

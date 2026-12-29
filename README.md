@@ -3,15 +3,15 @@
 **Different Vendors. One Language.**  
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.17.5 · Python 3.11+
+DDjuice · JuiceNet · 0.17.6 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.17.5.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.17.5/JuiceNetCLI-v0.17.5.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.17.6.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.17.6/JuiceNetCLI-v0.17.6.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.17.5 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.17.6 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -40,7 +40,7 @@ jncli --version
 安装源码时 pip 需要 setuptools 构建环境。离线机器可使用构建好的通用 wheel，核心无第三方运行时依赖。
 
 ```sh
-python -m pip install --no-index --no-deps dist/juicenetcli-0.17.5-py3-none-any.whl
+python -m pip install --no-index --no-deps dist/juicenetcli-0.17.6-py3-none-any.whl
 ```
 
 下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
@@ -356,6 +356,8 @@ jncli capabilities --vendor huawei
 真实设备不开放写入，即使没有指定 `--dry-run`。能从配置白名单识别唯一现有设备名时可预览改名，其余配置会保守拒绝。未实现在线提权、真实回滚、配置保存、许可证和硬件资源全量发现。配置回显仅保留有限白名单字段。不要把模拟验证状态当作设备选型建议。
 
 **意外断线时**，交互窗口会停在 `SSH OFFLINE`。程序不会自动切到另一个窗口，也不会继续处理设备命令。用 `:device info` 查看原连接地址，确认无误后输入 `:reconnect`。重连沿用原来的登录设置与主机密钥检查，先核对厂商、型号和系统版本，再重新读取接口清单和设备名。重连成功后仍是只读模式，从用户视图开始。不再使用旧结果。若核对失败，请先查明原因。输入 `:disconnect` 可关闭这个会话。
+
+核对时会保留型号和软件版本的完整后缀，例如 `C9200L/ALT` 和 `5.0SPC100`。无法可靠识别或发现不一致时，重连会在读取接口和配置前停止，返回 E2005。断线那条错误保留上次确认的型号和版本，已断开的会话不再沿用这些信息。
 
 若设备确实升级或已换机，先独立核实目标和主机指纹，再新建连接。相同的型号和版本不代表同一台硬件。批处理遇到连接错误会停止并返回 1，不会执行后面的重连命令。
 

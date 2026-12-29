@@ -57,6 +57,18 @@ class ReconnectTests(unittest.TestCase):
         self.assertEqual(self.transport.log.count("display interface"), 1)
         self.transport.log.clear()
 
+    def test_original_diagnostic_survives_profile_expiry_only_for_the_failed_read(self):
+        self.transport.table["display interface"] = Error("E2001")
+        with self.assertRaisesRegex(Error, "E2001") as caught:
+            self.send("show interfaces")
+        diagnostic = caught.exception.d
+        self.assertEqual((diagnostic.target_vendor, diagnostic.target_model, diagnostic.target_os_version),
+                         ("huawei", "S5700", "VRP Version 5.0"))
+        self.assertEqual(self.session.profile.model, "unknown")
+        with self.assertRaisesRegex(Error, "E2003") as offline:
+            self.send("show version")
+        self.assertEqual(offline.exception.d.target_model, "unknown")
+
     def test_no_implicit_switch_and_no_cached_output_after_timeout(self):
         self.send(":new huawei")
         self.send(":use 1")
@@ -115,6 +127,7 @@ class ReconnectTests(unittest.TestCase):
     def test_changed_or_unknown_identity_stops_before_other_probes(self):
         self.drop()
         for reply in (IOS, VRP.replace("5700", "5720"), VRP.replace("5.0", "6.0"),
+                      VRP.replace("5.0", "5.0SPC100"), VRP.replace("5.0", "5.0/ALT"),
                       "VRP (R) software, Version 5.0", "unrecognized"):
             self.transport.table["display version"] = reply
             with self.assertRaisesRegex(Error, "E2005"):
@@ -202,6 +215,21 @@ class ReconnectTests(unittest.TestCase):
         self.assertIn("OFFLINE", self.session.prompt())
         self.assertFalse(self.session.device.snapshot().ports)
         self.assertEqual(self.transport.log.count("display interface"), 1)
+
+    def test_cisco_model_and_version_suffixes_stop_before_inventory(self):
+        replies = Replies(cisco=True)
+        session = Session(Remote(replies), journal=self.journal)
+        replies.table["show interfaces"] = Error("E2001")
+        with self.assertRaisesRegex(Error, "E2001"):
+            session.run("show interfaces")
+        for reply in (IOS + "/ALT", IOS + "@ALT\ncisco C9200L processor",
+                      IOS + "\nModel Number : C9200L/ALT", IOS.replace("17.9.1", "17.9.1/ALT")):
+            replies.table["show version"] = reply
+            replies.log.clear()
+            with self.assertRaisesRegex(Error, "E2005"):
+                session.run(":reconnect")
+            self.assertEqual(replies.log, ["show version"])
+            self.assertTrue(session.offline)
 
     def test_cisco_reconnect_does_not_try_vrp(self):
         replies = Replies(cisco=True)

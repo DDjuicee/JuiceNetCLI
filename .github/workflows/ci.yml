@@ -11,8 +11,10 @@ jobs:
         python: ["3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install ".[dev,terminal]"
@@ -90,6 +92,15 @@ jobs:
           jncli preflight --vendor huawei --syntax cisco --json --file examples/cisco-to-huawei.jncli examples/compatibility.jncli
           juicenetcli preflight --vendor cisco --syntax huawei --json --file examples/huawei-to-cisco.jncli examples/routing.jncli
           jncli preflight --vendor huawei --syntax cisco --trunk --dry-run --json --file examples/trunk.jncli examples/trunk-batches.jncli
+      - name: Keep the installed and tested universal wheel
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && github.event_name == 'push' && github.ref == 'refs/heads/review-fixes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-wheel
+          path: dist/*.whl
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   release:
     name: Save tested version
@@ -101,9 +112,15 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Download this run's tested wheel without executing it
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-wheel
+          path: ${{ runner.temp }}/tested-wheel
+          digest-mismatch: error
       - name: Create a new tag and publish recovery files
         id: save
         env:
@@ -146,6 +163,8 @@ jobs:
           (folder / "release-notes").write_text(
               notes.strip() + "\n\nWindows 用户请下载 JuiceNetCLI-v" + new +
               ".zip，解压到新文件夹，双击 JuiceNetCLI.cmd。需要 Python 3.11 或更高版本。"
+              "\n\nPython 离线安装请下载 juicenetcli-" + new +
+              "-py3-none-any.whl，按 SHA256SUMS.txt 核对后在独立虚拟环境安装。详见 README。"
               "\n\n离线保留历次版本可下载 JuiceNetCLI-v" + new +
               "-history.zip。解压后先看 README.txt，再打开需要的版本文件夹。"
               "\n\n这是隔离实验用的预览版。更换版本不会撤销设备配置。"
@@ -157,6 +176,13 @@ jobs:
           PY
           if [[ ! -f "$RUNNER_TEMP/release-tag" ]]; then exit 0; fi
           tag=$(cat "$RUNNER_TEMP/release-tag")
+          wheel="juicenetcli-${tag#v}-py3-none-any.whl"
+          files=("$RUNNER_TEMP/tested-wheel"/*)
+          test "${#files[@]}" -eq 1
+          test "${files[0]}" = "$RUNNER_TEMP/tested-wheel/$wheel"
+          test -f "${files[0]}"
+          test ! -L "${files[0]}"
+          cp "${files[0]}" "$wheel"
           ref="refs/tags/$tag"
           if git show-ref --verify --quiet "$ref"; then
             test "$(git rev-parse "$ref^{commit}")" = "$GITHUB_SHA" || {
@@ -172,11 +198,11 @@ jobs:
           python3 -I -m zipfile -t "$name.zip"
           python3 -I .github/scripts/release_history.py build "$tag" .
           git bundle verify "$name.bundle"
-          sha256sum "$name.zip" "$name.bundle" "$name-history.zip" > SHA256SUMS.txt
+          sha256sum "$name.zip" "$name.bundle" "$name-history.zip" "$wheel" > SHA256SUMS.txt
           git push origin "$ref:$ref"
           gh release create "$tag" --verify-tag --target "$GITHUB_SHA" --prerelease \
             --title "$(cat "$RUNNER_TEMP/release-title")" --notes-file "$RUNNER_TEMP/release-notes" \
-            "$name.zip" "$name.bundle" "$name-history.zip" SHA256SUMS.txt
+            "$name.zip" "$name.bundle" "$name-history.zip" "$wheel" SHA256SUMS.txt
 
   restore:
     name: Restore current and previous downloads
@@ -188,10 +214,13 @@ jobs:
     env:
       VERSIONS: ${{ needs.release.outputs.versions }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Download the published files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -224,8 +253,62 @@ jobs:
               echo "Restored $tag from $expected" >> "$GITHUB_STEP_SUMMARY"
             )
           done
+      - name: Install published wheels offline without the source tree
+        run: |
+          set -euo pipefail
+          for tag in $VERSIONS; do
+            (
+              cd "$RUNNER_TEMP/$tag"
+              wheel="juicenetcli-${tag#v}-py3-none-any.whl"
+              # The first wheel-bearing release still checks v0.17.9 from its archives.
+              if [[ "$tag" == v0.17.9 && "$tag" != "${VERSIONS%% *}" ]]; then exit 0; fi
+              test -f "$wheel"
+              sha256sum "$wheel" | grep -Fx -f - SHA256SUMS.txt
+              python -I -m venv install
+              export PATH="$PWD/install/bin:$PATH"
+              python -I -m pip install --no-index --no-deps --disable-pip-version-check "./$wheel"
+              python -I -m pip check
+              mkdir empty
+              cd empty
+              test "$(jncli --version)" = "JuiceNetCLI ${tag#v}"
+              test "$(juicenetcli --version)" = "JuiceNetCLI ${tag#v}"
+              jncli check --json
+              juicenetcli demo --simple --vendor cisco
+              jncli demo --simple --vendor huawei
+              echo "Verified offline installation of $wheel"
+            )
+          done
       - name: Verify each numbered release in the downloaded history
         run: |
           set -euo pipefail
           tag=${VERSIONS%% *}
           python3 -I .github/scripts/release_history.py verify "$tag" "$RUNNER_TEMP/$tag"
+
+  windows_restore:
+    name: Restore published downloads on Windows
+    needs: release
+    if: needs.release.outputs.versions != ''
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VERSIONS: ${{ needs.release.outputs.versions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Fetch the current release into a separate directory
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = ($env:VERSIONS -split ' ')[0]
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --dir published
+      - name: Check both ZIP launchers and install without a package index
+        working-directory: ${{ runner.temp }}
+        run: python -I "$env:GITHUB_WORKSPACE/.github/scripts/windows_restore.py"

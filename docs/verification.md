@@ -15,6 +15,22 @@
 | [v0.14.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.14.0) | VPN 显示与表头核对 | [a6eefbf](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52429124288) |
 | [v0.15.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.15.0) | Trunk 全组合检查 | [4152f4c](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52430260953) |
 | [v0.16.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.16.0) | 合并运行和限时恢复测试 | [6d678e9](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52431163970) |
+| [v0.17.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.0) | 脚本错误定位到原始行 | [cbfed9b](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52437199501) |
+| [v0.17.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.1) | 执行与回滚前核对目标 | [3e9f4bc](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52439202383) |
+| [v0.17.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.2) | 快照隔离与复制开销 | [c530d56](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52439942024) |
+| [v0.17.3](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.3) | 中断后的补偿归属 | [2e7542f](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52440269075) |
+| [v0.17.4](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.4) | 脚本漏跑检查 | [86c6b21](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52440601461) |
+| [v0.17.5](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.5) | 配置投影中的接口边界 | [2cbfa43](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52441097634) |
+| [v0.17.6](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.6) | 只读重连与诊断信息 | [9ea3cec](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52441467435) |
+| [v0.17.7](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.7) | 首行残缺的清单 | [6b3d898](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52441879456) |
+| [v0.17.8](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.8) | 接口广播地址拦截 | [5ce8507](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52442332530) |
+| [v0.17.9](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.17.9) | Windows 启动与备用终端 | [0effa27](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52442723655) |
+
+### v0.17 系列实测
+
+这些版本均在 8 个 Windows 和 Ubuntu 测试组合通过后发布。表中每项链接包含该版本的单元测试、安装检查、分段验证、发布与下载恢复记录。当前提交的验证进度可在 [Actions 分支记录](https://github.com/DDjuicee/JuiceNetCLI/actions/workflows/ci.yml?query=branch%3Areview-fixes) 中按提交号查看。
+
+对比 v0.17.1 和 v0.17.2 的分段验证步骤，两个版本都覆盖了 16,376 个 VLAN 场景与 4,096 个 Trunk 场景。从命令开始到 JSON 结果输出，8 个任务的耗时中位数分别约 158.4 秒和 11.1 秒。此处只比较同一检查步骤。托管运行机的负载与硬件可能不同，不能据此承诺固定的性能提升。
 
 ### v0.16.0 托管环境实测
 

@@ -14,6 +14,7 @@ class PackageTests(unittest.TestCase):
         self.assertTrue(heading.startswith(f"{__version__} · "))
         self.assertIn("\n- ", notes)
         self.assertIn(f"JuiceNetCLI-v{__version__}.zip", (root / "README.md").read_text("utf8"))
+        self.assertIn(f"juicenetcli-{__version__}-py3-none-any.whl", (root / "README.md").read_text("utf8"))
 
     def test_metadata(self):
         project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text("utf8"))["project"]

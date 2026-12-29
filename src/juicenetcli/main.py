@@ -35,6 +35,9 @@ def arguments() -> argparse.ArgumentParser:
                        help="Also exercise each VLAN in the inclusive range, 1 to 4094")
     check.add_argument("--trunk-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
                        help=f"Check numbered Trunk transitions, 1 to {TRUNK_CASES}")
+    exercise = sub.add_parser("practice", help="Learn one access-port change and verify its undo step by step")
+    exercise.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
+    exercise.add_argument("--lang", choices=("zh", "en"), default="zh")
     demo = sub.add_parser("demo", help="Run a self-contained, in-memory cross-vendor lab")
     demo.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     demo.add_argument("--lang", choices=("zh", "en"), default="zh")
@@ -121,7 +124,7 @@ def main() -> int:
             parser.error("--file accepts only one script for this command")
         args.file = args.file[0]
     try:
-        if (args.action in ("simulate", "connect", "start") and not getattr(args, "file", None)
+        if (args.action in ("simulate", "connect", "start", "practice") and not getattr(args, "file", None)
                 and hasattr(sys.stdin, "reconfigure") and not sys.stdin.isatty()):
             sys.stdin.reconfigure(encoding="utf-8-sig", errors="strict", newline=None)
         if args.action == "replay-suite":
@@ -140,7 +143,7 @@ def main() -> int:
             trunk_bounds = tuple(args.trunk_range) if args.trunk_range else None
             return run_checks(lang, as_json=args.json, vlan_range=bounds, trunk_range=trunk_bounds)
         with ExitStack() as stack:
-            ephemeral = getattr(args, "ephemeral", False) or args.action in ("capabilities", "demo", "start")
+            ephemeral = getattr(args, "ephemeral", False) or args.action in ("capabilities", "demo", "start", "practice")
             path = None
             if not ephemeral:
                 home = os.environ.get("JNCLI_HOME")
@@ -153,6 +156,10 @@ def main() -> int:
             if args.action == "capabilities":
                 print(Session(Simulator(args.vendor), journal=log).run(":capabilities"))
                 return 0
+            if args.action == "practice":
+                from .practice import practice
+
+                return 0 if practice(args.vendor, lang, log) else 1
             if args.action == "demo":
                 return run_demo(args.vendor, lang, log, simple=args.simple)
             if args.action == "start":

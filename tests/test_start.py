@@ -53,6 +53,50 @@ class StartTests(unittest.TestCase):
         self.assertTrue(device.trace)
         self.assertEqual(device.snapshot(), before)
 
+    def test_guided_practice_grades_both_directions_and_restores_the_original(self):
+        for vendor, answers, native in (
+            ("huawei", "en\nconf t\nvlan 10\nexit\nint GigabitEthernet0/0/1\nsw acc vlan 10\n",
+             "port default vlan 10"),
+            ("cisco", "sys\nvlan 10\nquit\nint Gi0/1\nport default vlan 10\n", "switchport access vlan 10"),
+        ):
+            device = Simulator(vendor)
+            original = device.snapshot()
+            tail = ":verify\n:rollback preview\n:rollback\n:rollback\n"
+            with patch("juicenetcli.practice.Simulator", return_value=device):
+                out, err = self.launch("practice", "--vendor", vendor, "--lang", "en", data=answers + tail)
+            self.assertIn("Practice complete", out)
+            self.assertIn(native, device.trace)
+            self.assertEqual(device.snapshot(), original)
+            self.assertEqual(err, "")
+
+    def test_guided_practice_never_executes_wrong_answers(self):
+        device = Simulator("huawei")
+        commands = ("?\n:hint\n:raw\n:syntax huawei\nen\nconf t\nvlan 35\nvlan 10\nexit\n"
+                    "interface GE0/0/2\nint GE0/0/1\ndescription password private-value\n"
+                    "sw acc vlan 10\n:rollback\n:verify\n:rollback preview\n:rollback\n:rollback\n")
+        with patch("juicenetcli.practice.Simulator", return_value=device):
+            out, err = self.launch("practice", data=commands)
+        self.assertIn("练习通过", out)
+        self.assertIn("示例 enable", out)
+        self.assertIn("未执行", out)
+        self.assertNotIn("private-value", out + err)
+        self.assertNotIn("vlan 35", device.trace)
+        self.assertEqual(len(device.trace), 4)
+
+    def test_cancel_eof_and_failed_undo_cannot_claim_success(self):
+        for choice in ("7", "8"):
+            out, _ = self.launch("start", data=choice + "\n:exit\n0\n")
+            self.assertIn("练习未完成", out)
+            self.assertNotIn("练习通过", out)
+        for data in ("en\n", ":exit\n"):
+            out, _ = self.launch("practice", data=data, status=1)
+            self.assertIn("练习未完成", out)
+        data = "en\nconf t\nvlan 10\nexit\nint GE0/0/1\nsw acc vlan 10\n:verify\n:rollback preview\n:rollback\n"
+        with patch("juicenetcli.practice.Simulator", return_value=Simulator("huawei", "rollback")):
+            out, err = self.launch("practice", data=data, status=1)
+        self.assertIn("E6002", err)
+        self.assertNotIn("练习通过", out)
+
     def test_interactive_no_arguments_opens_the_menu(self):
         out, _ = self.launch(data="2\n0\n", tty=True)
         self.assertIn("port default vlan 20", out)

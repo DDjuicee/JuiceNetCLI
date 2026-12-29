@@ -73,6 +73,9 @@ def run_demo(vendor: Vendor, lang: str, journal: Journal, *, simple: bool = Fals
 
 def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool = False) -> int:
     consumed = 0
+    # A pipe has strict script semantics, but only a regular file has a finite tail.
+    scripted = file_input or not sys.stdin.isatty()
+    selected = False
 
     def ask(prompt: str) -> str:
         nonlocal consumed
@@ -121,17 +124,20 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
             prompt = f"\n请输入编号，回车选择 {default} > " if zh else f"\nChoose an option [{default}] > "
             choice = ask(prompt).strip().casefold() or default
         except EOFError:
+            if scripted and not selected:
+                raise Error("E1003", hints=("脚本中没有菜单选择" if zh else "No menu selection in script",))
             return 0
-        if file_input and choice.startswith("#"):
+        if scripted and choice.startswith("#"):
             continue
         if choice in ("0", "q", "exit", ":exit"):
             return check_tail(sys.stdin, consumed, lang) if file_input else 0
         if choice not in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"):
-            if file_input:
+            if scripted:
                 print(f"脚本第 {consumed} 行" if zh else f"Script line {consumed}", file=sys.stderr)
                 raise Error("E1003")
             print("请输入 0 到 13 之间的编号。" if zh else "Choose a number from 0 to 13.")
             continue
+        selected = True
         if choice in ("7", "8", "12", "13"):
             completed = practice("huawei" if choice in ("7", "12") else "cisco", lang, journal, ask=ask,
                                  file_input=file_input, line_offset=consumed, trunk=choice in ("12", "13"))

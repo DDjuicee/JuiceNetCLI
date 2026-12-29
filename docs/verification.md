@@ -90,6 +90,7 @@
 | [v0.32.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.2) | 区分待确认操作和无效确认码 | [6fe4e3e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52542703482) |
 | [v0.32.3](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.3) | 选错接口后清除过时的验证结果 | [8275742](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52549491827) |
 | [v0.32.4](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.4) | 展示待确认计划前重新核对状态 | [0d5d9c9](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52550476226) |
+| [v0.32.5](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.5) | 拒绝悄悄覆盖已指定的自检范围 | [008536b](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52551441775) |
 
 ### v0.27.1　批量故障和检查点复用
 

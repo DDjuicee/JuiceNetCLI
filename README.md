@@ -4,15 +4,15 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.32.5 · Python 3.11+
+DDjuice · JuiceNet · 0.32.6 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.32.5.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.32.5/JuiceNetCLI-v0.32.5.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.32.6.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.32.6/JuiceNetCLI-v0.32.6.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.32.5 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.32.6 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -42,26 +42,26 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.5)下载 `juicenetcli-0.32.5-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.32.6)下载 `juicenetcli-0.32.6-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.32.5
-.\.venv-0.32.5\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.32.5-py3-none-any.whl
-.\.venv-0.32.5\Scripts\jncli.exe --version
-.\.venv-0.32.5\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.32.5\Scripts\jncli.exe start
+python -m venv .venv-0.32.6
+.\.venv-0.32.6\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.32.6-py3-none-any.whl
+.\.venv-0.32.6\Scripts\jncli.exe --version
+.\.venv-0.32.6\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.32.6\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.32.5
-.venv-0.32.5/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.32.5-py3-none-any.whl
-.venv-0.32.5/bin/jncli --version
-.venv-0.32.5/bin/jncli doctor --require-metadata
-.venv-0.32.5/bin/jncli start
+python3 -m venv .venv-0.32.6
+.venv-0.32.6/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.32.6-py3-none-any.whl
+.venv-0.32.6/bin/jncli --version
+.venv-0.32.6/bin/jncli doctor --require-metadata
+.venv-0.32.6/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `start` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -87,7 +87,7 @@ macOS 或 Linux 上可在已激活的项目虚拟环境中运行 `python -m pip 
 
 通过命令行也可以直接进入练习。`--vendor` 选择目标模拟器，输入语法自动采用另一家厂商的命令。直接运行 `practice` 时，完成返回 0，提前退出或未完成返回 1。
 
-使用普通文件重定向时，中途缺少答案会指出下一行并返回 1。单独运行 `practice` 时，完成后的空行和注释可以保留，多余命令会触发 E1002。通过菜单 7 或 8 练习时，后续行仍可选择其他菜单项，显式输入 `:exit` 可放弃本次练习。
+使用文件重定向或管道时，中途缺少答案会指出下一行并返回 1。通过菜单 7、8、12 或 13 练习时，后续行仍可选择其他菜单项，显式输入 `:exit` 可放弃本次练习。单独运行 `practice` 时，普通文件中完成后的空行和注释可以保留，多余命令会触发 E1002。管道完成后直接结束，不等后续输入。
 
 ```sh
 jncli practice --vendor huawei
@@ -366,7 +366,7 @@ jncli check --vlan-range 10 20 --trunk-range 1 8 --route-range 0 32 --failure-ra
 
 用普通文件重定向到 `jncli start` 时，行号从文件第一行起算。菜单选择、分步练习中的答案和 `?` 都占一行。若选择退出后还有待运行的命令，程序会指出第一条未运行命令的行号，不会回显该命令。
 
-普通文件中的菜单编号无效或练习答案与当前步骤不符时，程序报告原文件行号并返回 1，不会跳到后面的正确答案。可用 `#` 写注释。练习中的空行会忽略，菜单中的空行仍表示按回车选择默认项。交互练习可以继续重试。
+普通文件或管道中的菜单编号无效、练习答案与当前步骤不符时，程序报告原始行号并返回 1，不会跳到后面的正确答案。可用 `#` 写注释。菜单脚本为空或只有注释时会报告 E1003。练习中的空行会忽略，菜单中的空行仍表示按回车选择默认项。交互练习可以继续重试。
 
 用 `--file` 或管道执行时，诊断开头会指出具体行号。行号从 1 开始，空行和注释也会占一行。例如 `examples/diagnostic.jncli` 会停在第 4 行。若看到 W7001，按提示的会话编号和行号检查未确认的变更，避免重跑之前已完成的操作。想先查看多份脚本的错误位置，可用下面的离线检查。
 

@@ -95,6 +95,57 @@ class StartTests(unittest.TestCase):
         self.assertIn("练习通过", out)
         self.assertNotIn("private-tail", out)
 
+    def test_menu_pipe_eof_during_a_lesson_is_not_a_successful_exit(self):
+        for choice, first in (("7", "en"), ("8", "sys"), ("12", "en"), ("13", "sys")):
+            with self.subTest(choice=choice):
+                data = f"# menu\r\n{choice}\r\n?\r\n# note\r\n{first}\r\n"
+                result = subprocess.run([sys.executable, "-m", "juicenetcli", "start", "--lang", "en"],
+                                        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+                                        cwd=ROOT, input=data.encode("utf-8-sig"), capture_output=True, timeout=20)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(b"Script line 6 is missing", result.stderr)
+                self.assertIn(b"Practice incomplete", result.stdout)
+                self.assertNotIn(b"Practice complete", result.stdout)
+        out, err = self.launch("practice", "--lang", "en", data="en\n", status=1)
+        self.assertIn("Script line 2 is missing", err)
+        self.assertNotIn("Practice complete", out)
+
+    def test_piped_menu_requires_a_choice_and_rejects_bad_answers_immediately(self):
+        for data in ("", "# note\n", "# note\n  # another\n"):
+            for regular in (True, False):
+                with patch("juicenetcli.main._regular_file", return_value=regular):
+                    _, err = self.launch("start", data=data, status=1)
+                    self.assertIn("E1003", err)
+        for action, data, number in (("start", "# menu\ninvalid-private\n1\n", 2),
+                                     ("start", "7\n?\ninvalid-private\nen\n:exit\n0\n", 3),
+                                     ("practice", "# lesson\ninvalid-private\nen\n", 2)):
+            out, err = self.launch(action, data=data, status=1)
+            self.assertIn(f"脚本第 {number} 行", err)
+            self.assertNotIn("invalid-private", out + err)
+            self.assertNotIn("已恢复到演示前", out)
+        self.launch("start", data="# header\n6\n")
+        self.launch("start", data="12\n:exit\n0\nunread\n")
+        self.launch("start", data="0\nunread\n")
+
+    def test_live_pipe_can_stay_open_after_exit_or_a_completed_lesson(self):
+        lesson = (ROOT / "examples/practice-trunk-cisco.jncli").read_text(encoding="utf8")
+        for args, data in ((["start"], "0\n"), (["start"], "3\n:exit\n"),
+                           (["practice", "--vendor", "cisco", "--lesson", "trunk"], lesson)):
+            with (self.subTest(args=args, first=data[:1]),
+                  subprocess.Popen([sys.executable, "-m", "juicenetcli", *args],
+                                   env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+                                   cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL) as child):
+                try:
+                    child.stdin.write(data.replace("\r\n", "\n").encode("utf8"))
+                    child.stdin.flush()
+                    # A live producer may not close its input until the consumer has exited.
+                    self.assertEqual(child.wait(timeout=15), 0)
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait(timeout=5)
+
     def test_stream_menu_keeps_immediate_exit_and_counts_menu_lines(self):
         out, _ = self.launch("start", data="3\n:exit\nprivate-tail\n")
         self.assertNotIn("private-tail", out)
@@ -204,7 +255,7 @@ class StartTests(unittest.TestCase):
                     "interface GE0/0/2\nint GE0/0/1\ndescription password private-value\n"
                     "sw acc vlan 10\n:rollback\n:verify\n:rollback preview\n:rollback\n:rollback\n")
         with patch("juicenetcli.practice.Simulator", return_value=device):
-            out, err = self.launch("practice", data=commands)
+            out, err = self.launch("practice", data=commands, tty=True)
         self.assertIn("练习通过", out)
         self.assertIn("示例 enable", out)
         self.assertIn("未执行", out)
@@ -258,12 +309,12 @@ class StartTests(unittest.TestCase):
             self.assertIn("练习通过", out)
             self.assertEqual(err, "")
 
-    def test_invalid_menu_input_and_eof(self):
-        out, _ = self.launch("start", data="connect example.invalid\n")
+    def test_interactive_menu_allows_retry_and_eof(self):
+        out, _ = self.launch("start", data="connect example.invalid\n", tty=True)
         self.assertNotIn("example.invalid", out)
         self.assertIn("请输入", out)
         self.assertNotIn("已恢复到演示前", out)
-        self.launch("start")
+        self.launch("start", tty=True)
 
     def test_compare_demo_requires_verified_previews_and_no_files(self):
         for args, data, expected in (

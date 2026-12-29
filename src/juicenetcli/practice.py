@@ -104,7 +104,8 @@ def _check_trunk(session: Session, original: State, expected: State, target: str
 
 def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str], str] | None = None,
              file_input: bool = False, line_offset: int = 0, trunk: bool = False) -> bool | None:
-    """Return None for a truncated file, False for cancellation or an invalid tail."""
+    """Return None for a truncated script, False for cancellation or an invalid tail."""
+    scripted = file_input or not sys.stdin.isatty()
     read = input if ask is None else ask
     consumed = line_offset
     syntax = "cisco" if vendor == "huawei" else "huawei"
@@ -141,7 +142,7 @@ def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str]
                     validate_answer(answer, consumed, lang)
                 answer = answer.strip()
             except EOFError:
-                if file_input:
+                if scripted:
                     print(tr(f"脚本第 {consumed + 1} 行缺少练习答案。", f"Script line {consumed + 1} is missing."),
                           file=sys.stderr)
                     print(tr("练习未完成，已丢弃临时模拟器。", "Practice incomplete. Temporary simulator discarded."))
@@ -153,7 +154,7 @@ def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str]
             if answer in ("?", ":hint"):
                 print(tr("示例", "Example"), example)
                 continue
-            if file_input and (not answer or answer.startswith("#")):
+            if scripted and (not answer or answer.startswith("#")):
                 continue
             code = "E1003"
             try:
@@ -161,9 +162,9 @@ def practice(vendor: Vendor, lang: str, journal: Journal, *, ask: Callable[[str]
                     break
             except Error as error:
                 code = error.d.error_code
-                if not file_input:
+                if not scripted:
                     print(code, CODES[code][0 if lang == "zh" else 1])
-            if file_input:
+            if scripted:
                 print(tr(f"脚本第 {consumed} 行", f"Script line {consumed}"), file=sys.stderr)
                 raise Error(code, hints=(tr("请核对本步示例", "Check the example for this step"),))
             print(tr("未执行，请按本步目标再试。输入 ? 查看示例。",

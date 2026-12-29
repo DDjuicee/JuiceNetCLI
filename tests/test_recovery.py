@@ -77,6 +77,29 @@ class RecoveryTests(unittest.TestCase):
                 self.s.run(command)
         self.assertEqual(self.d.trace, trace)
 
+    def test_failed_undo_reports_the_inverse_goal_not_a_failed_forward_change(self):
+        s = Session(Simulator("cisco"))
+        self.addCleanup(s.journal.close)
+        for line in ("en", "conf t", "hostname Campus", ":verify"):
+            s.run(line)
+        before = s.device.snapshot()
+        s.run(":fault rollback")
+        with self.assertRaisesRegex(Error, "E6002"):
+            s.run(":rollback")
+        writes = list(s.device.trace)
+        for line in (":plan", ":diff"):
+            output = s.run(line)
+            self.assertIn("ROLLBACK FAILED · E6002", output)
+            self.assertIn("Campus → Switch", output)
+            self.assertNotIn("Switch → Campus", output)
+        self.assertEqual(s.device.snapshot(), before)
+        self.assertEqual(s.device.trace, writes)
+        self.assertTrue(s.blocked)
+        with self.assertRaisesRegex(Error, "E6004"):
+            s.run(":verify")
+        with self.assertRaisesRegex(Error, "E7001"):
+            s.run(":rollback")
+
     def test_interrupted_rollback_blocks_further_changes(self):
         self.s.run(self.approve)
         with (
@@ -278,6 +301,8 @@ class RecoveryTests(unittest.TestCase):
                 s.run("vlan batch 20 30")
             self.assertEqual(set(s.device.snapshot().vlans), {1, 10})
             self.assertIn("FAILED", s.run(":plan"))
+            self.assertIn("FAILED", s.run(":diff"))
+            self.assertNotIn("ROLLBACK FAILED", s.run(":diff"))
             with self.assertRaisesRegex(Error, "E6004"):
                 s.run(":verify")
             self.assertIn("no vlan 10", s.run(":rollback preview"))

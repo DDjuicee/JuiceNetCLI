@@ -202,6 +202,8 @@ class CheckpointTests(unittest.TestCase):
         self.assertTrue(s.recovery_failed)
         self.assertEqual(s.device.state.hostname, "Lab")
         self.assertEqual(s.device.state.vlans[90], "")
+        for command in (":plan", ":diff"):
+            self.assertIn("ROLLBACK FAILED · E6002", s.run(command))
         with self.assertRaisesRegex(Error, "E7001"):
             s.run(":restore")
 

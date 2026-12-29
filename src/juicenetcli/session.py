@@ -56,6 +56,7 @@ class Session:
         self.preview_base: State | None = None
         self.pending: Plan | None = None
         self.last: Plan | None = None
+        self.failed_undo: tuple[Plan, str] | None = None
         self.expected: State | None = None
         self.code = ""
         self.alternative: GatewayReview | None = None
@@ -346,7 +347,12 @@ class Session:
             self.event("rollback", plan)
         except Error as exc:
             audit_error = exc
-        rollback(self.device, plan)
+        try:
+            rollback(self.device, plan)
+        except Error as exc:
+            if exc.d.error_code == "E6002" or exc.d.configuration_state in ("unknown", "partial"):
+                self.failed_undo = plan, exc.d.error_code
+            raise
         self.expected = self.undos.pop().before
         self.point.advance(-1, len(self.undos))
         self.alternative = None
@@ -415,9 +421,16 @@ class Session:
         if line in (":plan", ":diff"):
             if not self.device.simulation:
                 return self.ssh_preview or "∅"
+            if self.failed_undo:
+                plan, code = self.failed_undo
+                detail = self.tr("撤销未验证，已暂停写入。以下为撤销目标，请另行核对当前状态。",
+                                 "Undo unverified. Writes paused. Intended undo only. Check current state.")
+                return f"ROLLBACK FAILED · {code} · {detail}\n" + diff(plan, reverse=True)
             if not self.last:
                 return "∅"
             if line == ":diff":
+                if self.expected is None and not self.dry_run and not self.pending:
+                    return "FAILED · " + self.tr("计划未通过验证", "Plan not verified") + "\n" + diff(self.last)
                 return diff(self.last)
             if self.pending:
                 header = "PENDING · :apply " + self.code

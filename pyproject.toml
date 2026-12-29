@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "juicenetcli"
-version = "0.25.6"
+version = "0.26.0"
 description = "Different Vendors. One Language. A bidirectional CLI compatibility engine bridging Cisco IOS and Huawei VRP through semantic command translation."
 readme = "README.md"
 authors = [{name = "DDjuice"}]

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 
@@ -32,7 +33,10 @@ def _read(path: Path) -> list[str]:
     return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
-def _check(session: Session, lines: list[str], report: dict) -> None:
+Observer = Callable[[int, State], None]
+
+
+def _check(session: Session, lines: list[str], report: dict, observe: Observer | None = None) -> None:
     for number, line in enumerate(lines, 1):
         if invalid_script_line(line):
             report["line"] = number
@@ -49,6 +53,8 @@ def _check(session: Session, lines: list[str], report: dict) -> None:
             raise Error("E7002")
         before = session.last
         session.run(line)
+        if observe is not None:
+            observe(number, session.effective())
         report["commands"] += 1
         if cmd == ":rollback":
             report["rollbacks"] += 1
@@ -71,14 +77,14 @@ def _check(session: Session, lines: list[str], report: dict) -> None:
 
 
 def inspect_run(path: Path, index: int, vendor: Vendor, syntax: str, *,
-                trunk=False, dry_run=False) -> tuple[dict, State | None]:
+                trunk=False, dry_run=False, observe: Observer | None = None) -> tuple[dict, State | None]:
     result = {"file": index, "ok": False, "line": None, "error_code": None, "commands": 0,
               "changes": 0, "steps": 0, "no_ops": 0, "rollbacks": 0, "high_risk_lines": []}
     try:
         lines = _read(path)
         with closing(Journal()) as journal:
             session = Session(Simulator(vendor, trunk=trunk), syntax, journal=journal, dry_run=dry_run)
-            _check(session, lines, result)
+            _check(session, lines, result, observe)
             final = session.effective()
     except Error as exc:
         result["error_code"] = exc.d.error_code

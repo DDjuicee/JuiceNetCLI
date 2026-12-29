@@ -90,6 +90,45 @@ class CompareTests(unittest.TestCase):
         self.assertTrue(preview["huawei"]["changed_from_start"])
         self.assertIn("高风险行", self.compare("--trunk", "--dry-run"))
 
+    def test_explain_identifies_last_changes_not_repetitions_or_queries(self):
+        self.write("# Intro\nen\nconf t\nint GE0/0/1\ndescription Campus\n"
+                   "description Campus\ndo show interfaces\n",
+                   "sys\n\nint GE0/0/1\ndescription private-value\ndisplay vlan")
+        self.assertNotIn("source_lines", self.compare("--json", status=1))
+        for mode in ((), ("--dry-run",)):
+            result = self.compare("--explain", "--json", *mode, status=1)
+            self.assertEqual(result["source_lines"], [
+                {"resource": "port", "port": 1, "field": "description", "cisco_line": 5,
+                 "huawei_line": 4, "count": 1}])
+        self.assertIn("Cisco 第 5 行 · Huawei 第 4 行", self.compare("--explain", status=1))
+        self.assertIn("Cisco line 5 · Huawei line 4", self.compare("--explain", "--lang", "en", status=1))
+
+    def test_explain_accounts_for_undo_and_discard(self):
+        for command, mode in ((":rollback", ()), (":discard", ("--dry-run",))):
+            self.write("en\nconf t\nhostname Campus\n" + command, "sys\nsysname Different")
+            result = self.compare("--explain", "--json", *mode, status=1)
+            row, = result["source_lines"]
+            self.assertEqual((row["resource"], row["cisco_line"], row["huawei_line"]), ("hostname", 4, 2))
+
+    def test_explain_groups_members_and_omits_route_and_vlan_data(self):
+        self.write("en\nconf t\nvlan 1111-1120\nint Gi0/3\nip address 198.51.100.1 255.255.255.0\n"
+                   "exit\nip route 203.0.113.0 255.255.255.0 198.51.100.2", "display vlan")
+        report = self.compare("--json", "--explain", vendor="cisco", status=1)
+        self.assertEqual(report["reason"], "different_state", report)
+        self.assertNotIn("198.51.100.", json.dumps(report))
+        rows = {r["resource"]: r for r in report["source_lines"]}
+        self.assertEqual(set(rows), {"port", "route", "vlan"})
+        self.assertTrue(all(r["huawei_line"] is None for r in rows.values()))
+        self.assertEqual((rows["vlan"]["cisco_line"], rows["vlan"]["count"]), (3, 10))
+        self.assertEqual(rows["port"]["cisco_line"], 5)
+        self.assertEqual(rows["route"]["cisco_line"], 7)
+        self.assertNotIn("1111", json.dumps(report))
+
+    def test_explain_does_not_compare_partial_outcomes(self):
+        self.assertEqual(self.compare("--json", "--explain")["source_lines"], [])
+        self.write("en\nconf t\nvlan 5000", "display vlan")
+        self.assertIsNone(self.compare("--json", "--explain", status=1)["source_lines"])
+
     def test_net_zero_and_duplicate_files(self):
         self.write("en\nconf t\nvlan 10\n:rollback", "display vlan")
         self.assertTrue(self.compare("--json")["same_state"])

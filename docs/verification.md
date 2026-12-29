@@ -65,6 +65,21 @@
 | [v0.24.9](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.9) | 故障注入只作用于下一次执行 | [436b1b1](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52508883886) |
 | [v0.24.10](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.10) | 确认后失败时定位原命令与失败步骤 | [22dac46](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52509615540) |
 | [v0.24.11](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.11) | 分别验证增强终端的两种输入路径 | [02dcedb](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52510203429) |
+| [v0.25.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.0) | 菜单 10 演示中途失败后的自动恢复 | [93246f3](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52510923564) |
+| [v0.25.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.1) | 预检与执行按相同边界识别脚本行 | [1fc1aca](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52518020237) |
+| [v0.25.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.2) | 重定向练习遇到错误行时停止 | [e6be174](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52518776701) |
+| [v0.25.3](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.3) | 回放时拒绝重复指定同一种输入 | [7b8c254](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52519922427) |
+| [v0.25.4](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.4) | 配置比对拒绝截断的 VLAN 列表与错误接口归属 | [ba0e390](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52521103333) |
+| [v0.25.5](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.5) | 预演过期时停止展示旧计划和差异 | [51228a7](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52522100159) |
+| [v0.25.6](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.25.6) | 离线回退入口检查和版本隔离 | [03ee683](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52522805927) |
+
+### v0.25.0　故障演示与长会话恢复
+
+[Windows 3.12 安装包运行日志](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52510923564/job/162456230017) 记录了 2,400.01 秒的单进程测试。四种语法与目标组合共完成 706,908 轮恢复，核对 2,827,632 次前向变更，拒绝 706,908 次过期确认。每轮都检查恢复后的完整状态。
+
+在使用过的内存审计库上另做了 2,762 次故障演示。每次在第二步故意失败，验证第一步被撤销后，端口允许列表和模拟器状态都回到原值。
+
+测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
 
 ### v0.24.2 至 v0.24.11　执行与输入边界
 

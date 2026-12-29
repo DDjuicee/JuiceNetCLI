@@ -65,6 +65,7 @@ def arguments() -> argparse.ArgumentParser:
     compare.add_argument("--huawei-file", type=Path, required=True, action="append", help="One Huawei VRP script")
     compare.add_argument("--trunk", action="store_true", help="Start both simulations with the trunk fixture")
     compare.add_argument("--dry-run", action="store_true", help="Compare cumulative previews")
+    compare.add_argument("--explain", action="store_true", help="Locate the last changes to differing fields")
     compare.add_argument("--require-change", action="store_true", help="Fail if both end at the initial state")
     compare.add_argument("--lang", choices=("zh", "en"), default="zh")
     compare.add_argument("--json", action="store_true", help="Print counts and fields without user input")
@@ -170,7 +171,7 @@ def main() -> int:
                 parser.error("compare accepts exactly one --cisco-file and one --huawei-file")
             return run_comparison(args.vendor, args.cisco_file[0], args.huawei_file[0], trunk=args.trunk,
                                   dry_run=args.dry_run, require_change=args.require_change,
-                                  as_json=args.json, lang=lang)
+                                  as_json=args.json, lang=lang, explain=args.explain)
         if args.action == "preflight":
             from .preflight import MAX_FILES, run_preflight
 

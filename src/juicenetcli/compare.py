@@ -1,5 +1,7 @@
 """Compare final states of two isolated command sessions on the same simulated target."""
 import json
+from collections import Counter
+from collections.abc import Iterator
 from dataclasses import fields
 from pathlib import Path
 
@@ -9,15 +11,62 @@ from .preflight import inspect_run
 from .simulator import Simulator
 
 
+def _port_fields(a: Port | None, b: Port | None) -> list[str]:
+    if a is None or b is None:
+        return ["presence"]
+    return [f.name for f in fields(Port) if getattr(a, f.name) != getattr(b, f.name)]
+
+
+# Object identities stay internal. A report can contain only stable categories, ordinals and counts.
+Key = tuple[str, object, str]
+
+
+def _changed(left: State, right: State) -> Iterator[Key]:
+    if left.hostname != right.hostname:
+        yield "hostname", None, ""
+    for name in sorted(left.ports.keys() | right.ports.keys()):
+        for field in _port_fields(left.ports.get(name), right.ports.get(name)):
+            yield "port", name, field
+    for vid in sorted(left.vlans.keys() | right.vlans.keys()):
+        if left.vlans.get(vid) != right.vlans.get(vid):
+            yield "vlan", vid, ""
+    for route in sorted(left.routes ^ right.routes):
+        yield "route", route, ""
+
+
+class _Origins:
+    """Keep a single previous snapshot and the last effective change for each field."""
+
+    def __init__(self, baseline: State):
+        self.previous = baseline
+        self.lines: dict[Key, int] = {}
+
+    def record(self, number: int, state: State) -> None:
+        if state != self.previous:
+            for key in _changed(self.previous, state):
+                self.lines[key] = number
+            self.previous = state.clone()
+
+
+def _explain(left: State, right: State, ios: _Origins, vrp: _Origins) -> list[dict]:
+    ordinals = {name: i for i, name in enumerate(sorted(left.ports.keys() | right.ports.keys()), 1)}
+    grouped = Counter()
+    for key in _changed(left, right):
+        kind, identity, field = key
+        index = ordinals[identity] if kind == "port" else None
+        grouped[kind, index, field, ios.lines.get(key), vrp.lines.get(key)] += 1
+    return [
+        {"resource": kind, "port": index, "field": field or None, "cisco_line": a,
+         "huawei_line": b, "count": count}
+        for (kind, index, field, a, b), count in grouped.items()
+    ]
+
+
 def _differences(left: State, right: State) -> dict:
     """Include stable positions and field names, never addresses or user-supplied values."""
     ports = []
     for index, name in enumerate(sorted(left.ports.keys() | right.ports.keys()), 1):
-        a, b = left.ports.get(name), right.ports.get(name)
-        if a is None or b is None:
-            changed = ["presence"]
-        else:
-            changed = [f.name for f in fields(Port) if getattr(a, f.name) != getattr(b, f.name)]
+        changed = _port_fields(left.ports.get(name), right.ports.get(name))
         if changed:
             ports.append({"index": index, "fields": changed})
     return {
@@ -29,22 +78,29 @@ def _differences(left: State, right: State) -> dict:
 
 
 def compare_scripts(vendor: Vendor, cisco: Path, huawei: Path, *, trunk: bool = False,
-                    dry_run: bool = False, require_change: bool = False) -> dict:
+                    dry_run: bool = False, require_change: bool = False, explain: bool = False) -> dict:
     baseline = Simulator(vendor, trunk=trunk).snapshot()
-    ios, left = inspect_run(cisco, 1, vendor, "cisco", trunk=trunk, dry_run=dry_run)
-    vrp, right = inspect_run(huawei, 2, vendor, "huawei", trunk=trunk, dry_run=dry_run)
+    a, b = _Origins(baseline), _Origins(baseline)
+    ios, left = inspect_run(cisco, 1, vendor, "cisco", trunk=trunk, dry_run=dry_run,
+                            observe=a.record if explain else None)
+    vrp, right = inspect_run(huawei, 2, vendor, "huawei", trunk=trunk, dry_run=dry_run,
+                             observe=b.record if explain else None)
     result = {
         "schema_version": 1, "version": __version__, "mode": "offline", "vendor": vendor,
         "dry_run": dry_run, "trunk": trunk, "require_change": require_change,
         "cisco": ios, "huawei": vrp, "ok": False, "same_state": None, "differences": None,
         "reason": "script_failed",
     }
+    if explain:
+        result["source_lines"] = None
     for report, state in ((ios, left), (vrp, right)):
         report["changed_from_start"] = state != baseline if state is not None else None
     if left is None or right is None or not (ios["ok"] and vrp["ok"]):
         return result
     result["same_state"] = left == right
     result["differences"] = _differences(left, right)
+    if explain:
+        result["source_lines"] = _explain(left, right, a, b)
     if left != right:
         result["reason"] = "different_state"
     elif require_change and left == baseline:
@@ -52,6 +108,23 @@ def compare_scripts(vendor: Vendor, cisco: Path, huawei: Path, *, trunk: bool = 
     else:
         result.update(ok=True, reason=None)
     return result
+
+
+def _origin_summary(rows: list[dict], zh: bool) -> None:
+    def position(number):
+        if number is None:
+            return "未改动" if zh else "unchanged"
+        return f"第 {number} 行" if zh else f"line {number}"
+
+    labels = {"hostname": "设备名", "port": "端口", "vlan": "VLAN", "route": "路由"}
+    print("各项最后一次变化" if zh else "Last effective changes")
+    for row in rows:
+        label = labels[row["resource"]] if zh else row["resource"]
+        if row["port"] is not None:
+            label += f" {row['port']} · {row['field']}"
+        if row["count"] > 1:
+            label += f" × {row['count']}"
+        print(f"  {label} · Cisco {position(row['cisco_line'])} · Huawei {position(row['huawei_line'])}")
 
 
 def _summary(report: dict, zh: bool) -> None:
@@ -88,11 +161,14 @@ def _summary(report: dict, zh: bool) -> None:
                 print(f"  {label if zh else key} · {changes[key]}")
         for port in changes["ports"]:
             print(("  端口 " if zh else "  Port ") + str(port["index"]) + " · " + ", ".join(port["fields"]))
+        if report.get("source_lines"):
+            _origin_summary(report["source_lines"], zh)
 
 
 def run_comparison(vendor: Vendor, cisco: Path, huawei: Path, *, trunk: bool, dry_run: bool,
-                   require_change: bool, as_json: bool, lang: str) -> int:
-    report = compare_scripts(vendor, cisco, huawei, trunk=trunk, dry_run=dry_run, require_change=require_change)
+                   require_change: bool, as_json: bool, lang: str, explain: bool = False) -> int:
+    report = compare_scripts(vendor, cisco, huawei, trunk=trunk, dry_run=dry_run,
+                             require_change=require_change, explain=explain)
     if as_json:
         print(json.dumps(report, sort_keys=True))
     else:

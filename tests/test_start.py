@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import venv
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -84,6 +85,31 @@ class StartTests(unittest.TestCase):
             self.assertIn("Restored", out)
             self.assertIn(native, out)
             self.assertEqual(err, "")
+
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_windows_launcher_skips_a_broken_environment_and_forwards_menu_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "offline lab"
+            root.mkdir()
+            for path in (ROOT / "src" / "juicenetcli").glob("*.py"):
+                dest = root / "src" / "juicenetcli" / path.name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(path.read_bytes())
+            launcher = root / "JuiceNetCLI.cmd"
+            launcher.write_bytes((ROOT / launcher.name).read_bytes())
+            # A removed Python installation leaves the Windows venv redirector behind.
+            folder = root / ".venv"
+            venv.EnvBuilder(with_pip=False, symlinks=False).create(folder)
+            config = folder / "pyvenv.cfg"
+            config.write_text(f"home = {root / 'missing'}\n", encoding="utf8")
+            env = dict(os.environ, JNCLI_HOME=str(root / "audit"))
+            env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
+            result = subprocess.run(["cmd.exe", "/d", "/c", "JuiceNetCLI.cmd", "--basic-terminal",
+                                     "--lang", "en"], cwd=root, env=env, input="0\n", capture_output=True,
+                                    timeout=20, encoding="utf8", errors="replace", check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("First time? Press Enter", result.stdout)
+            self.assertFalse((root / "audit").exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher")
     def test_windows_launcher_from_another_directory(self):

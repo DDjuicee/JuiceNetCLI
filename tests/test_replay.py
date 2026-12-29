@@ -322,6 +322,31 @@ class ReplayTests(unittest.TestCase):
         self.path.write_text("sysname A\nsysname \t B\n", encoding="utf8")
         self.check("huawei", config=self.path, error="E3003")
 
+    def test_projected_command_fragments_do_not_disappear_from_comparison(self):
+        cases = (
+            "switchport trunk allowed vlan add", "switchport trunk allowed vlan 10,",
+            "switchport trunk allowed vlan 30-15", "port trunk allow-pass vlan 10 to",
+            "undo port trunk allow-pass vlan 30 to 20", "port trunk pvid vlan 4095",
+            "vlan 0", "switchport mode", "ip address 192.0.2.1", "ip address 192.0.2.1 33",
+            "ip address 999.0.0.1 24", "ip address 192.0.2.1 0.0.0.255",
+        )
+        raw = (SAMPLES / "cisco-config.txt").read_text("utf8")
+        for cmd in cases:
+            self.path.write_text(raw + " " + cmd + "\n", encoding="utf8")
+            report = self.check(config=self.path, expect=SAMPLES / "cisco-expect.json", error="E4002")
+            self.assertEqual((report["stage"], report["reason"]), ("config", "invalid_config_line"))
+            self.assertEqual(report["line"], len(raw.splitlines()) + 1)
+            self.assertNotIn("comparison", report)
+            expected = self.expected()
+            expected["config"].append(cmd)
+            self.assertEqual(self.compare(expected, error="E1003")["stage"], "expect")
+
+    def test_description_and_banner_contents_cannot_trigger_projection_errors(self):
+        sample = (SAMPLES / "cisco-config.txt").read_text("utf8")
+        self.path.write_text(sample + "banner motd #\nip address 1\n#\n description vlan 9999\n", encoding="utf8")
+        report = self.check(config=self.path, expect=SAMPLES / "cisco-expect.json")
+        self.assertTrue(report["comparison"]["config_matches"])
+
     def test_independent_baseline_and_unordered_ports(self):
         for vendor in ("cisco", "huawei"):
             expected = self.expected(vendor)

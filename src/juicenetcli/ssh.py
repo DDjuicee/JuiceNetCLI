@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import subprocess
-from ipaddress import IPv6Address
+from ipaddress import IPv4Interface, IPv6Address
 from pathlib import Path
 from typing import Protocol
 
@@ -12,7 +12,7 @@ from .drivers import Driver
 from .errors import Error, clean
 from .model import Intent, Port, Profile, State, Support, Vendor
 from .output import Row, parse_inventory
-from .parser import QUERIES
+from .parser import QUERIES, vlan_set
 
 ALLOWED = frozenset(q for group in QUERIES.values() for q in group.values())
 CONFIG_QUERIES = frozenset(group["config"] for group in QUERIES.values())
@@ -208,22 +208,24 @@ def _outside_banners(text: str):
         raise Error("E4002", "unterminated banner")
 
 
-_SCOPE = re.compile(r"(?i)^(?:interface|hostname|sysname)(?:\s|$)")
+_SCOPE = re.compile(
+    r"(?i)^(?:interface|hostname|sysname|vlan(?=$|\s+[0-9])|(?:no |undo )?shutdown|ip address|"
+    r"switchport (?:mode|access vlan|trunk (?:native|allowed) vlan)|port (?:link-type|default vlan)|"
+    r"(?:undo )?port trunk (?:pvid|allow-pass) vlan)(?:\s|$)")
 
 
 def _scopes(text: str) -> list[str]:
-    return [line for line in text.split("\n") if _SCOPE.match(line.lstrip())]
+    return [line for line in text.split("\n") if _SCOPE.match(canonical_config_line(line))]
 
 
 _CONFIG_LINE = re.compile(
-    r"(?i)(?:interface [\w./:-]*\w|vlan [0-9]+|(?:hostname|sysname) [\w.-]+|"
+    r"(?i)(?:interface [\w./:-]*\w|(?:hostname|sysname) [\w.-]+|"
     r"(?:no |undo )?shutdown|ip address [0-9.]+ [0-9.]+|"
     r"(?:switchport mode|port link-type) (?:trunk|access)|"
-    r"(?:switchport access vlan|port default vlan) [0-9]+|"
-    r"switchport trunk native vlan [0-9]+|"
-    r"switchport trunk allowed vlan (?:none|(?:(?:add|remove) )?[0-9,-]+)|"
-    r"port trunk pvid vlan [0-9]+|"
-    r"(?:undo )?port trunk allow-pass vlan [0-9]+(?: (?:to )?[0-9]+)*)")
+    r"(?:vlan|switchport access vlan|port default vlan|switchport trunk native vlan|"
+    r"port trunk pvid vlan) (?P<single>[0-9]{1,4})|"
+    r"switchport trunk allowed vlan (?:all|none|(?:(?:add|remove) )?(?P<ios>[0-9,-]+))|"
+    r"(?:undo )?port trunk allow-pass vlan (?P<vrp>[0-9]+(?: (?:to )?[0-9]+)*))")
 
 
 def canonical_config_line(line: str) -> str:
@@ -231,19 +233,36 @@ def canonical_config_line(line: str) -> str:
     return re.sub(r"[ \t]+", " ", line.strip())
 
 
+def _valid_config_command(command: str) -> bool:
+    if len(command) > 1024 or not (match := _CONFIG_LINE.fullmatch(command)):
+        return False
+    try:
+        if match["single"]:
+            return 1 <= int(match["single"]) <= 4094
+        if match["ios"] or match["vrp"]:
+            vlan_set(match["ios"] or match["vrp"], match["ios"] is not None)
+        elif command.lower().startswith("ip address "):
+            address, mask = command.split()[2:]
+            network = IPv4Interface(f"{address}/{mask}").network
+            return mask in (str(network.netmask), str(network.prefixlen))
+    except ValueError:
+        return False
+    return True
+
+
 def is_config_line(line: str) -> bool:
-    return bool(_CONFIG_LINE.fullmatch(canonical_config_line(line)))
+    return _valid_config_command(canonical_config_line(line))
 
 
 def config_lines(text: str) -> list[str]:
     """Only show a narrow projection. Drop free-form values, banners and secret bodies."""
     result = []
-    for line in _outside_banners(text):
+    for number, line in enumerate(_outside_banners(text), 1):
         command = canonical_config_line(line)
-        if _CONFIG_LINE.fullmatch(command):
+        if _valid_config_command(command):
             result.append(line[:len(line) - len(line.lstrip())] + command)
         elif _SCOPE.match(command):
-            raise Error("E4002", "invalid configuration boundary")
+            raise CaptureError("invalid_config_line", number)
     return result
 
 

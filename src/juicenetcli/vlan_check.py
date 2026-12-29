@@ -1,14 +1,12 @@
 """Repeatable VLAN lifecycle checks using isolated simulators and in-memory journals."""
 from contextlib import closing
-from itertools import product
 
 from .audit import Journal
 from .errors import Error
 from .model import Vendor
 from .session import Session
 from .simulator import Simulator
-
-VENDORS = ("cisco", "huawei")
+from .sweep import sweep
 
 
 def _require(condition: bool) -> None:
@@ -82,23 +80,4 @@ def _exercise(vid: int, syntax: Vendor, target: Vendor) -> None:
 
 
 def check_range(first: int, last: int, *, quiet: bool = False) -> dict:
-    if not 1 <= first <= last <= 4094:
-        raise Error("E1003")
-    total = (last - first + 1) * len(VENDORS) ** 2
-    result = {"first": first, "last": last, "expected": total, "passed": 0, "failure": None}
-    for vid in range(first, last + 1):
-        for syntax, target in product(VENDORS, repeat=2):
-            try:
-                _exercise(vid, syntax, target)
-            except Error as exc:
-                code = exc.d.error_code
-            except Exception:  # noqa: BLE001 - Keep exception details out of the report.
-                code = "E9000"
-            else:
-                result["passed"] += 1
-                continue
-            result["failure"] = {"vlan": vid, "syntax": syntax, "target": target, "error_code": code}
-            return result
-        if not quiet and (vid - first + 1) % 50 == 0 and vid < last:
-            print(f"  VLAN {first}–{vid}   {result['passed']}/{total}", flush=True)
-    return result
+    return sweep(first, last, limit=4094, key="vlan", exercise=_exercise, quiet=quiet)

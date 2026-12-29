@@ -7,6 +7,7 @@ from .audit import Journal
 from .errors import Error
 from .session import Session
 from .simulator import Simulator
+from .trunk_check import check_trunks
 from .vlan_check import check_range
 
 
@@ -108,7 +109,8 @@ CHECKS = (
 )
 
 
-def run_checks(lang: str, *, as_json: bool = False, vlan_range: tuple[int, int] | None = None) -> int:
+def run_checks(lang: str, *, as_json: bool = False, vlan_range: tuple[int, int] | None = None,
+               trunk_range: tuple[int, int] | None = None) -> int:
     zh = lang == "zh"
     if not as_json:
         print(f"JuiceNetCLI {__version__} · " + ("离线自检，未连接真实设备" if zh else "Offline simulator checks"))
@@ -129,17 +131,22 @@ def run_checks(lang: str, *, as_json: bool = False, vlan_range: tuple[int, int] 
     count = sum(item["ok"] for item in results)
     passed = count == len(results)
     report = {"version": __version__, "scope": "simulation", "ok": passed, "checks": results}
-    if vlan_range is not None:
-        extra = check_range(*vlan_range, quiet=as_json)
-        report["vlan_range"] = extra
+    for key, label, bounds, run in (("vlan", "VLAN", vlan_range, check_range),
+                                    ("trunk", "Trunk", trunk_range, check_trunks)):
+        if bounds is None:
+            continue
+        extra = run(*bounds, quiet=as_json)
+        report[key + "_range"] = extra
         passed = passed and extra["passed"] == extra["expected"]
         report["ok"] = passed
         if not as_json:
-            print(f"VLAN {extra['first']}–{extra['last']}   {extra['passed']}/{extra['expected']}")
+            print(f"{label} {extra['first']}–{extra['last']}   {extra['passed']}/{extra['expected']}")
             if failure := extra["failure"]:
-                vid = failure["vlan"]
-                print(f"{failure['error_code']} · VLAN {vid} · {failure['syntax']} → {failure['target']}")
-                print(f"jncli check --vlan-range {vid} {vid}")
+                number = failure["vlan" if key == "vlan" else "case"]
+                print(f"{failure['error_code']} · {label} {number} · {failure['syntax']} → {failure['target']}")
+                if key == "trunk":
+                    print(f"  {failure['original']} → {failure['requested']}")
+                print(f"jncli check --{key}-range {number} {number}")
     if as_json:
         print(json.dumps(report))
     else:

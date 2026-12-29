@@ -15,6 +15,7 @@ from .session import Session
 from .simulator import FAULTS, Simulator
 from .start import run_demo, start
 from .terminal import shell
+from .trunk_check import TOTAL as TRUNK_CASES
 
 BRAND = f"JuiceNetCLI {__version__}   /   Different Vendors. One Language.\nDeveloped by DDjuice"
 
@@ -31,6 +32,8 @@ def arguments() -> argparse.ArgumentParser:
     check.add_argument("--json", action="store_true", help="Print a machine-readable summary")
     check.add_argument("--vlan-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
                        help="Also exercise each VLAN in the inclusive range, 1 to 4094")
+    check.add_argument("--trunk-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
+                       help=f"Check numbered Trunk transitions, 1 to {TRUNK_CASES}")
     demo = sub.add_parser("demo", help="Run a self-contained, in-memory cross-vendor lab")
     demo.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     demo.add_argument("--lang", choices=("zh", "en"), default="zh")
@@ -88,6 +91,9 @@ def main() -> int:
     args = parser.parse_args(["start"] if len(sys.argv) == 1 and sys.stdin.isatty() else None)
     if args.action == "check" and args.vlan_range and not 1 <= args.vlan_range[0] <= args.vlan_range[1] <= 4094:
         parser.error("--vlan-range requires 1 <= FIRST <= LAST <= 4094")
+    if args.action == "check" and args.trunk_range:
+        if not 1 <= args.trunk_range[0] <= args.trunk_range[1] <= TRUNK_CASES:
+            parser.error(f"--trunk-range requires 1 <= FIRST <= LAST <= {TRUNK_CASES}")
     if args.action == "replay":
         from .replay import inspect_captures
 
@@ -107,7 +113,8 @@ def main() -> int:
                                  lang=lang, as_json=args.json)
         if args.action == "check":
             bounds = tuple(args.vlan_range) if args.vlan_range else None
-            return run_checks(lang, as_json=args.json, vlan_range=bounds)
+            trunk_bounds = tuple(args.trunk_range) if args.trunk_range else None
+            return run_checks(lang, as_json=args.json, vlan_range=bounds, trunk_range=trunk_bounds)
         with ExitStack() as stack:
             ephemeral = getattr(args, "ephemeral", False) or args.action in ("capabilities", "demo", "start")
             log = Journal(None if ephemeral else path)

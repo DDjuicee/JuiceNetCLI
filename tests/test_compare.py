@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import runpy
 import sys
 import tempfile
 import unittest
@@ -168,6 +169,19 @@ class CompareTests(unittest.TestCase):
         for target in self.compare("--dry-run", "--json", vendor="both", status=1)["targets"]:
             self.assertEqual(target["cisco"]["error_code"], "E7002")
             self.assertEqual(target["huawei"]["error_code"], "E7002")
+
+    def test_release_script_checks_pair_boundaries_and_catches_inaccurate_explanations(self):
+        probe = runpy.run_path(str(SAMPLES.parents[1] / ".github" / "scripts" / "verify_pairs.py"))
+        for vendor in ("cisco", "huawei"):
+            self.assertEqual(probe["access"](1, vendor), 1)
+            self.assertEqual(probe["access"](4094, vendor), 3)
+            for mask in range(32):
+                self.assertEqual(probe["trunk"](mask, vendor), 2)
+        with patch("juicenetcli.compare._explain", return_value=[]):
+            with self.assertRaisesRegex(RuntimeError, "omission"):
+                probe["access"](20, "cisco")
+            with self.assertRaisesRegex(RuntimeError, "trunk mutation"):
+                probe["trunk"](0, "huawei")
 
     def test_net_zero_and_duplicate_files(self):
         self.write("en\nconf t\nvlan 10\n:rollback", "display vlan")

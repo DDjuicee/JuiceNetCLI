@@ -150,9 +150,22 @@ def _regular_file(stream) -> bool:
         return False
 
 
+def _terminal_output(stream) -> bool:
+    if not stream.isatty():
+        return False
+    # The Windows CRT also reports NUL as a tty. It has no console screen
+    # buffer and can default to a code page unable to encode the Chinese menu.
+    if os.name == "nt":
+        try:
+            os.get_terminal_size(stream.fileno())
+        except (AttributeError, OSError, ValueError):
+            return False
+    return True
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure") and not stream.isatty():
+        if hasattr(stream, "reconfigure") and not _terminal_output(stream):
             stream.reconfigure(encoding="utf-8")
     parser = arguments()
     args = parser.parse_args(["start"] if len(sys.argv) == 1 and sys.stdin.isatty() else None)

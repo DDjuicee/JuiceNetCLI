@@ -133,15 +133,19 @@ class StartTests(unittest.TestCase):
         for args, data in ((["start"], "0\n"), (["start"], "3\n:exit\n"),
                            (["practice", "--vendor", "cisco", "--lesson", "trunk"], lesson)):
             with (self.subTest(args=args, first=data[:1]),
+                  tempfile.TemporaryFile("w+b") as errors,
                   subprocess.Popen([sys.executable, "-m", "juicenetcli", *args],
-                                   env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+                                   env={**os.environ, "PYTHONPATH": str(ROOT / "src"),
+                                        "PYTHONIOENCODING": "cp1252"},
                                    cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL) as child):
+                                   stderr=errors) as child):
                 try:
                     child.stdin.write(data.replace("\r\n", "\n").encode("utf8"))
                     child.stdin.flush()
                     # A live producer may not close its input until the consumer has exited.
-                    self.assertEqual(child.wait(timeout=15), 0)
+                    result = child.wait(timeout=15)
+                    errors.seek(0)
+                    self.assertEqual(result, 0, errors.read().decode("utf8", errors="replace"))
                 finally:
                     if child.poll() is None:
                         child.kill()

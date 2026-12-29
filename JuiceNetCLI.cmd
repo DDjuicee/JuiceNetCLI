@@ -2,7 +2,17 @@
 setlocal DisableDelayedExpansion
 cd /d "%~dp0" || exit /b 1
 set "PYTHONUTF8=1"
-for %%F in (__init__ __main__ main start) do if not exist "src\juicenetcli\%%F.py" goto incomplete
+rem Keep this list in sync with src\juicenetcli. An empty __main__.py exits successfully.
+for %%F in (
+    __init__ __main__ alternative audit capture check checkpoint compare
+    doctor drivers errors executor expectations main model output
+    parser planner practice preflight preview replay route_check session
+    simulator ssh start suite sweep terminal trunk_check views
+    vlan_check
+) do (
+    if not exist "src\juicenetcli\%%F.py" goto incomplete
+    for %%A in ("src\juicenetcli\%%F.py") do if "%%~zA"=="0" goto incomplete
+)
 rem A semicolon in the absolute folder name would split PYTHONPATH on Windows.
 set "PYTHONPATH=src"
 if not exist ".venv\Scripts\python.exe" goto systempython
@@ -28,6 +38,6 @@ set "RESULT=%errorlevel%"
 if not "%RESULT%"=="0" pause
 exit /b %RESULT%
 :incomplete
-echo Missing JuiceNetCLI source files. Extract the entire ZIP into a new folder.
+echo Missing JuiceNetCLI source files or empty modules. Extract the entire ZIP into a new folder.
 pause
 exit /b 1

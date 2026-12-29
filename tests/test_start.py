@@ -155,6 +155,12 @@ class StartTests(unittest.TestCase):
             self.assertIn(native, out)
             self.assertEqual(err, "")
 
+    def test_windows_launcher_checks_each_distributed_module(self):
+        launcher = (ROOT / "JuiceNetCLI.cmd").read_text(encoding="utf8")
+        names = launcher.split("for %%F in (", 1)[1].split(") do (", 1)[0].split()
+        package = ROOT / "src" / "juicenetcli"
+        self.assertCountEqual(names, [path.stem for path in package.glob("*.py")])
+
     @unittest.skipUnless(os.name == "nt", "Windows launcher")
     def test_windows_zip_with_semicolon_prefers_its_source_and_rejects_missing_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -184,6 +190,21 @@ class StartTests(unittest.TestCase):
                 dest = root / "src" / "juicenetcli" / path.name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(path.read_bytes())
+            for filename, empty in (("__main__.py", True), ("practice.py", False),
+                                    ("doctor.py", False), ("terminal.py", True)):
+                with self.subTest(filename=filename):
+                    module = root / "src" / "juicenetcli" / filename
+                    contents = module.read_bytes()
+                    if empty:
+                        module.write_bytes(b"")
+                    else:
+                        module.unlink()
+                    damaged = launch()
+                    module.write_bytes(contents)
+                    self.assertEqual(damaged.returncode, 1)
+                    self.assertIn("Extract the entire ZIP", damaged.stdout)
+                    self.assertNotIn("wrong-package", damaged.stdout + damaged.stderr)
+                    self.assertNotIn("Traceback", damaged.stdout + damaged.stderr)
             result = launch()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertNotIn("wrong-package", result.stdout)

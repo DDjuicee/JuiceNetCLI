@@ -53,6 +53,7 @@
 | [v0.23.6](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.6) | 脚本失败时定位之前未确认的操作 | [dec43f3](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52491931488) |
 | [v0.23.7](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.7) | 精确标出 VLAN 列表中的错误编号 | [b1ebb87](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52492644563) |
 | [v0.23.8](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.8) | Windows 默认使用内置交互终端 | [b99e747](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52493322621) |
+| [v0.24.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.0) | 菜单可检查版本和安装记录 | [47aec0d](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52494249006) |
 
 ### v0.23.3 至 v0.23.7　从接口回显到脚本定位
 

@@ -1,10 +1,12 @@
 """Small offline checks for a source archive or installed distribution."""
 import json
 from contextlib import closing
+from typing import NamedTuple
 
 from . import __version__
 from .audit import Journal
 from .errors import Error
+from .model import vlan_text
 from .route_check import check_routes
 from .session import Session
 from .simulator import Simulator
@@ -59,24 +61,80 @@ def _preview(log: Journal) -> None:
     require(s.preview is None and not device.trace and device.snapshot() == original)
 
 
-def _recovery(log: Journal) -> None:
+class RecoveryExample(NamedTuple):
+    before: str
+    proposed: str
+    after: str
+    commands: tuple[str, str, str]
+
+
+def _recovery(log: Journal) -> RecoveryExample:
     device = Simulator("huawei", trunk=True)
     original = device.snapshot()
+    setup = ("en", "conf t", "int GE0/0/2")
+    request = "switchport trunk allowed vlan 10,40"
+    preview = Session(device, "cisco", dry_run=True, journal=log)
+    for cmd in (*setup, request):
+        preview.run(cmd)
+    port = preview.ctx.target
+    before = vlan_text(original.ports[port].allowed)
+    proposed = vlan_text(preview.effective().ports[port].allowed)
+    require((before, proposed) == ("10,20,30", "10,40"))
+    require("allowed " + proposed in preview.run(":preview ports"))
+    require("allowed " + before in preview.run("do show interfaces"))
+    preview.run(":discard")
+    require(preview.preview is None and device.snapshot() == original and not device.trace)
     s = Session(device, "cisco", journal=log)
-    for cmd in ("en", "conf t", "int GE0/0/2", ":fault fail:2", "sw tr al vl 10,40"):
+    for cmd in (*setup, ":fault fail:2", request):
         s.run(cmd)
     require(s.pending is not None and not device.trace)
     try:
         s.run(":apply " + s.code)
     except Error as exc:
-        if exc.d.error_code != "E5002":
+        # Preserve the original diagnostic if compensation failed or could not be verified.
+        if (exc.d.error_code, exc.d.configuration_state, exc.d.rollback_state) != ("E5002", "restored", "verified"):
             raise
-        require(exc.d.rollback_state == "verified" and exc.d.configuration_state == "restored")
     else:
         raise Error("E6001")
     require(device.trace == ["port trunk allow-pass vlan 40", "undo port trunk allow-pass vlan 20 30",
                               "undo port trunk allow-pass vlan 40"])
-    require(device.snapshot() == original and not s.blocked and not s.undos)
+    restored = device.snapshot()
+    require(restored == original and not s.blocked and not s.undos and not s.pending)
+    after = vlan_text(restored.ports[port].allowed)
+    require("allowed " + after in s.run("do show interfaces"))
+    first, second, undo = device.trace
+    return RecoveryExample(before, proposed, after, (first, second, undo))
+
+
+def recovery_demo(lang: str, log: Journal) -> int:
+    """Only describe an outcome after the simulator's full state was verified."""
+    zh = lang == "zh"
+    print("故障恢复演示 · 全程离线，不连接真实设备。" if zh else
+          "Recovery demo · Offline simulation only.")
+    result = _recovery(log)
+    first, second, undo = result.commands
+    if zh:
+        print("\n1/3  先预演。这个端口允许多个网络分组通过。")
+        print(f"     原有 VLAN   {result.before}    计划改为   {result.proposed}")
+        print("     思科命令   switchport trunk allowed vlan 10,40")
+        print("     预演后回读，端口没有改变。")
+        print("\n2/3  在华为模拟器中故意让第二条命令失败。")
+        print(f"     已允许 VLAN 40      {first}")
+        print(f"     移除 20 和 30 失败   {second}")
+        print("\n3/3  自动撤销第一条命令，再回读整个模拟器。")
+        print(f"     撤销新增的 40       {undo}")
+        print(f"     回读 VLAN   {result.after}    已恢复原状，完整状态核对通过。")
+    else:
+        print("\n1/3  Preview a trunk change without modifying the port.")
+        print(f"     VLANs before   {result.before}    Proposed   {result.proposed}")
+        print("     Cisco input    switchport trunk allowed vlan 10,40")
+        print("\n2/3  Simulate a failure on the second Huawei command.")
+        print(f"     Added VLAN 40         {first}")
+        print(f"     Removal failed        {second}")
+        print("\n3/3  Undo the first command and verify the whole simulator.")
+        print(f"     Removed VLAN 40       {undo}")
+        print(f"     VLANs after   {result.after}    Original state restored and verified.")
+    return 0
 
 
 def _routes(log: Journal) -> None:

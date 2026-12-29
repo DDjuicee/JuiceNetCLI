@@ -60,6 +60,8 @@ jobs:
           route_last=$((33 * (JOB_INDEX + 1) / JOB_TOTAL - 1))
           jncli check --vlan-range "$first" "$last" --trunk-range "$trunk_first" "$trunk_last" \
             --route-range "$route_first" "$route_last" --json
+      - run: jncli recovery-demo --lang en
+        working-directory: ${{ runner.temp }}
       - run: jncli demo --vendor huawei
         working-directory: ${{ runner.temp }}
       - run: juicenetcli demo --vendor cisco

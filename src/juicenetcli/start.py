@@ -4,7 +4,7 @@ from io import StringIO
 
 from . import __version__
 from .audit import Journal
-from .check import run_checks
+from .check import recovery_demo, run_checks
 from .errors import Error
 from .executor import verify
 from .model import SYNTAX, Vendor
@@ -92,6 +92,7 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
   7  分步练习    用思科命令操作华为，每步可查看提示
   8  分步练习    用华为命令操作思科，每步可查看提示
   9  安装检查    对照运行版本与安装记录，再做离线自检
+ 10  故障演示    第二步失败后，看看如何撤销第一步并核对结果
   0  退出""" if zh else """
   1  Guided demo    Cisco commands on Huawei
   2  Guided demo    Huawei commands on Cisco
@@ -102,6 +103,7 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
   7  Guided practice   Cisco commands on Huawei
   8  Guided practice   Huawei commands on Cisco
   9  Installation      Check versions and run offline checks
+ 10  Recovery demo     Undo a partial change after a simulated failure
   0  Exit"""
     print(f"JuiceNetCLI v{__version__}   /   " + ("本机练习" if zh else "Offline lab"))
     print("所有选项都使用模拟器，不会连接真实设备。" if zh else "All options use an offline simulator.")
@@ -115,8 +117,8 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
             return 0
         if choice in ("0", "q", "exit", ":exit"):
             return check_tail(sys.stdin, consumed, lang) if file_input else 0
-        if choice not in ("1", "2", "3", "4", "5", "6", "7", "8", "9"):
-            print("请输入 0 到 9 之间的编号。" if zh else "Choose a number from 0 to 9.")
+        if choice not in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10"):
+            print("请输入 0 到 10 之间的编号。" if zh else "Choose a number from 0 to 10.")
             continue
         if choice in ("7", "8"):
             completed = practice("huawei" if choice == "7" else "cisco", lang, journal, ask=ask,
@@ -126,8 +128,10 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
             print(menu)
             default = "0"
             continue
-        if choice in ("6", "9"):
-            if choice == "9":
+        if choice in ("6", "9", "10"):
+            if choice == "10":
+                status = recovery_demo(lang, journal)
+            elif choice == "9":
                 from .doctor import run_doctor
 
                 status = run_doctor(lang)

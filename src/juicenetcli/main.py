@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .audit import Journal
-from .check import run_checks
+from .check import recovery_demo, run_checks
 from .errors import Error
 from .model import SYNTAX
 from .session import Session
@@ -44,6 +44,8 @@ def arguments() -> argparse.ArgumentParser:
     exercise = sub.add_parser("practice", help="Learn one access-port change and verify its undo step by step")
     exercise.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     exercise.add_argument("--lang", choices=("zh", "en"), default="zh")
+    recovery = sub.add_parser("recovery-demo", help="Watch a simulated partial change recover and verify")
+    recovery.add_argument("--lang", choices=("zh", "en"), default="zh")
     demo = sub.add_parser("demo", help="Run a self-contained, in-memory cross-vendor lab")
     demo.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     demo.add_argument("--lang", choices=("zh", "en"), default="zh")
@@ -178,7 +180,8 @@ def main() -> int:
             return run_checks(lang, as_json=args.json, vlan_range=bounds, trunk_range=trunk_bounds,
                               route_range=route_bounds)
         with ExitStack() as stack:
-            ephemeral = getattr(args, "ephemeral", False) or args.action in ("capabilities", "demo", "start", "practice")
+            ephemeral = getattr(args, "ephemeral", False) or args.action in (
+                "capabilities", "demo", "start", "practice", "recovery-demo")
             path = None
             if not ephemeral:
                 home = os.environ.get("JNCLI_HOME")
@@ -195,6 +198,8 @@ def main() -> int:
                 from .practice import practice
 
                 return 0 if practice(args.vendor, lang, log, file_input=_regular_file(sys.stdin)) else 1
+            if args.action == "recovery-demo":
+                return recovery_demo(lang, log)
             if args.action == "demo":
                 return run_demo(args.vendor, lang, log, simple=args.simple)
             if args.action == "start":

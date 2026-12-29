@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from juicenetcli import __version__
+from juicenetcli.errors import Error
 from juicenetcli.main import main
 from juicenetcli.simulator import Simulator
 
@@ -170,6 +171,40 @@ class StartTests(unittest.TestCase):
         self.assertIn("请输入", out)
         self.assertNotIn("已恢复到演示前", out)
         self.launch("start")
+
+    def test_recovery_demo_replays_real_compensation_in_both_languages(self):
+        for args, data, message in (
+            (("start",), "10\n0\n", "已恢复原状，完整状态核对通过"),
+            (("recovery-demo", "--lang", "en"), "", "Original state restored and verified"),
+        ):
+            device = Simulator("huawei", trunk=True)
+            original = device.snapshot()
+            with patch("juicenetcli.check.Simulator", return_value=device):
+                out, err = self.launch(*args, data=data)
+            self.assertEqual(err, "")
+            self.assertIn(message, out)
+            self.assertIn("10,40", out)
+            self.assertGreaterEqual(out.count("10,20,30"), 2)
+            self.assertNotIn(":apply", out)
+            self.assertEqual(device.snapshot(), original)
+            self.assertEqual(len(device.trace), 3)
+            for command in device.trace:
+                self.assertIn(command, out)
+
+    def test_recovery_demo_cannot_report_success_when_compensation_fails(self):
+        real = Simulator.execute
+
+        def fail_undo(device, command, *, compensating=False):
+            if compensating:
+                raise Error("E5002")
+            return real(device, command)
+
+        with patch.object(Simulator, "execute", fail_undo):
+            out, err = self.launch("recovery-demo", status=1)
+        self.assertIn("E5002", err)
+        self.assertIn("配置状态 部分修改", err)
+        self.assertIn("回滚状态 失败", err)
+        self.assertNotIn("已恢复原状", out)
 
     def test_failed_demo_does_not_report_restoration(self):
         with patch("juicenetcli.start.Simulator", return_value=Simulator("huawei", "rollback")):

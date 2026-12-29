@@ -54,6 +54,23 @@
 | [v0.23.7](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.7) | 精确标出 VLAN 列表中的错误编号 | [b1ebb87](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52492644563) |
 | [v0.23.8](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.23.8) | Windows 默认使用内置交互终端 | [b99e747](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52493322621) |
 | [v0.24.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.0) | 菜单可检查版本和安装记录 | [47aec0d](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52494249006) |
+| [v0.24.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.1) | 双击前检测漏解压与空文件 | [60c8b6f](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52494867336) |
+| [v0.24.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.2) | 识别丢失接口名的首行回显 | [5a39333](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52503785364) |
+| [v0.24.3](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.3) | 拒绝缺少 VLAN 关键字的残缺配置 | [07dc982](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52504461120) |
+| [v0.24.4](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.4) | 预演和回读保留 Trunk 分批结果 | [7bcbed2](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52505042796) |
+| [v0.24.5](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.5) | Trunk 清空命令接受大小写混写 | [dcd291e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52505618391) |
+| [v0.24.6](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.6) | 回滚和回读同时失败时锁定写入 | [b7f9c78](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52506217180) |
+| [v0.24.7](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.7) | 分步练习准确报告文件提前结束与多余输入 | [96d6fbf](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52506922051) |
+| [v0.24.8](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.8) | 配置回显保留接口分界 | [02610b0](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52507629991) |
+| [v0.24.9](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.9) | 故障注入只作用于下一次执行 | [436b1b1](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52508883886) |
+| [v0.24.10](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.10) | 确认后失败时定位原命令与失败步骤 | [22dac46](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52509615540) |
+| [v0.24.11](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.24.11) | 分别验证增强终端的两种输入路径 | [02dcedb](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52510203429) |
+
+### v0.24.2 至 v0.24.11　执行与输入边界
+
+以上十版逐版检查了 8 个系统与 Python 组合、发布和两项下载恢复任务。每一版按分段日志核对了 16,376 个 VLAN、4,096 个 Trunk、132 个 IPv4 路由场景，确认没有重叠或空缺。v0.24.11 的下载恢复检查覆盖了包括 v0.1.0 在内的 68 个版本。
+
+另一次本机 Windows 对照测试把可选终端的超时定位到显示模式。原探针在 `TERM=xterm` 下连续完成四次，在 `TERM=dumb` 下没有收到注入按键所用的 `pre_run` 通知。v0.24.11 在同一测试进程内分别验证两种模式，精简显示模式改为先向测试管道送入按键。本机连续 16 次均完成两种输入、脱敏历史、补全和 Ctrl+Z 验证。测试仍保留 20 秒上限，不修改用户的终端配置。这项对照不能确定系统授权弹窗的来源。
 
 ### v0.23.3 至 v0.23.7　从接口回显到脚本定位
 

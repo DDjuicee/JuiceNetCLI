@@ -128,6 +128,7 @@ def cycle(session, baseline, number):
 def endurance(minutes):
     counts = observe()
     from juicenetcli.audit import Journal
+    from juicenetcli.check import _recovery
     from juicenetcli.session import Session
     from juicenetcli.simulator import Simulator
 
@@ -135,6 +136,7 @@ def endurance(minutes):
     deadline, next_report = start + minutes * 60, start + 60
     sessions = weakref.WeakSet()
     rounds = 0
+    recoveries = 0
     vendors = ("cisco", "huawei")
     while True:
         # Exercise long-lived sessions and verify that replaced ones can be collected.
@@ -157,6 +159,10 @@ def endurance(minutes):
                     next_report = now + 60
                 if now >= deadline and rounds >= 2:
                     break
+            # Exercise the same failure, compensation and readback as menu 10 in a used journal.
+            scenario = _recovery(db)
+            require(scenario.before == scenario.after != scenario.proposed, "Recovery demo drift")
+            recoveries += 1
         del lab, labs
         gc.collect()
         require(not sessions, "Discarded sessions are still reachable")
@@ -166,6 +172,7 @@ def endurance(minutes):
     print(json.dumps({"pid": os.getpid(), "duration_seconds": round(time.monotonic() - start, 2),
                       "verified_cycles": rounds * 4, "verified_changes": rounds * 16,
                       "expired_confirmations_rejected": rounds * 4,
+                      "verified_fault_recoveries": recoveries,
                       "retained_sessions": len(sessions), "events": counts}), flush=True)
 
 

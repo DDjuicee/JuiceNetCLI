@@ -1,0 +1,139 @@
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from juicenetcli.main import main
+from juicenetcli.preflight import MAX_BYTES, MAX_COMMANDS, inspect_script
+
+EXAMPLES = Path(__file__).parents[1] / "examples"
+
+
+class PreflightTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def file(self, text, filename="private-file.jncli"):
+        path = self.root / filename
+        path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+        return path
+
+    def cli(self, *args, status=0):
+        out, err = io.StringIO(), io.StringIO()
+        home = self.root / "unused"
+        with (
+            patch.object(sys, "argv", ["jncli", "preflight", *map(str, args)]),
+            patch.dict(os.environ, JNCLI_HOME=str(home)),
+            patch("subprocess.Popen", side_effect=AssertionError("external process")),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            result = main()
+        self.assertEqual(result, status, out.getvalue() + err.getvalue())
+        self.assertEqual(err.getvalue(), "")
+        self.assertFalse(home.exists())
+        return out.getvalue()
+
+    def test_first_error_line_and_next_script(self):
+        failed = self.file("\ufeff# example\r\n\r\nen\r\nconf t\r\nvlan 5000\r\nvlan 25\r\n")
+        out = self.cli("--vendor", "huawei", "--syntax", "cisco", "--file", failed,
+                       EXAMPLES / "cisco-to-huawei.jncli", status=1)
+        self.assertIn("1/2", out)
+        self.assertIn("文件 1 · 第 5 行 · E1003", out)
+        self.assertIn("文件 2 · 通过", out)
+        self.assertNotIn("5000", out)
+        self.assertNotIn(failed.name, out)
+
+    def test_independent_files_no_ops_and_rollback(self):
+        first = self.file("en\nconf t\nvlan 80\nexit\nvlan 80\nend\n:verify\n")
+        second = self.file("en\nconf t\nint Gi0/1\nsw acc vlan 80\n", "second.jncli")
+        third = self.file("en\nconf t\nvlan 42\n:rollback\n:verify\n:exit\n", "third.jncli")
+        payload = json.loads(self.cli("--vendor", "cisco", "--json", "--file",
+                                      first, second, third, status=1))
+        self.assertFalse(payload["ok"])
+        self.assertEqual((payload["passed"], payload["total"]), (2, 3))
+        a, b, c = payload["files"]
+        self.assertEqual((a["changes"], a["steps"], a["no_ops"]), (1, 1, 1))
+        self.assertEqual((b["file"], b["line"], b["error_code"]), (2, 4, "E3004"))
+        self.assertEqual((c["changes"], c["rollbacks"]), (1, 1))
+
+    def test_approval_is_never_guessed(self):
+        path = self.file("en\nconf t\nint GE0/0/2\nsw tr al vl 10,40\n")
+        args = ["--vendor", "huawei", "--syntax", "cisco", "--trunk", "--file", path]
+        normal = self.cli(*args, "--lang", "en", status=1)
+        self.assertIn("line 4", normal)
+        self.assertIn("E7003", normal)
+        self.assertIn("--dry-run", normal)
+        self.assertNotIn(":apply", normal)
+        preview = json.loads(self.cli(*args, "--dry-run", "--json"))
+        self.assertTrue(preview["dry_run"])
+        self.assertEqual(preview["files"][0]["high_risk_lines"], [4])
+        self.assertEqual(preview["files"][0]["steps"], 2)
+
+    def test_no_sensitive_input_or_paths_in_results(self):
+        path = self.file("en\nconf t\nint Gi0/1\ndescription password never-print-this\n")
+        for option in ([], ["--json"]):
+            out = self.cli("--vendor", "cisco", "--file", path, *option, status=1)
+            self.assertIn("E7002", out)
+            for text in (path.name, "description", "never-print-this", "password"):
+                self.assertNotIn(text, out)
+
+    def test_unsupported_interaction_is_an_explicit_failure(self):
+        for cmd in (":new huawei", ":reconnect", ":use 1", ":fault verify", ":apply 000000",
+                    ":checkpoint", ":restore preview", "show ?"):
+            result = inspect_script(self.file(cmd), 1, "cisco", "native")
+            self.assertEqual((result["error_code"], result["line"]), ("E7002", 1))
+        for leave in (":exit", "exit"):
+            result = inspect_script(self.file(leave + "\n# ignored\nshow vlan"), 1, "cisco", "native")
+            self.assertEqual((result["error_code"], result["line"]), ("E1002", 3))
+
+    def test_invalid_empty_and_bounded_inputs(self):
+        missing = self.root / "absent"
+        for path in (missing, self.root, self.file(b"\xff")):
+            result = inspect_script(path, 1, "cisco", "native")
+            self.assertEqual((result["error_code"], result["line"]), ("E1005", None))
+        for source in ("# only comments\n\n", " " * (MAX_BYTES + 1), "a" * 1025,
+                       "en\u2028conf t", "show vlan\n" * (MAX_COMMANDS + 1)):
+            result = inspect_script(self.file(source), 1, "cisco", "native")
+            self.assertEqual(result["error_code"], "E1003")
+        self.assertEqual(result["line"], MAX_COMMANDS + 1)
+
+    def test_too_many_inputs_fail_before_opening_a_file(self):
+        args = ["jncli", "preflight", "--vendor", "cisco", "--file", *(["private-file.jncli"] * 33)]
+        with (patch.object(sys, "argv", args), redirect_stderr(io.StringIO()) as stderr,
+              patch("juicenetcli.preflight._read") as read, self.assertRaises(SystemExit) as exc):
+            main()
+        self.assertEqual(exc.exception.code, 2)
+        self.assertIn("32", stderr.getvalue())
+        read.assert_not_called()
+
+    def test_unexpected_failure_does_not_print_details_or_block_the_next_file(self):
+        first = self.file("show vlan")
+        second = self.file("show vlan", "second.jncli")
+        with patch("juicenetcli.preflight._read", side_effect=[RuntimeError("private-text"), ["show vlan"]]):
+            output = self.cli("--vendor", "cisco", "--file", first, second, "--json", status=1)
+        self.assertNotIn("private-text", output)
+        result = json.loads(output)
+        self.assertEqual(result["files"][0]["error_code"], "E9000")
+        self.assertTrue(result["files"][1]["ok"])
+
+    def test_all_shipped_examples(self):
+        for target, syntax, trunk, names in (
+            ("huawei", "cisco", False, ("cisco-to-huawei", "compatibility")),
+            ("cisco", "huawei", False, ("huawei-to-cisco", "routing")),
+            ("huawei", "cisco", True, ("trunk", "trunk-batches")),
+        ):
+            flags = ["--dry-run", "--trunk"] if trunk else []
+            files = [EXAMPLES / (name + ".jncli") for name in names]
+            result = json.loads(self.cli("--vendor", target, "--syntax", syntax, *flags,
+                                         "--json", "--file", *files))
+            self.assertEqual(result["passed"], 2)
+        row = inspect_script(EXAMPLES / "diagnostic.jncli", 1, "huawei", "cisco")
+        self.assertEqual((row["error_code"], row["line"]), ("E1003", 4))

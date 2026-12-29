@@ -1,0 +1,125 @@
+"""Check independent CLI scripts in disposable simulators with no transcript output."""
+from __future__ import annotations
+
+import json
+import unicodedata
+from contextlib import closing
+from pathlib import Path
+
+from . import __version__, preview
+from .audit import Journal
+from .errors import CODES, Error
+from .model import Vendor
+from .session import Session
+from .simulator import Simulator
+
+MAX_FILES = 32
+MAX_BYTES = 256 * 1024
+MAX_COMMANDS = 512
+ALLOWED = frozenset((
+    ":exit", ":verify", ":plan", ":diff", ":rollback", ":rollback preview", ":route-impact",
+    ":compatibility", ":capabilities", ":device info", ":discard", ":alternative", *preview.COMMANDS,
+))
+
+
+def _read(path: Path) -> list[str]:
+    if not path.is_file():
+        raise Error("E1005")
+    with path.open("rb") as source:
+        data = source.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise Error("E1003")
+    # Match text-mode universal newlines. Do not reinterpret a Unicode separator as another command.
+    return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def _check(session: Session, lines: list[str], report: dict) -> None:
+    for number, line in enumerate(lines, 1):
+        cmd = line.strip()
+        if not cmd or cmd.startswith("#"):
+            continue
+        report["line"] = number
+        if report["commands"] >= MAX_COMMANDS or len(line) > 1024:
+            raise Error("E1003")
+        if any(ch != "\t" and unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in line):
+            raise Error("E1003")
+        if session.closed:
+            raise Error("E1002")
+        if cmd.endswith("?") or cmd.startswith(":") and cmd not in ALLOWED:
+            raise Error("E7002")
+        before = session.last
+        session.run(line)
+        report["commands"] += 1
+        if cmd == ":rollback":
+            report["rollbacks"] += 1
+        plan = session.last
+        if plan is None or plan is before:
+            continue
+        if plan.steps and plan.risk == "high":
+            report["high_risk_lines"].append(number)
+        if session.pending:
+            # Never generate confirmation input or accept a human approval on a file's behalf.
+            raise Error("E7003")
+        if plan.steps:
+            report["changes"] += 1
+            report["steps"] += len(plan.steps)
+        else:
+            report["no_ops"] += 1
+    if not report["commands"]:
+        raise Error("E1003")
+    report["line"] = None
+
+
+def inspect_script(path: Path, index: int, vendor: Vendor, syntax: str, *, trunk=False, dry_run=False) -> dict:
+    result = {"file": index, "ok": False, "line": None, "error_code": None, "commands": 0,
+              "changes": 0, "steps": 0, "no_ops": 0, "rollbacks": 0, "high_risk_lines": []}
+    try:
+        lines = _read(path)
+        with closing(Journal()) as journal:
+            session = Session(Simulator(vendor, trunk=trunk), syntax, journal=journal, dry_run=dry_run)
+            _check(session, lines, result)
+    except Error as exc:
+        result["error_code"] = exc.d.error_code
+    except (OSError, UnicodeError):
+        result["error_code"] = "E1005"
+    except Exception:  # noqa: BLE001 - Never return script text, paths, prompts or exception content.
+        result["error_code"] = "E9000"
+    else:
+        result["ok"] = True
+    return result
+
+
+def run_preflight(paths: list[Path], vendor: Vendor, syntax: str, *, trunk: bool, dry_run: bool,
+                  lang: str, as_json: bool) -> int:
+    if not 1 <= len(paths) <= MAX_FILES:
+        raise Error("E1003")
+    results = [inspect_script(path, index, vendor, syntax, trunk=trunk, dry_run=dry_run)
+               for index, path in enumerate(paths, 1)]
+    passed = sum(row["ok"] for row in results)
+    ok = passed == len(paths)
+    if as_json:
+        print(json.dumps({"schema_version": 1, "version": __version__, "mode": "offline",
+                          "vendor": vendor, "syntax": vendor if syntax == "native" else syntax,
+                          "trunk": trunk, "dry_run": dry_run, "ok": ok, "passed": passed,
+                          "total": len(paths), "files": results}, sort_keys=True))
+        return 0 if ok else 1
+    zh = lang == "zh"
+    title = ("离线脚本检查" if zh else "Offline script check") + (" · DRY-RUN" if dry_run else " · SIM")
+    print(f"{title} · {passed}/{len(paths)}")
+    for row in results:
+        index, line, code = row["file"], row["line"], row["error_code"]
+        prefix = f"文件 {index}" if zh else f"File {index}"
+        if line:
+            prefix += f" · 第 {line} 行" if zh else f" · line {line}"
+        if code:
+            print(f"{prefix} · {code} · {CODES[code][0 if zh else 1]}")
+            if code == "E7003":
+                print("  需要交互确认。可用 --dry-run 预演。" if zh else
+                      "  Interactive confirmation required. Preview with --dry-run.")
+        elif zh:
+            print(f"{prefix} · 通过 · 变更 {row['changes']} · 无需变更 {row['no_ops']} · 撤销 {row['rollbacks']}")
+        else:
+            print(f"{prefix} · OK · changes {row['changes']} · no-ops {row['no_ops']} · undos {row['rollbacks']}")
+        if row["high_risk_lines"]:
+            print(("  高风险行 " if zh else "  High risk on lines ") + ", ".join(map(str, row["high_risk_lines"])))
+    return 0 if ok else 1

@@ -3,15 +3,15 @@
 **Different Vendors. One Language.**  
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.12.0 · Python 3.11+
+DDjuice · JuiceNet · 0.13.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.12.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.12.0/JuiceNetCLI-v0.12.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.13.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.13.0/JuiceNetCLI-v0.13.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.12.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.13.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -40,7 +40,7 @@ jncli --version
 安装源码时 pip 需要 setuptools 构建环境。离线机器可使用构建好的通用 wheel，核心无第三方运行时依赖。
 
 ```sh
-python -m pip install --no-index --no-deps dist/juicenetcli-0.12.0-py3-none-any.whl
+python -m pip install --no-index --no-deps dist/juicenetcli-0.13.0-py3-none-any.whl
 ```
 
 下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。安装可选的 `python -m pip install ".[terminal]"` 可启用 prompt_toolkit 的实时问号帮助、Tab、历史和 Ctrl+Z 跨平台支持。基础终端优先使用 Windows 控制台或 readline。最简输入模式下可输入 `?` 后回车。
@@ -236,6 +236,24 @@ flowchart TD
 | `:reconnect` | SSH 意外断开后，按原连接设置重新核对设备并读取当前状态 |
 
 错误码按阶段分组。E1 表示输入，E2 表示连接，E3 表示能力和冲突，E4 表示引擎限制，E5 表示执行，E6 表示验证与回滚，E7 表示策略，E9 表示内部异常。详见[错误码](docs/error-codes.md)。
+
+### 一次检查多份脚本
+
+打开项目文件夹，在终端运行以下任一行。每次调用只启动一个程序。每个文件从独立的模拟器开始，即使第一份文件报错也会检查后面的文件。
+
+```sh
+jncli preflight --vendor huawei --syntax cisco --file examples/cisco-to-huawei.jncli examples/diagnostic.jncli
+jncli preflight --vendor cisco --syntax huawei --file examples/huawei-to-cisco.jncli examples/routing.jncli
+jncli preflight --vendor huawei --syntax cisco --trunk --dry-run --json --file examples/trunk.jncli examples/trunk-batches.jncli
+```
+
+第一行故意包含一个错误。结果应为 `1/2`，第 2 份文件的第 4 行返回 E1003。行号从 1 开始，包含注释和空行。其余两个示例均应通过。
+
+默认在临时模拟器中执行并回读，适合含 `:verify` 或 `:rollback` 的练习。若脚本需要人工确认，检查在对应行以 E7003 停止。用 `--dry-run` 可检查含高风险变更的累计预演，此时 `:verify` 和 `:rollback` 不适用。仅通过模拟检查无法确认真实设备上的效果。
+
+每次最多 32 个 UTF-8 文件，每份最多 256 KiB、512 条命令，每行命令最多 1024 个字符。允许设备命令、查询、预演查看和基本练习操作。交互帮助、切换会话、注入故障、手动确认和恢复点命令会被拒绝。退出后若还有命令，会报告第一条未执行命令的行号。
+
+报告按文件顺序编号，不回显路径、命令、配置或确认码。`--json` 的 `files` 记录通过与否、首个错误码和行号、命令数、变更数、前向步骤数、无需变更数、撤销数和高风险行号。变更数包含随后撤销的操作。全部通过退出码为 0，任何文件未通过返回 1，命令行参数错误返回 2。
 
 ### 进入练习后无法输入
 

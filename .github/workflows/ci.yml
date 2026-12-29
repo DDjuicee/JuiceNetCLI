@@ -71,6 +71,11 @@ jobs:
           done
       - run: jncli simulate --vendor huawei --syntax cisco --file examples/cisco-to-huawei.jncli --ephemeral
       - run: jncli simulate --vendor cisco --syntax huawei --file examples/huawei-to-cisco.jncli --ephemeral
+      - name: Check multiple independent scripts per installed CLI invocation
+        run: |
+          jncli preflight --vendor huawei --syntax cisco --json --file examples/cisco-to-huawei.jncli examples/compatibility.jncli
+          juicenetcli preflight --vendor cisco --syntax huawei --json --file examples/huawei-to-cisco.jncli examples/routing.jncli
+          jncli preflight --vendor huawei --syntax cisco --trunk --dry-run --json --file examples/trunk.jncli examples/trunk-batches.jncli
 
   release:
     name: Save tested version

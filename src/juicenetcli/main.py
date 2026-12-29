@@ -35,6 +35,14 @@ def arguments() -> argparse.ArgumentParser:
     demo.add_argument("--vendor", choices=("cisco", "huawei"), default="huawei", help="Target simulator")
     demo.add_argument("--lang", choices=("zh", "en"), default="zh")
     demo.add_argument("--simple", action="store_true", help="Explain each step and restore the entire lab")
+    preflight = sub.add_parser("preflight", help="Check independent scripts in disposable offline simulators")
+    preflight.add_argument("--vendor", choices=("cisco", "huawei"), required=True)
+    preflight.add_argument("--syntax", choices=("cisco", "huawei", "native"), default="native")
+    preflight.add_argument("--file", type=Path, required=True, nargs="+", help="1 to 32 UTF-8 scripts")
+    preflight.add_argument("--trunk", action="store_true", help="Use the preconfigured trunk fixture")
+    preflight.add_argument("--dry-run", action="store_true", help="Check cumulative previews only")
+    preflight.add_argument("--lang", choices=("zh", "en"), default="zh")
+    preflight.add_argument("--json", action="store_true", help="Output counts and diagnostics without input text")
     replay = sub.add_parser("replay", help="Check sanitized UTF-8 outputs offline and print JSON")
     replay.add_argument("--vendor", choices=("cisco", "huawei"), required=True, help="Expected vendor")
     replay.add_argument("--version-file", type=Path, required=True, help="Version output")
@@ -90,6 +98,13 @@ def main() -> int:
     lang = getattr(args, "lang", "zh")
     path = Path(os.environ.get("JNCLI_HOME", Path.home() / ".juicenetcli")) / "audit.sqlite3"
     try:
+        if args.action == "preflight":
+            from .preflight import MAX_FILES, run_preflight
+
+            if len(args.file) > MAX_FILES:
+                parser.error(f"--file accepts at most {MAX_FILES} scripts")
+            return run_preflight(args.file, args.vendor, args.syntax, trunk=args.trunk, dry_run=args.dry_run,
+                                 lang=lang, as_json=args.json)
         if args.action == "check":
             bounds = tuple(args.vlan_range) if args.vlan_range else None
             return run_checks(lang, as_json=args.json, vlan_range=bounds)

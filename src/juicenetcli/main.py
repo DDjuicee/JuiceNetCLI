@@ -60,7 +60,8 @@ def arguments() -> argparse.ArgumentParser:
     demo.add_argument("--lang", choices=("zh", "en"), default="zh")
     demo.add_argument("--simple", action="store_true", help="Explain each step and restore the entire lab")
     compare = sub.add_parser("compare", help="Compare the final simulated configurations of two scripts")
-    compare.add_argument("--vendor", choices=("cisco", "huawei"), required=True, help="Common target simulator")
+    compare.add_argument("--vendor", choices=("cisco", "huawei", "both"), required=True,
+                         help="One simulator or both JN-SIM-4 targets with matching lab port numbers")
     compare.add_argument("--cisco-file", type=Path, required=True, action="append", help="One Cisco IOS script")
     compare.add_argument("--huawei-file", type=Path, required=True, action="append", help="One Huawei VRP script")
     compare.add_argument("--trunk", action="store_true", help="Start both simulations with the trunk fixture")

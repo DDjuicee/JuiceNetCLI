@@ -4,10 +4,11 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import fields
 from pathlib import Path
+from typing import Literal
 
 from . import __version__
 from .model import Port, State, Vendor
-from .preflight import inspect_run
+from .preflight import LabInputs, inspect_run, read_lab_inputs
 from .simulator import Simulator
 
 
@@ -78,13 +79,14 @@ def _differences(left: State, right: State) -> dict:
 
 
 def compare_scripts(vendor: Vendor, cisco: Path, huawei: Path, *, trunk: bool = False,
-                    dry_run: bool = False, require_change: bool = False, explain: bool = False) -> dict:
+                    dry_run: bool = False, require_change: bool = False, explain: bool = False,
+                    lab_inputs: LabInputs | None = None) -> dict:
     baseline = Simulator(vendor, trunk=trunk).snapshot()
     a, b = _Origins(baseline), _Origins(baseline)
     ios, left = inspect_run(cisco, 1, vendor, "cisco", trunk=trunk, dry_run=dry_run,
-                            observe=a.record if explain else None)
+                            observe=a.record if explain else None, lab_inputs=lab_inputs)
     vrp, right = inspect_run(huawei, 2, vendor, "huawei", trunk=trunk, dry_run=dry_run,
-                             observe=b.record if explain else None)
+                             observe=b.record if explain else None, lab_inputs=lab_inputs)
     result = {
         "schema_version": 1, "version": __version__, "mode": "offline", "vendor": vendor,
         "dry_run": dry_run, "trunk": trunk, "require_change": require_change,
@@ -165,12 +167,27 @@ def _summary(report: dict, zh: bool) -> None:
             _origin_summary(report["source_lines"], zh)
 
 
-def run_comparison(vendor: Vendor, cisco: Path, huawei: Path, *, trunk: bool, dry_run: bool,
+def run_comparison(vendor: Vendor | Literal["both"], cisco: Path, huawei: Path, *, trunk: bool, dry_run: bool,
                    require_change: bool, as_json: bool, lang: str, explain: bool = False) -> int:
-    report = compare_scripts(vendor, cisco, huawei, trunk=trunk, dry_run=dry_run,
-                             require_change=require_change, explain=explain)
+    if vendor == "both":
+        inputs = read_lab_inputs(cisco, huawei)
+        targets = [compare_scripts(target, cisco, huawei, trunk=trunk, dry_run=dry_run,
+                                   require_change=require_change, explain=explain, lab_inputs=inputs)
+                   for target in ("cisco", "huawei")]
+        report = {"schema_version": 1, "version": __version__, "mode": "offline", "vendor": "both",
+                  "port_mapping": "JN-SIM-4", "ok": all(t["ok"] for t in targets), "targets": targets}
+    else:
+        report = compare_scripts(vendor, cisco, huawei, trunk=trunk, dry_run=dry_run,
+                                 require_change=require_change, explain=explain)
     if as_json:
         print(json.dumps(report, sort_keys=True))
+    elif vendor == "both":
+        zh = lang == "zh"
+        print("JN-SIM-4 · 仅按模拟器端口序号对应" if zh else "JN-SIM-4 · Simulation port numbers only")
+        for target in report["targets"]:
+            _summary(target, zh)
+        passed = sum(t["ok"] for t in report["targets"])
+        print(f"{passed}/2 " + ("个目标通过" if zh else "targets passed"))
     else:
         _summary(report, lang == "zh")
     return 0 if report["ok"] else 1

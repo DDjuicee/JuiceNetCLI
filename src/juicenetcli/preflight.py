@@ -33,6 +33,22 @@ def _read(path: Path) -> list[str]:
     return data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
+LabInputs = dict[Path, list[str] | str]
+
+
+def read_lab_inputs(*paths: Path) -> LabInputs:
+    """Freeze both the contents and failures for the duration of one paired comparison."""
+    result: LabInputs = {}
+    for path in dict.fromkeys(paths):
+        try:
+            result[path] = _read(path)
+        except Error as exc:
+            result[path] = exc.d.error_code
+        except (OSError, UnicodeError):
+            result[path] = "E1005"
+    return result
+
+
 Observer = Callable[[int, State], None]
 
 
@@ -77,13 +93,17 @@ def _check(session: Session, lines: list[str], report: dict, observe: Observer |
 
 
 def inspect_run(path: Path, index: int, vendor: Vendor, syntax: str, *,
-                trunk=False, dry_run=False, observe: Observer | None = None) -> tuple[dict, State | None]:
+                trunk=False, dry_run=False, observe: Observer | None = None,
+                lab_inputs: LabInputs | None = None) -> tuple[dict, State | None]:
     result = {"file": index, "ok": False, "line": None, "error_code": None, "commands": 0,
               "changes": 0, "steps": 0, "no_ops": 0, "rollbacks": 0, "high_risk_lines": []}
     try:
-        lines = _read(path)
+        lines = _read(path) if lab_inputs is None else lab_inputs[path]
+        if isinstance(lines, str):
+            raise Error(lines)
         with closing(Journal()) as journal:
-            session = Session(Simulator(vendor, trunk=trunk), syntax, journal=journal, dry_run=dry_run)
+            device = Simulator(vendor, trunk=trunk, paired_ports=lab_inputs is not None)
+            session = Session(device, syntax, journal=journal, dry_run=dry_run)
             _check(session, lines, result, observe)
             final = session.effective()
     except Error as exc:

@@ -36,7 +36,8 @@ def _members(tokens: list[str], cisco: bool) -> frozenset[int]:
 class Simulator:
     simulation = True
 
-    def __init__(self, vendor: Vendor, fault: str = "", writable: bool = True, trunk: bool = False):
+    def __init__(self, vendor: Vendor, fault: str = "", writable: bool = True, trunk: bool = False, *,
+                 paired_ports: bool = False):
         if fault in ("connect", "auth"):
             raise Error("E2001" if fault == "connect" else "E2002", "SIM")
         if vendor not in ("cisco", "huawei"):
@@ -49,6 +50,11 @@ class Simulator:
             name = "GigabitEthernet" + suffix
             aliases[("gi" if cisco else "ge") + suffix] = name
             aliases["gig" + suffix] = name
+            if paired_ports:
+                # Only the paired JN-SIM-4 comparison opts in to matching by fixture slot.
+                other = ("0/0/" if cisco else "0/") + str(idx)
+                for prefix in ("ge" if cisco else "gi", "gig", "gigabitethernet"):
+                    aliases[prefix + other] = name
             ports[name] = Port(2, "access", allowed=ALL if cisco else frozenset({1}))
             if idx == 2 and trunk:
                 ports[name] = Port(2, "trunk", allowed=frozenset({10, 20, 30}))

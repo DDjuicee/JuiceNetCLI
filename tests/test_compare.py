@@ -8,6 +8,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from juicenetcli import preflight
 from juicenetcli.main import main
 
 SAMPLES = Path(__file__).parents[1] / "examples" / "compare"
@@ -128,6 +129,45 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(self.compare("--json", "--explain")["source_lines"], [])
         self.write("en\nconf t\nvlan 5000", "display vlan")
         self.assertIsNone(self.compare("--json", "--explain", status=1)["source_lines"])
+
+    def test_both_targets_use_the_same_two_inputs_and_keep_aliases_local(self):
+        self.write("en\nconf t\nvlan 10\nexit\nint Gi0/1\nsw acc vlan 10",
+                   "sys\nvlan 10\nquit\nint GE0/0/1\nport default vlan 10")
+        with patch.object(preflight, "_read", wraps=preflight._read) as read:
+            result = self.compare("--json", "--explain", "--require-change", vendor="both")
+        self.assertEqual(read.call_count, 2)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["port_mapping"], "JN-SIM-4")
+        self.assertEqual([t["vendor"] for t in result["targets"]], ["cisco", "huawei"])
+        self.assertTrue(all(t["source_lines"] == [] for t in result["targets"]))
+        for single in ("cisco", "huawei"):
+            self.assertEqual(self.compare("--json", vendor=single, status=1)["reason"], "script_failed")
+        self.assertIn("2/2 个目标通过", self.compare(vendor="both"))
+
+    def test_both_exposes_a_trunk_difference_visible_on_only_one_target(self):
+        self.write("en\nconf t\nvlan 10\nexit\nint Gi0/1\nsw mode trunk",
+                   "sys\nvlan 10\nquit\nint GE0/0/1\nport link-type trunk\nport trunk allow-pass vlan 10")
+        result = self.compare("--json", "--explain", "--dry-run", vendor="both", status=1)
+        first, second = result["targets"]
+        self.assertTrue(first["ok"])
+        self.assertFalse(second["ok"])
+        self.assertEqual(second["reason"], "different_state")
+        self.assertEqual(second["source_lines"][0]["field"], "allowed")
+        self.assertEqual(second["source_lines"][0]["huawei_line"], 6)
+        self.assertIn("1/2 targets passed", self.compare("--lang", "en", vendor="both", status=1))
+
+    def test_both_does_not_fall_back_after_a_missing_file_or_map_a_management_port_to_access(self):
+        self.ios.unlink()
+        with patch.object(preflight, "_read", wraps=preflight._read) as read:
+            result = self.compare("--json", vendor="both", status=1)
+        self.assertEqual(read.call_count, 2)
+        for target in result["targets"]:
+            self.assertEqual(target["cisco"]["error_code"], "E1005")
+            self.assertTrue(target["huawei"]["ok"])
+        self.write("en\nconf t\nint Gi0/4\nshutdown", "sys\nint GE0/0/4\nshutdown")
+        for target in self.compare("--dry-run", "--json", vendor="both", status=1)["targets"]:
+            self.assertEqual(target["cisco"]["error_code"], "E7002")
+            self.assertEqual(target["huawei"]["error_code"], "E7002")
 
     def test_net_zero_and_duplicate_files(self):
         self.write("en\nconf t\nvlan 10\n:rollback", "display vlan")

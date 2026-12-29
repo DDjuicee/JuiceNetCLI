@@ -62,6 +62,10 @@ jobs:
             --route-range "$route_first" "$route_last" --json
       - run: jncli recovery-demo --lang en
         working-directory: ${{ runner.temp }}
+      - name: Compare the same two scripts on both installed lab targets
+        run: >-
+          jncli compare --vendor both --require-change --explain --json
+          --cisco-file examples/compare/ios.jncli --huawei-file examples/compare/vrp.jncli
       - run: jncli demo --vendor huawei
         working-directory: ${{ runner.temp }}
       - run: juicenetcli demo --vendor cisco

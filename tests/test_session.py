@@ -10,6 +10,21 @@ def run(session, *lines):
 
 
 class SessionTests(unittest.TestCase):
+    def test_invalid_broadcast_address_does_not_create_a_plan_or_mutate_the_lab(self):
+        for vendor, syntax, commands, mask in (
+                ("huawei", "cisco", ("en", "conf t", "int GE0/0/3"), "255.255.255.255"),
+                ("cisco", "huawei", ("system-view", "interface Gi0/3"), "31")):
+            s = Session(Simulator(vendor), syntax)
+            self.addCleanup(s.journal.close)
+            run(s, *commands)
+            before = s.device.snapshot()
+            with self.assertRaisesRegex(Error, "E1003"):
+                s.run(f"ip address 255.255.255.255 {mask}")
+            self.assertEqual(s.device.snapshot(), before)
+            self.assertFalse(s.device.trace)
+            self.assertIsNone(s.pending)
+            self.assertFalse(s.undos)
+
     def test_bidirectional(self):
         a, b = Session(Simulator("huawei"), "cisco"), Session(Simulator("cisco"), "huawei")
         run(a, "en", "conf t", "vlan 55", "name Students", "exit", "int GE0/0/1",

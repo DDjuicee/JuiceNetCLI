@@ -12,6 +12,17 @@ class ParserTests(unittest.TestCase):
         self.h = Context("huawei", "interface", "p1")
         self.profile = Profile("cisco", "mock", "mock", {}, {"gi2": "GigabitEthernet2"})
 
+    def test_limited_broadcast_is_not_an_interface_address_even_with_a_host_mask(self):
+        for ctx, mask31, mask32 in ((self.c, "255.255.255.254", "255.255.255.255"), (self.h, "31", "32")):
+            for mask in (mask31, mask32):
+                with self.assertRaisesRegex(Error, "E1003"):
+                    parse(f"ip address 255.255.255.255 {mask}", ctx)
+            for address in ("192.0.2.0", "192.0.2.1"):
+                value = parse(f"ip address {address} {mask31}", ctx).value
+                self.assertEqual(value, f"{address}/31")
+            self.assertEqual(parse(f"ip address 192.0.2.255 {mask32}", ctx).value,
+                             "192.0.2.255/32")
+
     def test_semantics(self):
         for a, b in [("sw acc vlan 10", "p d v 10"), ("no shut", "undo shu"),
                      ("ip add 192.0.2.1 255.255.255.0", "ip add 192.0.2.1 24")]:

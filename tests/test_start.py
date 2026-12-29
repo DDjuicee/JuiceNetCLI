@@ -87,6 +87,41 @@ class StartTests(unittest.TestCase):
             self.assertEqual(err, "")
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher")
+    def test_windows_zip_with_semicolon_prefers_its_source_and_rejects_missing_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "中文 实验;备份"
+            root.mkdir()
+            launcher = root / "JuiceNetCLI.cmd"
+            launcher.write_bytes((ROOT / launcher.name).read_bytes())
+            env_path = Path(tmp) / "other"
+            venv.EnvBuilder(with_pip=False, symlinks=False).create(env_path)
+            other = env_path / "Lib" / "site-packages" / "juicenetcli"
+            other.mkdir(parents=True)
+            (other / "__init__.py").write_text("", encoding="utf8")
+            (other / "__main__.py").write_text("print('wrong-package')", encoding="utf8")
+            env = dict(os.environ)
+            env["PATH"] = str(env_path / "Scripts") + os.pathsep + env["PATH"]
+
+            def launch():
+                return subprocess.run(["cmd.exe", "/d", "/c", "JuiceNetCLI.cmd", "--basic-terminal",
+                                       "--lang", "en"], cwd=root, env=env, input="6\n0\n", capture_output=True,
+                                      timeout=25, encoding="utf8", errors="replace", check=False)
+
+            missing = launch()
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn("Extract the entire ZIP", missing.stdout)
+            self.assertNotIn("wrong-package", missing.stdout)
+            for path in (ROOT / "src" / "juicenetcli").glob("*.py"):
+                dest = root / "src" / "juicenetcli" / path.name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(path.read_bytes())
+            result = launch()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("wrong-package", result.stdout)
+            self.assertIn(f"JuiceNetCLI v{__version__}", result.stdout)
+            self.assertIn("basic checks passed", result.stdout)
+
+    @unittest.skipUnless(os.name == "nt", "Windows launcher")
     def test_windows_launcher_skips_a_broken_environment_and_forwards_menu_options(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "offline lab"

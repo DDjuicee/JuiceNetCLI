@@ -33,10 +33,11 @@ def main() -> None:
     wheel = verified(source / f"juicenetcli-{version}-py3-none-any.whl")
     with tempfile.TemporaryDirectory(prefix="离线 测试 ") as tmp:
         root = Path(tmp)
+        extracted = root / "ZIP;解压"
         for suffix, folder in ((".zip", name), ("-history.zip", tag)):
             with ZipFile(verified(source / (name + suffix))) as archive:
-                archive.extractall(root)
-            launch(root / folder, tag)
+                archive.extractall(extracted)
+            launch(extracted / folder, tag)
         clean = root / "empty"
         clean.mkdir()
         scripts = root / "venv" / "Scripts"

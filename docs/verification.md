@@ -100,6 +100,7 @@
 | [v0.34.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.34.0) | 核对华为接口统计和分页后整张表的状态数量 | [5a633af](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52698647368) |
 | [v0.34.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.34.1) | 识别 Quidway 和 Terabit 交换机的完整机箱型号 | [08dfe51](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52700096748) |
 | [v0.35.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.35.0) | 核对华为控制台两次查询的提示符、命令与原始行号 | [7c48a9b](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52701883035) |
+| [v0.36.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.36.0) | 把接口差异定位到页码和原始行，追溯配置投影差异 | [100e043](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52704428362) |
 
 ### v0.27.1　批量故障和检查点复用
 

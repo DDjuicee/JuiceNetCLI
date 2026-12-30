@@ -1,4 +1,4 @@
-"""Validate a fixed set of ten local inputs without a transport or an audit database."""
+"""Check named local captures without a transport or an audit database."""
 import json
 from pathlib import Path
 
@@ -57,7 +57,12 @@ def _describe(item: dict, zh: bool, *, explain: bool = False) -> str:
     if item["ok"]:
         count = item["interfaces"]
         pages = item.get("pages", 1)
-        fields.append(f"通过 · {count} 个接口 · {pages} 页" if zh else f"OK · {count} interfaces · {pages} pages")
+        if zh:
+            fields.append(f"通过 · {count} 个接口 · {pages} 页")
+        else:
+            ports = "interface" if count == 1 else "interfaces"
+            page_label = "page" if pages == 1 else "pages"
+            fields.append(f"OK · {count} {ports} · {pages} {page_label}")
     else:
         stage = item["stage"]
         stages = {"expect": "独立清单", "version": "版本", "brief": "接口摘要", "config": "配置",
@@ -115,3 +120,81 @@ def run_suite(directory: Path, *, lang: str, as_json: bool, explain: bool = Fals
         for item in result["cases"]:
             print(_describe(item, zh, explain=explain))
     return 0 if result["ok"] else 1
+
+
+def inspect_ensp(directory: Path, *, paged: bool = False) -> dict:
+    """Require two complete VRP user-view exchanges and a configuration-free reference."""
+    case = "huawei-paged" if paged else "huawei-brief"
+    try:
+        result = replay.inspect_captures(
+            "huawei", directory / "huawei-version.txt", directory / f"{case}.txt",
+            expect=directory / "huawei-expect.json", paged_brief=paged,
+            vrp_console=True, explain=True, reader=_Inputs().read,
+        )
+        comparison = result.get("comparison") or {}
+        if result["ok"] and not (result.get("console_prompts_matched") and comparison.get("ok")
+                                 and result.get("interfaces") and result.get("skipped") == 0
+                                 and comparison.get("expected_interfaces") == result["interfaces"]):
+            result = {"ok": False, "stage": "internal", "error_code": "E9000"}
+    except Exception:  # noqa: BLE001 - Never include file names or device data from an unexpected error.
+        result = {"ok": False, "stage": "internal", "error_code": "E9000"}
+    return {"schema_version": 1, "version": __version__, "mode": "offline", "case": case, **result}
+
+
+def _ensp_hint(report: dict, zh: bool) -> str:
+    stage, reason = report["stage"], report.get("reason")
+    if report["error_code"] == "E1005":
+        files = f"huawei-version.txt  {report['case']}.txt  huawei-expect.json"
+        return (f"同一目录需有以下三个文件，每个文件均须可读、采用 UTF-8 且不超过 2 MiB。\n{files}" if zh else
+                f"Keep these three readable UTF-8 files together, each at most 2 MiB.\n{files}")
+    if stage == "expect":
+        return ("检查独立清单的型号、版本和接口字段，省略 config。" if zh else
+                "Check the reference model, version and interfaces. Omit config.")
+    if stage == "compare":
+        return ("请独立复核设备和接口记录。" if zh else "Recheck the device and interface records independently.")
+    if reason == "pagination" and stage == "brief" and report["case"] == "huawei-brief":
+        return ("保留完整分页，另存为 huawei-paged.txt 并使用 --paged-brief。" if zh else
+                "Keep every page in huawei-paged.txt and use --paged-brief.")
+    if reason == "pagination" and stage == "version":
+        return ("版本文件需要完整的单页回显，不支持分页。" if zh else
+                "The complete version response must fit on one page.")
+    if reason and "console" in reason:
+        return ("核对完整查询命令和首尾提示符，两份文件须来自同一设备。" if zh else
+                "Check both complete commands and the opening and closing prompts on the same device.")
+    if stage == "version":
+        return ("请核对完整的软件版本行和机箱型号行。" if zh else
+                "Check the complete software banner and chassis model line.")
+    if stage == "brief":
+        return ("请核对表头、统计行和各页接口记录，保留异常行。" if zh else
+                "Check the header, counters and each page of interfaces. Preserve any malformed lines.")
+    return "检查未完成，请保留脱敏样本。" if zh else "Check incomplete. Keep the sanitized files."
+
+
+def run_ensp(directory: Path, *, paged: bool = False, lang: str = "zh", as_json: bool = False) -> int:
+    report = inspect_ensp(directory, paged=paged)
+    if as_json:
+        print(json.dumps(report, sort_keys=True))
+        return 0 if report["ok"] else 1
+    zh = lang == "zh"
+    title = "华为 eNSP · 只核对本地文件，未连接设备" if zh else "Huawei eNSP · Local files only. No device connection"
+    print(f"JuiceNetCLI {__version__} · {title}")
+    summary = _describe(report, zh, explain=True)
+    if report["ok"]:
+        print(summary)
+        print("查询命令和提示符已核对，型号、版本和接口与独立清单一致。" if zh else
+              "Commands and prompts checked. Model, version and interfaces match the independent reference.")
+        if report.get("status_counts_checked"):
+            print("四项状态计数一致。" if zh else "All four status counts match.")
+        else:
+            print("未提供状态计数。" if zh else "No status counts supplied.")
+        return 0
+    print(("未通过 · " if zh else "Failed · ") + summary)
+    paths = {"version": "huawei-version.txt", "brief": report["case"] + ".txt", "expect": "huawei-expect.json"}
+    if name := paths.get(report["stage"]):
+        print(" · ".join(filter(None, (name, report.get("reason")))))
+    if report.get("skipped") is not None:
+        count, rejected = report["interfaces"], report["skipped"]
+        print(f"解析 {count} 个接口，拒绝 {rejected} 行。" if zh else
+              f"Interfaces parsed {count} · Lines rejected {rejected}")
+    print(_ensp_hint(report, zh))
+    return 1

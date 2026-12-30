@@ -2,6 +2,37 @@
 
 只检查文本能否解析时，一份少了最后一行的接口摘要也可能通过。`jncli replay --expect-file` 会把每个解析结果和实验人员独立确认的记录比对。以下示例全部使用合成数据。
 
+## 华为 eNSP 只读核对
+
+已有两份带用户视图提示符的脱敏回显和独立清单时，直接指定目录。下面三条命令都使用仓库中的合成样本。
+
+```sh
+jncli ensp-check examples/vrp-console
+jncli ensp-check examples/vrp-console --lang en
+jncli ensp-check examples/vrp-console --json
+```
+
+Windows 解压版也可以从项目根目录直接运行，无需安装依赖。
+
+```powershell
+Push-Location -LiteralPath .\src
+try {
+    py -3 -B -S -m juicenetcli ensp-check ..\examples\vrp-console
+} finally {
+    Pop-Location
+}
+```
+
+核对自己的样本时，每台设备、每次采集使用单独的目录。例如 `jncli ensp-check captures/eNSP`。只读取以下三个文件，每份最多 2 MiB。不要用同一个解析器生成独立清单。
+
+1. `huawei-version.txt` 保存从 `display version` 命令行到结束提示符的脱敏文本。
+2. `huawei-brief.txt` 保存从 `display ip interface brief` 命令行到结束提示符的脱敏文本。若分为多页，改用 `huawei-paged.txt`，并在命令末尾添加 `--paged-brief`。程序不会自动切换两种文件。
+3. `huawei-expect.json` 填写[独立核实的记录](#准备独立清单)，省略 `config`。配置片段不在这一项检查范围内。
+
+该命令启用下文的提示符和差异位置检查。文件不可读或超限时报告 E1005，清单结构错误时报告 E1003，提示符或数据行异常时报告 E4002，解析完成但与清单不同则报告 E6001。缺少清单不会退回仅解析模式。只有正文或暂时没有清单时，请用普通 `replay` 辅助排查。
+
+成功返回 0，仅表示本次文件核对通过。失败返回 1，参数错误返回 2。请将报告与本次实验记录一同保存在本地。相同的设备名可能出现在不同节点，程序不能证明文件来源、真实设备兼容性或转发效果。
+
 ## 华为控制台回显
 
 在已获准使用的 eNSP 隔离实验里，先确认节点和用户视图。保持设备状态不变，分别执行下面两次查询。每次从带尖括号的命令行复制到再次出现的独立提示符，保留原有空行、列间距、图例、统计和分页。只保存必要的脱敏文本。

@@ -106,6 +106,12 @@ def arguments() -> argparse.ArgumentParser:
     preflight.add_argument("--explain", action="store_true", help="Explain change types, risks and undo origins")
     preflight.add_argument("--lang", choices=("zh", "en"), default="zh")
     preflight.add_argument("--json", action="store_true", help="Output counts and diagnostics without input text")
+    ensp = sub.add_parser("ensp-check", help="Compare two saved Huawei console exchanges with a lab reference")
+    ensp.add_argument("directory", type=Path, help="Folder with the three sanitized Huawei lab files")
+    ensp.add_argument("--paged-brief", action="store_true",
+                      help="Use huawei-paged.txt instead of huawei-brief.txt and verify the page breaks")
+    ensp.add_argument("--lang", choices=("zh", "en"), default="zh")
+    ensp.add_argument("--json", action="store_true", help="Print the offline comparison report as JSON")
     suite = sub.add_parser("replay-suite", help="Check both vendors' plain and paged captures offline")
     suite.add_argument("directory", type=Path, help="Directory with the ten sanitized replay files")
     suite.add_argument("--json", action="store_true", help="Print a machine-readable offline report")
@@ -208,6 +214,10 @@ def main() -> int:
         if (args.action in ("simulate", "connect", "start", "practice") and not getattr(args, "file", None)
                 and hasattr(sys.stdin, "reconfigure") and not is_console(sys.stdin)):
             sys.stdin.reconfigure(encoding="utf-8-sig", errors="strict", newline=None)
+        if args.action == "ensp-check":
+            from .suite import run_ensp
+
+            return run_ensp(args.directory, paged=args.paged_brief, lang=lang, as_json=args.json)
         if args.action == "replay-suite":
             from .suite import run_suite
 

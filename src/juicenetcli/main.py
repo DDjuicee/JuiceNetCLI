@@ -116,6 +116,16 @@ def arguments() -> argparse.ArgumentParser:
                       help="Use huawei-paged.txt instead of huawei-brief.txt and verify the page breaks")
     ensp.add_argument("--lang", choices=("zh", "en"), default="zh")
     ensp.add_argument("--json", action="store_true", help="Print the offline comparison report as JSON")
+    query = sub.add_parser("ensp-query", allow_abbrev=False,
+                           help="Answer a Cisco or Huawei query from verified local Huawei captures")
+    query.add_argument("directory", type=Path, help="Folder with the three sanitized Huawei lab files")
+    query.add_argument("command", help='Quoted command, e.g. "show version" or "display ip interface brief"')
+    query.add_argument("--paged-brief", action="store_true", help="Read and verify huawei-paged.txt")
+    query.add_argument("--lang", choices=("zh", "en"), default="zh")
+    display = query.add_mutually_exclusive_group()
+    display.add_argument("--json", action="store_true", help="Print the summary without device values")
+    display.add_argument("--show-values", action="store_true",
+                         help="Reveal verified model and release or interfaces, addresses and VPNs locally")
     suite = sub.add_parser("replay-suite", help="Check both vendors' plain and paged captures offline")
     suite.add_argument("directory", type=Path, help="Directory with the ten sanitized replay files")
     suite.add_argument("--json", action="store_true", help="Print a machine-readable offline report")
@@ -226,6 +236,11 @@ def main() -> int:
             from .suite import run_ensp
 
             return run_ensp(args.directory, paged=args.paged_brief, lang=lang, as_json=args.json)
+        if args.action == "ensp-query":
+            from .ensp_query import run_query
+
+            return run_query(args.directory, args.command, paged=args.paged_brief, lang=lang,
+                             as_json=args.json, show_values=args.show_values)
         if args.action == "replay-suite":
             from .suite import run_suite
 

@@ -1,6 +1,7 @@
 """Offline checks for sanitized CLI captures. No transport, journal or raw output."""
 from bisect import bisect_left
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from .capture import (
@@ -13,11 +14,20 @@ from .capture import (
 from .errors import Error
 from .expectations import ExpectationError, compare, parse_expected
 from .model import Vendor
-from .output import review_inventory
+from .output import Row, review_inventory
 from .parser import QUERIES
 from .ssh import checked_output, config_lines, identify, unique_hostname
 
 MAX_CAPTURE_BYTES = 2 * 1024 * 1024
+
+
+@dataclass(frozen=True, repr=False)
+class VerifiedConsole:
+    """Observed values for local use only. Keep separate from shareable reports."""
+    model: str
+    os_version: str
+    vrp_software_version: str | None
+    rows: tuple[Row, ...]
 
 
 def _read_text(path: Path) -> str:
@@ -56,7 +66,8 @@ def _explain(comparison: dict, row_lines: list[int], config_positions: list[int]
 def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | None = None,
                      expect: Path | None = None, *, paged_brief: bool = False, vrp_console: bool = False,
                      explain: bool = False,
-                     reader: Callable[[Path], str] = _read_text) -> dict:
+                     reader: Callable[[Path], str] = _read_text,
+                     on_verified: Callable[[VerifiedConsole], None] | None = None) -> dict:
     """Describe parsing evidence only. No file names, addresses, hostnames or device text."""
     commands = QUERIES[vendor]
     result = {
@@ -90,8 +101,9 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
         if version_breaks is not None and version_counts is not None:
             check_version_pages(checked_version, version_breaks, version_counts)
             result["version_page_lines_checked"] = True
+        observed_software = None
         if software is not None and profile.vendor == vendor:
-            check_vrp_software_version(checked_version, software)
+            observed_software = check_vrp_software_version(checked_version, software)
             result["vrp_software_version_checked"] = True
         model_known = profile.model != "unknown"
         version_known = not profile.os_version.endswith(" unknown")
@@ -155,4 +167,6 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
                 result["failed_page"] = 1 + bisect_left(page_breaks, line)
     else:
         result["ok"] = True
+        if on_verified is not None and vrp_console and expected is not None:
+            on_verified(VerifiedConsole(profile.model, profile.os_version, observed_software, tuple(rows)))
     return result

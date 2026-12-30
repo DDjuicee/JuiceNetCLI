@@ -118,6 +118,12 @@
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
 
+### v0.42.0　分别核对产品版本和软件数字
+
+[发布和恢复](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52754416474) 的 11 项检查全部通过。Windows 各通过 511 项，Ubuntu 各通过 503 项并跳过 8 项 Windows 专用测试。[合集](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52754416474/job/163280693507) 恢复了 111 个版本并核对 11,126 个文件，含 4 个合集根文件。[Windows 版本选择器](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52754416474/job/163280693579) 逐版通过。
+
+在 Windows 本机对照两个相邻发布 wheel，没有使用新字段时，5,560 组既有合成输入的识别或回放结果保持一致。另对 90 种分页布局执行 4,819 次合成核对，覆盖了 4,272 处预设位置。所有错误检查使用独立副本。
+
 ### v0.41.0　分页回放与安装包长测
 
 [发布与恢复](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52742130327)的 11 项检查全部通过。Windows 各通过 504 项，Ubuntu 各通过 496 项并跳过 8 项 Windows 专用测试。合集恢复核对了 110 个标签和 11,003 个文件。

@@ -44,6 +44,28 @@ examples/vrp-console
 
 文件重定向或管道输入时必须写出摘要类型和目录。缺少任一行、类型无效、目录为空或引号不成对时，程序报告 E1003 和输入行号，返回 1。读取或比对失败也会返回 1。需要 JSON 报告时使用下方的命令行入口。
 
+### 用命令查询已核对的记录
+
+`jncli ensp-query 目录 "命令"` 接受下表中的完整命令。请加引号，允许大小写变化及多个空格或制表符。命令只能有一行，最多 1024 个 ASCII 字符。输入先由用户视图语法解析成查询意图，再按华为驱动映射。程序读取保存的查询回显，不向设备发送命令。
+
+| 输入 | 要核对的华为查询 | 本机显示字段值时的结果 |
+| --- | --- | --- |
+| `show version` 或 `display version` | `display version` | 华为型号和 VRP 版本。清单另有 `vrp_software_version` 时再列出已核对的软件数字 |
+| `show ip interface brief` | `display ip interface brief` | 使用 IP-Address 和 Status 标题，省略掩码，保留 VRP 状态标记和原有 VPN 列 |
+| `display ip interface brief` | `display ip interface brief` | 保留 IP Address/Mask、Physical、Protocol 和原有 VPN 列 |
+
+```sh
+jncli ensp-query examples/vrp-console "show ip interface brief"
+jncli ensp-query examples/vrp-console "display ip interface brief" --show-values --lang en
+jncli ensp-query examples/vrp-version-pages "show version" --json
+```
+
+每条命令都核对完整的版本回显、IP 摘要和独立清单。摘要有分页时，即使查询版本，也要加 `--paged-brief`。版本分页仍由清单中的 `version_page_lines` 指定。保留回显中的接口顺序，不会按清单重新排列。任一环节失败时，没有可显示的字段值。采集时间、设备来源和当前状态需要另行确认。
+
+- 默认只看摘要。接口查询按解析出的记录计算 Physical 和 Protocol 的 UP/DOWN 数，保留 `^down`、`!down`、`*down` 和 `up(s)` 等原标记。没有原始统计行时会注明计数来自接口记录。
+- `--json` 使用 `ensp-check` 的报告，加上 `input_syntax`、`query`、`command` 和 `mapped_command`。成功的接口查询还有 `status_counts`。只有 `status_counts_checked` 为真才表示核对过四项原始计数。命令无效时在读文件前返回 `query` 阶段的 E1003，其他失败沿用核对阶段和位置。
+- `--show-values` 与 `--json` 互斥。只在可信的本机窗口和脱敏记录上显示字段值。不要重定向到共享日志。字段包含不适合直接打印的字符或非 ASCII 内容时，停止显示整张表。用默认摘要核对这些记录。
+
 ### 从命令行指定目录
 
 已有两份带用户视图提示符的脱敏回显和独立清单时，直接指定目录。下面三条命令都使用仓库中的合成样本。

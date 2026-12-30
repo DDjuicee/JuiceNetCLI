@@ -165,21 +165,32 @@ def run_suite(directory: Path, *, lang: str, as_json: bool, explain: bool = Fals
 
 def inspect_ensp(directory: Path, *, paged: bool = False) -> dict:
     """Require two complete VRP user-view exchanges and a configuration-free reference."""
+    report, _ = load_ensp(directory, paged=paged)
+    return report
+
+
+def load_ensp(directory: Path, *, paged: bool = False) -> tuple[dict, replay.VerifiedConsole | None]:
+    """Check once and keep the corresponding observed values out of the public report."""
     case = "huawei-paged" if paged else "huawei-brief"
+    header = {"schema_version": 1, "version": __version__, "mode": "offline", "case": case}
+    observed: list[replay.VerifiedConsole] = []
     try:
+        if str(directory).replace("\\", "/").startswith("//") or directory.is_symlink():
+            return {**header, "ok": False, "stage": "expect", "error_code": "E1005"}, None
         result = replay.inspect_captures(
             "huawei", directory / "huawei-version.txt", directory / f"{case}.txt",
             expect=directory / "huawei-expect.json", paged_brief=paged,
-            vrp_console=True, explain=True, reader=_Inputs().read,
+            vrp_console=True, explain=True, reader=_Inputs().read, on_verified=observed.append,
         )
         comparison = result.get("comparison") or {}
         if result["ok"] and not (result.get("console_prompts_matched") and comparison.get("ok")
                                  and result.get("interfaces") and result.get("skipped") == 0
+                                 and len(observed) == 1 and len(observed[0].rows) == result["interfaces"]
                                  and comparison.get("expected_interfaces") == result["interfaces"]):
             result = {"ok": False, "stage": "internal", "error_code": "E9000"}
     except Exception:  # noqa: BLE001 - Never include file names or device data from an unexpected error.
         result = {"ok": False, "stage": "internal", "error_code": "E9000"}
-    return {"schema_version": 1, "version": __version__, "mode": "offline", "case": case, **result}
+    return {**header, **result}, observed[0] if result["ok"] else None
 
 
 def _ensp_hint(report: dict, zh: bool) -> str:
@@ -231,9 +242,8 @@ def run_ensp(directory: Path, *, paged: bool = False, lang: str = "zh", as_json:
     zh = lang == "zh"
     title = "华为 eNSP · 只核对本地文件，未连接设备" if zh else "Huawei eNSP · Local files only. No device connection"
     print(f"JuiceNetCLI {__version__} · {title}")
-    summary = _describe(report, zh, explain=True)
     if report["ok"]:
-        print(summary)
+        print(_describe(report, zh, explain=True))
         print("查询命令和提示符已核对，型号、版本和接口与独立清单一致。" if zh else
               "Commands and prompts checked. Model, version and interfaces match the independent reference.")
         if report.get("status_counts_checked"):
@@ -241,7 +251,11 @@ def run_ensp(directory: Path, *, paged: bool = False, lang: str = "zh", as_json:
         else:
             print("未提供状态计数。" if zh else "No status counts supplied.")
         return 0
-    print(("未通过 · " if zh else "Failed · ") + summary)
+    return print_ensp_error(report, zh)
+
+
+def print_ensp_error(report: dict, zh: bool) -> int:
+    print(("未通过 · " if zh else "Failed · ") + _describe(report, zh, explain=True))
     paths = {"version": "huawei-version.txt", "brief": report["case"] + ".txt", "expect": "huawei-expect.json"}
     if name := paths.get(report["stage"]):
         print(" · ".join(filter(None, (name, report.get("reason")))))

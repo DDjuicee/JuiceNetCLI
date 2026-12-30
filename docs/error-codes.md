@@ -38,6 +38,7 @@
 
 - `replay --paged-brief` 缺少独立清单时返回 E1003，`stage` 为 `expect`。分页格式异常时返回 E4002，`reason` 可能为 `missing_page_break`、`empty_page`、`missing_header` 或 `inconsistent_header`。`line` 指向原文件中发现问题的行，从 1 开始。整页缺失但格式仍正确时，检查 `compare` 阶段的 E6001 和 `comparison.missing`。
 - `replay --vrp-console` 的 E4002 可用 `reason` 区分首行命令有误（`invalid_console_command`）、结束提示符缺失（`missing_console_prompt`）、提示符不一致（`console_prompt_mismatch`）和夹杂其他提示符（`unexpected_console_prompt`）。请按 `stage` 选择文件，再核对原始行号。
+- [离线查询](replay.md#用命令查询已核对的记录) 的 `query` 阶段 E1003 表示不在四条完整查询中。请给命令加引号，勿用缩写、管道或多行输入。核对成功后仅在显示字段值时出现的 E4002 表示无法安全打印该组字段。可先去掉 `--show-values` 核对摘要。
 - [软件数字核对](replay.md#分别核对两个版本号)遇到非点分字符串时，`expect` 阶段返回 E1003。`version` 阶段的 E4002 可表示软件行缺失、重复或格式无效，分别对应 `missing_vrp_software_line`、`duplicate_vrp_software_line`、`invalid_vrp_software_line`。缺少软件行时指向首条可识别的 VRP 标识。E6001 的 `vrp_software_version_mismatch` 表示该行数字与清单不同。
 - [版本分页](replay.md#版本回显有多页时)在 `version` 阶段单独检查。E4002 可表示首屏未找到 VRP 标识（`missing_version_header`）、重复页面（`duplicate_version_page`）、空页或被遮盖的行。E6001 的 `version_page_count_mismatch`、`version_page_length_mismatch` 分别表示页数与某一页的非空正文行数和独立记录不符。此时尚未读取接口摘要。
 - `pagination` 表示仍有待处理的分页提示，`truncated` 表示内容被截断，`invalid_terminal_data` 表示存在损坏字符或不支持的终端控制符。请重新采集完整回显。若 SSH 在等待翻页时超时，返回 E2001。

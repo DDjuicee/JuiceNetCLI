@@ -1,5 +1,6 @@
 """Normalized IP brief output and explicitly synthetic device views."""
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from ipaddress import IPv4Interface
 
@@ -44,6 +45,15 @@ class Inventory:
     count_error: CaptureError | None = None
 
 
+def vrp_status_counts(rows: Sequence[Row]) -> dict[str, dict[str, int]]:
+    """Group the original physical and protocol variants without changing any row."""
+    return {
+        field: {status: sum(getattr(row, field).lower().lstrip("*^!").startswith(status) for row in rows)
+                for status in ("up", "down")}
+        for field in ("physical", "protocol")
+    }
+
+
 def _count_error(counts: list[tuple[int, str]], rows: list[Row], header_seen: bool) -> CaptureError | None:
     """Compare each reported VRP counter with all rows, keeping the original status flags."""
     declared = {}
@@ -60,10 +70,9 @@ def _count_error(counts: list[tuple[int, str]], rows: list[Row], header_seen: bo
         return CaptureError("incomplete_status_counts", counts[0][0])
     if not header_seen:
         return CaptureError("missing_header", counts[0][0])
+    actual = vrp_status_counts(rows)
     for (field, status), (number, expected) in declared.items():
-        # Count validated DOWN variants together, keeping the original marker for comparison.
-        actual = sum(getattr(row, field).lower().lstrip("*^!").startswith(status) for row in rows)
-        if actual != expected:
+        if actual[field][status] != expected:
             return CaptureError("status_count_mismatch", number)
     return None
 
@@ -250,7 +259,7 @@ def parse_brief(raw: str, vendor: Vendor) -> list[Row]:
     return parse_inventory(raw, vendor)[0]
 
 
-def brief(rows: list[Row], syntax: Vendor) -> str:
+def brief(rows: Sequence[Row], syntax: Vendor) -> str:
     c = syntax == "cisco"
     header = f"{'Interface':<28} {'IP-Address' if c else 'IP Address/Mask':<22} {'Status' if c else 'Physical':<22} Protocol"
     show_vpn = any(row.vpn is not None for row in rows)

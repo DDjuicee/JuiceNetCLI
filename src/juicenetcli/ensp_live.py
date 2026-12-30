@@ -16,8 +16,8 @@ from .interface_changes import InterfaceChanges
 from .model import Vendor
 from .output import brief, display_brief, review_inventory
 from .parser import (
-    CHANGE_COMMANDS,
     QUERIES,
+    SNAPSHOT_COMMANDS,
     console_ip_port,
     console_offers,
     parse_console_query,
@@ -226,7 +226,7 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool, changes: I
                         print(f"脚本第 {n} 行" if zh else f"Script line {n}", file=sys.stderr)
                         raise Error("E1002", "eNSP · input after exit")
             return
-        if tty and changes is not None and line.strip().lower() in CHANGE_COMMANDS:
+        if tty and changes is not None and line.strip().lower() in SNAPSHOT_COMMANDS:
             print(changes.command(line.strip().lower(), zh, syntax=syntax))
             continue
         if tty and line.strip() in ("", "?"):
@@ -239,6 +239,8 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool, changes: I
                 else:
                     print("display ip interface <type><number>")
             print("接口摘要本地筛选" if zh else "Local interface filter", " | include down  /  | exclude unassigned")
+            print(":stats 统计最近一次完整摘要，不重新查询" if zh else
+                  ":stats counts the latest full summary without a new query.")
             print(":changes 比较完整摘要 · :changes clear 清除对比记录" if zh else
                   ":changes compares full summaries. :changes clear forgets all comparisons.")
             print(":changes pin 固定最近一次摘要 · :changes unpin 恢复相邻对比" if zh else

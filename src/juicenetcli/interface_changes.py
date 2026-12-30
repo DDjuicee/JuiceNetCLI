@@ -2,7 +2,7 @@
 from collections.abc import Sequence
 
 from .model import Vendor
-from .output import Row
+from .output import Row, ip_statistics
 
 _LIMIT = 20
 
@@ -27,6 +27,8 @@ class InterfaceChanges:
 
     def command(self, line: str, zh: bool, *, syntax: Vendor | None = None,
                 in_config: bool = False, simulated: bool = False) -> str:
+        if line == ":stats":
+            return self._statistics(zh, simulated)
         if line == ":changes pin":
             if self._pinned is not None:
                 return ("已有固定基准。请先用 :changes unpin 解除。" if zh else
@@ -35,7 +37,8 @@ class InterfaceChanges:
                 return "请先查询完整 IP 接口摘要。" if zh else "Read the full IP interface summary first."
             self._pinned = self._current
             count = len(self._pinned)
-            text = f"已固定 {count} 条接口记录作为基准。" if zh else f"Pinned {count} interface records."
+            noun = "record" if count == 1 else "records"
+            text = f"已固定 {count} 条接口记录作为基准。" if zh else f"Pinned {count} interface {noun}."
             return ("SIM · " if simulated else "") + text
         if line == ":changes unpin":
             if self._pinned is None:
@@ -43,6 +46,30 @@ class InterfaceChanges:
             self._pinned = None
             return "已解除固定，恢复相邻两次对比。" if zh else "Unpinned. Comparing adjacent readings."
         return self.report(zh, reset=line == ":changes clear", syntax=syntax, in_config=in_config, simulated=simulated)
+
+    def _statistics(self, zh: bool, simulated: bool) -> str:
+        """Describe only the latest complete read, independently of the comparison baseline."""
+        rows = list(self._current.values())
+        if not rows:
+            return "请先查询 IP 接口摘要。" if zh else "Read the IP interface summary first."
+        noun = "interface" if len(rows) == 1 else "interfaces"
+        heading = (f"[最近一次 IP 摘要 · 筛选前] {len(rows)} 个接口" if zh else
+                   f"[Last IP summary · before filtering] {len(rows)} {noun}")
+        if simulated:
+            disabled = sum(row.physical == "admin down" for row in rows)
+            enabled = len(rows) - disabled
+            admin = (f"管理启用 {enabled} · 管理关闭 {disabled} · 链路状态未知" if zh else
+                     f"Enabled {enabled} · Disabled {disabled} · Link state unknown")
+            return "SIM · " + heading + "\n" + admin
+        stats = ip_statistics(rows)
+        names = ("物理", "协议", "管理关闭", "未分配地址") if zh else (
+            "Physical", "Protocol", "Admin down", "Unassigned")
+        lines = [heading]
+        for name, key in zip(names, ("physical", "protocol")):
+            pair = stats[key]
+            lines.append(f"{name} · up {pair['up']} · down {pair['down']}")
+        lines.append(f"{names[2]} {stats['admin_down']} · {names[3]} {stats['unassigned']}")
+        return "\n".join(lines)
 
     def report(self, zh: bool, *, reset: bool = False, syntax: Vendor | None = None,
                in_config: bool = False, simulated: bool = False) -> str:

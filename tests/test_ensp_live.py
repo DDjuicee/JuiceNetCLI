@@ -259,6 +259,28 @@ class LiveConsoleTests(unittest.TestCase):
         self.assertEqual(broken["results"], [])
         self.assertNotIn("device", broken)
 
+    def test_local_stats_never_read_or_print_interface_values_and_ignore_the_filter(self):
+        from juicenetcli.parser import console_offers
+        self.assertEqual(console_offers(":sta", None), [":stats"])
+        peer = Peer(initial=PROMPT, fragment=True)
+        out = self.cli(tty=True, peer=peer, stdin=(
+            ":stats\ndis ip int br | inc NEVER\n:stats\n:stats\n:changes clear\n:stats\n:exit\n"))
+        self.assertEqual(peer.sent, [VERSION, BRIEF])
+        self.assertEqual(out.count("请先查询 IP 接口摘要"), 2)
+        self.assertEqual(out.count("[最近一次 IP 摘要 · 筛选前] 2 个接口"), 2)
+        self.assertEqual(out.count("物理 · up 1 · down 1"), 2)
+        self.assertEqual(out.count("协议 · up 1 · down 1"), 2)
+        self.assertEqual(out.count("管理关闭 1 · 未分配地址 1"), 2)
+        for marker in ("Vlanif10", "192.0.2.", "NULL0", "EXAMPLE"):
+            self.assertNotIn(marker, out)
+
+    def test_local_stats_need_a_terminal_and_cannot_open_the_console(self):
+        out = self.cli(tty=True, stdin="?\n:stats\n:exit\n", open_peer=False, extra=("--lang", "en"))
+        self.assertIn(":stats counts the latest full summary", out)
+        self.assertIn("Read the IP interface summary first", out)
+        self.assertIn("E1003", self.cli(":stats", open_peer=False, status=1))
+        self.assertIn("E1003", self.cli(stdin=":stats\n", open_peer=False, status=1))
+
     def test_specific_port_status_queries_remain_outside_the_live_console(self):
         for query in ("sh int Gi0/0/7", "display interface GigabitEthernet 0/0/7"):
             with self.subTest(query=query):
@@ -458,9 +480,9 @@ class LiveConsoleTests(unittest.TestCase):
         from juicenetcli.parser import console_offers
 
         cases = [
-            ("", None, [":changes", ":exit", "display", "show"]),
-            ("", "cisco", [":changes", ":exit", "show"]),
-            (" ", "huawei", [":changes", ":exit", "display"]),
+            ("", None, [":changes", ":exit", ":stats", "display", "show"]),
+            ("", "cisco", [":changes", ":exit", ":stats", "show"]),
+            (" ", "huawei", [":changes", ":exit", ":stats", "display"]),
             (":ch", None, [":changes"]), (":changes c", None, [":changes clear"]),
             ("   :e", None, [":exit"]), ("S", None, ["show"]),
             ("sh ", "cisco", ["ip", "version"]), ("Dis\tI", "huawei", ["ip"]),

@@ -2309,6 +2309,60 @@ class DirectedSSHTests(unittest.TestCase):
                 journal.assert_not_called()
                 sock.assert_not_called()
 
+    def test_local_stats_use_last_full_ip_read_even_for_filtered_or_pinned_commands(self):
+        t = DirectedTransport("huawei")
+        s = Session(Remote(t, target="huawei"), "cisco")
+        self.addCleanup(s.journal.close)
+        before = sample("huawei", "brief")
+        after = before.replace("*down", "up").replace("198.51.100.1/24", "unassigned")
+        with patch.object(t, "query", side_effect=[before, after]) as wire:
+            self.assertIn(":stats", s.complete(":sta"))
+            self.assertIn(":stats", s.run(":help"))
+            self.assertIn("请先查询", s.run(":stats"))
+            s.run("sh ip int br | inc ABSENT")
+            s.run(":changes pin")
+            self.assertIn("管理关闭 1 · 未分配地址 1", s.run(":stats"))
+            s.run("sh ip int Gi0/0/1 br")
+            stats = s.run(":stats")
+            self.assertEqual(stats, "[最近一次 IP 摘要 · 筛选前] 2 个接口\n物理 · up 2 · down 0\n"
+                                    "协议 · up 1 · down 1\n管理关闭 0 · 未分配地址 2")
+            self.assertEqual(stats, s.run(":stats"))
+            self.assertIn("固定基准", s.run(":changes"))
+            s.run(":changes clear")
+            self.assertIn("请先查询", s.run(":stats"))
+            self.assertEqual(wire.call_count, 2)
+
+    def test_local_stats_count_ios_admin_and_clear_on_invalid_reads_and_disconnects(self):
+        t = DirectedTransport("cisco")
+        s = Session(Remote(t, target="cisco"), "huawei", lang="en")
+        self.addCleanup(s.journal.close)
+        s.run("dis ip int br")
+        self.assertEqual(s.run(":stats"), "[Last IP summary · before filtering] 2 interfaces\n"
+                         "Physical · up 1 · down 1\nProtocol · up 1 · down 1\nAdmin down 1 · Unassigned 1")
+        with patch.object(t, "query", return_value="unsupported"):
+            s.run("dis ip int br")
+        self.assertIn("summary first", s.run(":stats"))
+        s.run("dis ip int br")
+        t.fail = "E2006"
+        with self.assertRaisesRegex(Error, "E2006"):
+            s.run("dis ver")
+        self.assertNotIn(":stats", s.complete(":sta"))
+        t.fail = None
+        s.run(":reconnect")
+        self.assertIn("summary first", s.run(":stats"))
+
+    def test_local_stats_simulation_does_not_invent_link_status(self):
+        for target, syntax, cmd, lang in (("cisco", "huawei", "dis ip int br", "en"),
+                                          ("huawei", "cisco", "sh ip int br", "zh")):
+            sim = Session(Simulator(target), syntax, lang=lang)
+            self.addCleanup(sim.journal.close)
+            sim.run(cmd)
+            stats = sim.run(":stats")
+            self.assertIn("SIM", stats)
+            self.assertIn("Link state unknown" if lang == "en" else "链路状态未知", stats)
+            self.assertNotIn("Protocol", stats)
+            self.assertNotIn("物理", stats)
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

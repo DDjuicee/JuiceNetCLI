@@ -109,6 +109,8 @@ dis ip int br | inc down
 
 批量查询只需知道有多少个接口处于各状态时，运行 `jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "sh ip int br" --stats-only`。程序输出一行 JSON，`results[0].physical.down` 包括管理关闭的接口，`admin_down` 单独列出其中的管理关闭数量。只在 `ok=true` 时读取这些数字。详见[只取接口计数](../README.md#只取接口计数)。
 
+交互中可输入 `:stats` 显示最近一次 IP 接口摘要的整表统计。它使用筛选前的记录，无需连接或刷新。要看最新状态，请重新执行一次 `sh ip int br` 或 `dis ip int br`。`:changes clear` 同时清除统计依据。
+
 ## 在本地筛选接口
 
 查询时会按当前终端宽度排列接口列。显示不下的行按接口逐项列出，长字段不省略。改变窗口大小后再查即可重新排版。

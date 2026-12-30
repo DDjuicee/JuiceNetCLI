@@ -31,7 +31,16 @@ jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "show version" -c "show 
 
 省略 `--syntax` 时，也可以直接输入上表的华为原生命令。`display ip interface brief` 保留掩码。用 `--syntax huawei` 可限定华为语法。不会生成不存在的 IOS 版本或 OK?、Method 字段。首次直接查询接口前，会先用 `display version` 核对机型。重复查询会重新读设备，已有记录和内置模拟器均不参与。
 
-标准输入按行处理，命令有误时报告行号并停止。命令只允许完整拼写，允许大小写与空格、制表符变化。管道、配置命令、特权操作和任意命令透传均不支持。外部真实设备请使用 [OpenSSH 只读入口](../README.md)，连接 Cisco 设备时用 `--syntax huawei`。
+## 常用短命令
+
+| 查询 | Cisco 输入 | 华为输入 | 发给模拟节点 |
+| --- | --- | --- | --- |
+| 版本 | `sh ver` | `dis ver` | `display version` |
+| IP 接口摘要 | `sh ip int br` | `dis ip int br` | `display ip interface brief` |
+
+交互输入、标准输入和 `-c` 都接受上述写法。程序会显示完整命令。输入 `?` 可查看当前语法的例子。每个词都从头缩写，最短分别为 `sh` 或 `dis`、`ve`、`ip`、`int`、`b`。例如 `show ip int b` 可用，`sh v`、`dis v` 和 `sh ip int` 会被拒绝。允许大小写与空格、制表符变化。离线 `ensp-query` 和保存的控制台记录仍需使用完整命令。
+
+标准输入按行处理，命令有误时报告行号并停止。管道、配置命令、特权操作和任意命令透传均不支持。外部真实设备请使用 [OpenSSH 只读入口](../README.md)，操作 Cisco 设备时用 `--target cisco` 即可默认输入华为命令。
 
 ## 连接失败时
 

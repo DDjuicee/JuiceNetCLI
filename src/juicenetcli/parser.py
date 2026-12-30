@@ -19,19 +19,31 @@ QUERIES = {
 }
 
 
-def parse_console_query(line: str) -> tuple[Vendor, str] | None:
-    """Only complete ASCII commands in the user view. Never forward the input."""
+def parse_console_query(line: str, *, allow_short: bool = False) -> tuple[Vendor, str] | None:
+    """Accept two ASCII user-view queries. Only the live console opts into short forms."""
     if not re.fullmatch(r"[\t -~]{1,1024}", line):
         return None
     command = " ".join(line.lower().split())
-    syntax: Vendor = "cisco" if command.startswith("show ") else "huawei"
+    syntax: Vendor = "cisco" if command.startswith("sh") else "huawei"
     try:
         intent = parse(line, Context(syntax))
     except Error:
         return None
-    if (intent.action != "query" or intent.resource not in ("version", "brief")
-            or command != QUERIES[syntax][intent.resource]):
+    if intent.action != "query" or intent.resource not in ("version", "brief"):
         return None
+    full = QUERIES[syntax][intent.resource]
+    if command != full:
+        if not allow_short:
+            return None
+        # Keep a conservative minimum even if the current grammar has only one match.
+        verb = "sh" if syntax == "cisco" else "dis"
+        minimum = (verb, "ve") if intent.resource == "version" else (verb, "ip", "int", "b")
+        words = command.split()
+        if len(words) != len(minimum) or not all(
+            token.startswith(prefix) and complete.startswith(token)
+            for token, prefix, complete in zip(words, minimum, full.split(), strict=True)
+        ):
+            return None
     return syntax, intent.resource
 
 

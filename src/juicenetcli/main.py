@@ -113,7 +113,8 @@ def arguments() -> argparse.ArgumentParser:
     live.add_argument("--syntax", choices=("cisco", "huawei"), action=_SingleOption,
                       help="Restrict input to one syntax. The default accepts either syntax")
     live.add_argument("-c", "--command", action="append",
-                      help="Repeatable version or IP interface summary query. Omit for interactive input")
+                      help='Repeatable version or IP summary query, e.g. "sh ver" or "sh ip int br". '
+                           'Omit for interactive input')
     live.add_argument("--lang", choices=("zh", "en"), default="zh")
     topology = sub.add_parser("ensp-topology", help="Inspect nodes and wired links in a local eNSP project")
     topology.add_argument("file", type=Path, help="Local .topo file, read without opening eNSP")

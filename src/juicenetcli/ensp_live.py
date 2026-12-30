@@ -155,7 +155,7 @@ def _run(sock: socket.socket, model: str, queries, zh: bool) -> None:
 
 
 def _query(line: str, syntax: Vendor | None) -> tuple[Vendor, str]:
-    query = parse_console_query(line)
+    query = parse_console_query(line, allow_short=True)
     if not query or (syntax is not None and query[0] != syntax):
         raise Error("E1003", "eNSP · show/display version | show/display ip interface brief")
     return query
@@ -182,7 +182,9 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool):
             return
         if tty and line.strip() in ("", "?"):
             for vendor in (syntax,) if syntax else ("cisco", "huawei"):
-                print(QUERIES[vendor]["version"], " / ", QUERIES[vendor]["brief"])
+                verb = "sh" if vendor == "cisco" else "dis"
+                print(f'{QUERIES[vendor]["version"]} ({verb} ver)')
+                print(f'{QUERIES[vendor]["brief"]} ({verb} ip int br)')
             continue
         try:
             query = _query(line, syntax)

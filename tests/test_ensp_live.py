@@ -7,12 +7,14 @@ import tempfile
 import unittest
 from collections import deque
 from contextlib import redirect_stderr, redirect_stdout
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
 from juicenetcli import ensp_windows
 from juicenetcli.errors import Error
 from juicenetcli.main import main
+from juicenetcli.parser import parse_console_query
 
 SAMPLE = Path(__file__).parents[1] / "examples" / "vrp-console"
 PROMPT = b"<EXAMPLE-SW>"
@@ -147,8 +149,64 @@ class LiveConsoleTests(unittest.TestCase):
         self.assertEqual(output.count("NULL0"), 2)
         self.assertEqual(output.count("192.0.2.10/24"), 1)
 
+    def test_cisco_short_forms_send_full_commands_and_render_the_cisco_table(self):
+        peer = Peer(fragment=True)
+        out = self.cli(" Sh\tVER ", "sh ip int br", extra=("--syntax", "cisco"), peer=peer)
+        self.assertEqual(peer.sent, [b"\r\n", VERSION, BRIEF])
+        self.assertIn("show version  →  display version", out)
+        self.assertIn("show ip interface brief  →  display ip interface brief", out)
+        self.assertIn("IP-Address", out)
+        self.assertNotIn("192.0.2.10/24", out)
+
+    def test_huawei_short_forms_preserve_the_mask_and_probe_before_a_first_brief(self):
+        peer = Peer(initial=PROMPT)
+        out = self.cli(peer=peer, stdin="Dis IP int B\ndisp ver\nquit\n", extra=("--syntax", "huawei"))
+        self.assertEqual(peer.sent, [VERSION, BRIEF, VERSION])
+        self.assertIn("192.0.2.10/24", out)
+        self.assertNotIn("→", out)
+
+    def test_auto_syntax_supports_mixed_abbreviations_without_changing_vendor(self):
+        peer = Peer(initial=PROMPT)
+        out = self.cli(peer=peer, tty=True, stdin="sh ve\ndis ip int bri\nsho ip interf b\nexit\n")
+        self.assertEqual(peer.sent, [VERSION, BRIEF, BRIEF])
+        self.assertEqual(out.count("192.0.2.10/24"), 1)
+        self.assertEqual(out.count("NULL0"), 2)
+
+    def test_short_form_help_obeys_the_selected_syntax_without_a_connection(self):
+        for vendor, yes, no in (("cisco", "sh ip int br", "dis ip int br"),
+                                ("huawei", "dis ip int br", "sh ip int br")):
+            out = self.cli(tty=True, stdin="?\n:exit\n", extra=("--syntax", vendor), open_peer=False)
+            self.assertIn(yes, out)
+            self.assertNotIn(no, out)
+
+    def test_short_forms_cannot_cross_an_explicit_input_syntax(self):
+        for syntax, bad in (("cisco", "dis ver"), ("huawei", "sh ip int br")):
+            out = self.cli(bad, extra=("--syntax", syntax), status=1, open_peer=False)
+            self.assertIn("E1003", out)
+
+    def test_short_script_rejects_ambiguous_input_without_sending_or_resuming(self):
+        peer = Peer(initial=PROMPT)
+        out = self.cli(stdin="sh ver\nsh v\nsh ip int br\n", peer=peer, status=1, extra=("--lang", "en"))
+        self.assertEqual(peer.sent, [VERSION])
+        self.assertIn("Script line 2", out)
+        self.assertIn("E1003", out)
+
+    def test_all_supported_prefixes_are_live_only_and_keep_the_same_intent(self):
+        for syntax, verb, size in (("cisco", "show", 2), ("huawei", "display", 3)):
+            for key, tail, minimum in (("version", "version", (2,)), ("brief", "ip interface brief", (2, 3, 1))):
+                full = f"{verb} {tail}"
+                forms = [[word[:n] for n in range(low, len(word) + 1)]
+                         for word, low in zip(full.split(), (size, *minimum), strict=True)]
+                for parts in product(*forms):
+                    command = " ".join(parts)
+                    self.assertEqual(parse_console_query(command, allow_short=True), (syntax, key), command)
+                    expected = (syntax, key) if command == full else None
+                    self.assertEqual(parse_console_query(command), expected, command)
+
     def test_whole_argument_list_is_checked_before_opening_any_socket(self):
-        for bad in ("sh ver", "display vlan", "display current-configuration", "show running-config", "enable",
+        for bad in ("sh v", "dis v", "s ver", "di ver", "sh i int br", "sh ip in br", "dis ip int",
+                    "sh ver extra", "sh ip int br | i up", "dis ver;dis vlan", "sh ver\rdis ver", "sh ip int b\u200b",
+                    "sh vlan", "sh run", "dis cur", "display vlan", "display current-configuration", "show running-config", "enable",
                     "system-view", "configure terminal", "undo shutdown", "show version | private-value",
                     "show version\nsystem-view", "password private-value", "show ip route", "show version\x00",
                     "show\u00a0version", "", " " * 1025 + "show version"):

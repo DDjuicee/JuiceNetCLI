@@ -1,5 +1,10 @@
 # JuiceNetCLI 变更记录
 
+## 0.46.0 · 在 eNSP 实时控制台使用常用短命令
+
+- 输入 `sh ver`、`sh ip int br`、`dis ver` 或 `dis ip int br`，即可查询版本或接口。交互终端输入 `?` 能看到当前语法的例子。
+- 只把已确认的查询转换为两条固定的 VRP 命令。离线查询和采集回显保留完整拼写要求。
+
 ## 0.45.0 · 指定目标厂商后直接使用另一家的命令
 
 - `jncli connect HOST --target huawei` 默认接受 Cisco IOS 语法，`--target cisco` 默认接受华为 VRP 语法。仍可用 `--syntax` 显式指定输入，或在会话中切换。

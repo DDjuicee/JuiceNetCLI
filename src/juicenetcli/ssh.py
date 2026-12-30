@@ -326,11 +326,31 @@ class Remote:
     simulation = False
     view = "SSH exec / read-only"
 
-    def __init__(self, transport: Transport, *, expected: Identity | None = None):
+    def __init__(self, transport: Transport, *, expected: Identity | None = None,
+                 target: Vendor | None = None):
         self.transport = transport
         self.destination = getattr(transport, "destination", transport.host)
         self.connected = True
-        if expected is None:
+        self._target = target
+        if target is not None and target not in QUERIES:
+            raise Error("E1003", "SSH target")
+        if expected is not None:
+            # Resume with the same target and syntax. Never try the other vendor.
+            if target is not None and target != expected[0]:
+                raise Error("E2005")
+            text = transport.query(QUERIES[expected[0]]["version"])
+            self.profile = _same_device(text, expected)
+        elif target is not None:
+            # A rejected command or an incomplete response must never switch target languages.
+            text = transport.query(QUERIES[target]["version"])
+            try:
+                self.profile = identify(text)
+            except Error as exc:
+                raise Error("E2005") from exc
+            if (self.profile.vendor != target or self.profile.model == "unknown"
+                    or self.profile.os_version.endswith(" unknown")):
+                raise Error("E2005")
+        else:
             for probe in ("show version", "display version"):
                 try:
                     self.profile = identify(transport.query(probe))
@@ -341,14 +361,13 @@ class Remote:
                 except Error as exc:
                     if exc.d.error_code not in ("E3003", "E4002", "E5002") or probe == "display version":
                         raise
-        else:
-            # A resume must use the original target and syntax. Never try the other vendor.
-            text = transport.query(QUERIES[expected[0]]["version"])
-            self.profile = _same_device(text, expected)
         self._identity: Identity = (self.profile.vendor, self.profile.model, self.profile.os_version)
         self.state = State(transport.host)
         self.brief_rows: list[Row] = []
         self.inventory_warning = ""
+        if target is not None:
+            # Targeted sessions do not silently request the interface table or running configuration.
+            return
         for key in ("brief", "config"):
             try:
                 self.read(key)
@@ -372,7 +391,7 @@ class Remote:
         if self.connected:
             raise Error("E1002")
         # A failed probe must not publish half of a new snapshot to the old session.
-        return Remote(self.transport, expected=self._identity)
+        return Remote(self.transport, expected=self._identity, target=self._target)
 
     def read(self, key: str) -> str:
         if not self.connected:

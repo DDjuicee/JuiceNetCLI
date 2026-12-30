@@ -1,5 +1,10 @@
 # JuiceNetCLI 变更记录
 
+## 0.45.0 · 指定目标厂商后直接使用另一家的命令
+
+- `jncli connect HOST --target huawei` 默认接受 Cisco IOS 语法，`--target cisco` 默认接受华为 VRP 语法。仍可用 `--syntax` 显式指定输入，或在会话中切换。
+- 指定目标后只发送该厂商的版本查询。初次连接和手动重连均不主动读取接口摘要或当前配置。厂商不符、型号或版本不明时停止，不尝试另一厂商的命令。保持 OpenSSH 主机密钥检查、公钥认证和只读边界。
+
 ## 0.44.0 · 用 Cisco 命令实时查询本机华为 eNSP 节点
 
 - Windows 新增 `ensp-connect`。指定已打开的本机工程与节点名，输入 `show version` 或 `show ip interface brief`，程序实时发送对应的 VRP 命令，并按输入语法显示结果。可连续交互，或多次使用 `-c`。

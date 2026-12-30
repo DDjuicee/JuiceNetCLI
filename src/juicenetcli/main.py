@@ -161,6 +161,8 @@ def arguments() -> argparse.ArgumentParser:
     sim.add_argument("--manual", action="store_true", help="Confirm every change")
     ssh = sub.add_parser("connect", help="Authorized OpenSSH read-only connection")
     ssh.add_argument("host")
+    ssh.add_argument("--target", choices=("huawei", "cisco"), action=_SingleOption,
+                     help="Pin the target vendor, start in the other syntax and only probe its version")
     ssh.add_argument("-p", "--port", type=int, default=22)
     ssh.add_argument("-u", "--user")
     ssh.add_argument("--timeout", type=int, default=10)
@@ -204,6 +206,8 @@ def main() -> int:
     # Apply implicit choices only after rejecting repeated explicit selections.
     if args.action in ("practice", "demo", "capabilities") and args.vendor is None:
         args.vendor = "huawei"
+    if args.action == "connect" and args.target and args.syntax is None:
+        args.syntax = "cisco" if args.target == "huawei" else "huawei"
     if args.action in ("simulate", "connect", "preflight") and args.syntax is None:
         args.syntax = "native"
     if args.action == "check" and args.vlan_range and not 1 <= args.vlan_range[0] <= args.vlan_range[1] <= 4094:
@@ -331,7 +335,7 @@ def main() -> int:
                 from .ssh import OpenSSH, Remote
                 transport = OpenSSH(args.host, args.port, args.user, args.timeout, args.known_hosts)
                 try:
-                    device = Remote(transport)
+                    device = Remote(transport, target=args.target)
                 except Error as exc:
                     exc.d.destination = transport.destination
                     exc.d.source_syntax = SYNTAX.get(args.syntax, "native")

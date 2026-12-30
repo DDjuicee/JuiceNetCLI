@@ -101,6 +101,7 @@
 | [v0.34.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.34.1) | 识别 Quidway 和 Terabit 交换机的完整机箱型号 | [08dfe51](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52700096748) |
 | [v0.35.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.35.0) | 核对华为控制台两次查询的提示符、命令与原始行号 | [7c48a9b](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52701883035) |
 | [v0.36.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.36.0) | 把接口差异定位到页码和原始行，追溯配置投影差异 | [100e043](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52704428362) |
+| [v0.37.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.37.0) | 一条命令核对华为 eNSP 控制台文件与独立清单 | [ab53204](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52706806786) |
 
 ### v0.27.1　批量故障和检查点复用
 
@@ -111,6 +112,14 @@
 批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
+
+### v0.37.0　华为离线文件核对与模拟器长测
+
+[本次发布](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52706806786) 的 11 项任务均成功。Windows 上四组各通过 469 项，Ubuntu 上四组各通过 461 项并跳过 8 项 Windows 专用检查。[下载恢复](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52706806786/job/163139812017) 核对了 105 个标签和 10,404 个归档文件。
+
+[Windows 3.12 长测](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52706806786/job/163119097139) 在 2,400.03 秒内完成 1,038,184 轮内置模拟器恢复，核对 4,152,736 次前向变更，拒绝 1,038,184 次过期确认。覆盖 512 个不同故障组合，完成 4,056 次故障恢复及 8,112 次后续还原。结束时仍被引用的旧会话为 0，循环中被观察的进程启动和网络连接事件均为 0。
+
+从本版 ZIP 和独立安装的发布 wheel 分别核对合成样本，源码入口及两个命令行入口均得到四组回放通过、华为控制台示例两个接口匹配的结果。该检查没有连接 eNSP 或真实设备。上述 40 分钟测试针对内置模拟器。
 
 ### v0.33.2　菜单 14 和历史版本选择
 

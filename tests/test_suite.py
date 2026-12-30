@@ -81,6 +81,23 @@ class SuiteTests(unittest.TestCase):
         self.assertIn("E1005", self.cli(status=1))
         self.assertFalse(inspect_suite(self.folder / "absent")["ok"])
 
+    def test_explain_locates_the_same_bad_reference_item_once_per_affected_case(self):
+        path = self.folder / "cisco-expect.json"
+        obj = json.loads(path.read_text("utf8"))
+        obj["interfaces"][1]["vpn"] = "private-value"
+        path.write_text(json.dumps(obj), encoding="utf8")
+        with patch("juicenetcli.replay._read_text", wraps=replay._read_text) as read:
+            report = json.loads(self.cli("--json", "--explain", status=1))
+            self.assertEqual(sum(c.args[0] == path for c in read.call_args_list), 1)
+        self.assertEqual(report["passed"], 2)
+        for case in report["cases"][:2]:
+            self.assertEqual(case["reference_error"], {"reason": "invalid_field", "section": "interfaces",
+                                                        "index": 2, "field": "vpn"})
+        self.assertNotIn("reference_error", self.cli("--json", status=1))
+        self.assertNotIn("接口第 2 项", self.cli(status=1))
+        self.assertEqual(self.cli("--explain", status=1).count("接口第 2 项"), 2)
+        self.assertIn("interface item 2", self.cli("--explain", "--lang", "en", status=1))
+
     def test_lost_port_and_damaged_page_are_reported_together(self):
         brief = self.folder / "cisco-brief.txt"
         brief.write_text("\n".join(brief.read_text("utf8").splitlines()[:2]), encoding="utf8")

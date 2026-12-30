@@ -115,7 +115,7 @@ def arguments() -> argparse.ArgumentParser:
     suite = sub.add_parser("replay-suite", help="Check both vendors' plain and paged captures offline")
     suite.add_argument("directory", type=Path, help="Directory with the ten sanitized replay files")
     suite.add_argument("--json", action="store_true", help="Print a machine-readable offline report")
-    suite.add_argument("--explain", action="store_true", help="Locate reference differences in the captures")
+    suite.add_argument("--explain", action="store_true", help="Locate invalid references and capture differences")
     suite.add_argument("--lang", choices=("zh", "en"), default="zh")
     replay = sub.add_parser("replay", help="Check sanitized UTF-8 outputs offline and print JSON")
     replay.add_argument("--vendor", choices=("cisco", "huawei"), action=_SingleOption, required=True,
@@ -129,7 +129,7 @@ def arguments() -> argparse.ArgumentParser:
     replay.add_argument("--vrp-console", action="store_true",
                         help="Require matching Huawei user prompts around version and IP brief output")
     replay.add_argument("--explain", action="store_true",
-                        help="Locate differences in the original captures (requires --expect-file)")
+                        help="Locate invalid references and capture differences (requires --expect-file)")
     sim = sub.add_parser("simulate", help="Stateful in-memory lab")
     sim.add_argument("--vendor", choices=("cisco", "huawei"), action=_SingleOption, required=True)
     sim.add_argument("--trunk", action="store_true", help="Preconfigure trunk port 2 and VLANs 10,20,30,40")

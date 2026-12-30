@@ -174,6 +174,26 @@ try {
 
 投影把字段之间连续的空格或制表符合并为一个空格。JSON 参照可使用连续空格，仍只接受可打印字符。若 `interface`、`hostname` 或 `sysname` 声明残缺、格式无法识别或在脱敏时被遮盖，会以 E4002 停止，避免把后续子命令误归到前一个接口。重复设备名仍按 E3003 处理。
 
+## 定位清单填写错误
+
+`ensp-check` 会自动解释独立清单中的首个错误。使用 `replay` 或 `replay-suite` 时加 `--explain` 可查看相同信息。清单无效时在 `expect` 阶段以 E1003 停止，尚未读取该项的版本或接口摘要。修正后请再次运行，并按独立记录核实内容。
+
+例如，先把[华为合成样本](../examples/vrp-console)复制到一个临时目录。如果清单第二个接口漏填了 `vpn`，人类可读的报告会显示“接口第 2 项 · 缺少字段 vpn”。JSON 报告的 `reference_error` 对象如下。
+
+```json
+{"reason": "missing_field", "section": "interfaces", "index": 2, "field": "vpn"}
+```
+
+| 诊断 | 核对位置 |
+| --- | --- |
+| `invalid_json` | 可定位时，`line` 和 `column` 指向 JSON 解析器发现问题处。按字符计列，CR、LF 和 CRLF 均计一次换行。缺逗号等错误也可能在上一行 |
+| `invalid_object`、`missing_field`、`unexpected_field`、`invalid_field` | 检查根对象或 `interfaces` 数组中指定项的结构和字段。只显示规范中定义的字段名。若有多个问题，优先列出缺失字段 |
+| `duplicate_interface` | 名称不区分大小写。`index` 指向重复项，`first_index` 指向第一次出现的位置 |
+| `invalid_config_item` | `section` 为 `config`，`index` 指向配置清单的数组项。仅适用于带配置的普通回放或批量回放 |
+| `duplicate_key` | JSON 对象中有重复键。为了保留隐私，报告省略键名。无法可靠定位时也不提供行列或序号 |
+
+行号、列号和序号都从 1 开始。数组序号只表示在清单中的位置。E1005 表示文件读取失败，E6001 表示清单有效但和回显有差异，这两种情况均不包含 `reference_error`。
+
 ## 定位差异所在的原始行
 
 单台回放提供 `--expect-file` 后可以加 `--explain`。批量回放使用 `jncli replay-suite examples/replay --explain`，需要机器可读的报告时再加 `--json`。不加 `--explain` 时沿用原有报告格式。

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .capture import CaptureError, separate_pages, vrp_console_body
 from .errors import Error
-from .expectations import compare, parse_expected
+from .expectations import ExpectationError, compare, parse_expected
 from .model import Vendor
 from .output import review_inventory
 from .parser import QUERIES
@@ -121,6 +121,8 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
                 raise Error("E6001")
     except Error as exc:
         result.update(stage=stage, error_code=exc.d.error_code)
+        if explain and isinstance(exc, ExpectationError):
+            result["reference_error"] = exc.details
         if isinstance(exc, CaptureError):
             result.update(reason=exc.reason, line=exc.line)
         if stage == "brief" and breaks is not None:

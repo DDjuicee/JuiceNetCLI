@@ -825,6 +825,38 @@ class ReplayTests(unittest.TestCase):
         self.compare(good, error="E1003")
         self.check(expect=self.path.with_name("absent"), error="E1005")
 
+    def test_reference_details_are_opt_in_and_never_derived_from_unknown_keys(self):
+        original = self.expected()
+        cases = [
+            ([], {"reason": "invalid_object"}),
+            ({**original, "private-value": 1}, {"reason": "unexpected_field"}),
+            ({**original, "vendor": "private-value"}, {"reason": "invalid_field", "field": "vendor"}),
+            ({**original, "interfaces": [None]}, {"reason": "invalid_object", "section": "interfaces", "index": 1}),
+            ({**original, "config": ["hostname EXAMPLE-IOS", "private-value"]},
+             {"reason": "invalid_config_item", "section": "config", "index": 2}),
+            ({**original, "config": ["hostname EXAMPLE-IOS", "shutdown"]},
+             {"reason": "invalid_config_item", "section": "config", "index": 2}),
+        ]
+        for data, detail in cases:
+            with self.subTest(detail=detail):
+                self.path.write_text(json.dumps(data), encoding="utf8")
+                args = {"config": SAMPLES / "cisco-config.txt", "expect": self.path, "error": "E1003"}
+                basic = self.check(**args)
+                explained = self.check(**args, explain=True)
+                self.assertEqual(explained.pop("reference_error"), detail)
+                self.assertEqual(explained, basic)
+                self.assertIsNone(basic["vendor"])
+                self.assertNotIn("comparison", basic)
+
+    def test_unlocatable_reference_errors_do_not_guess_source_positions(self):
+        for raw, reason in (('{"private-value": 1, "private-value": 2}', "duplicate_key"),
+                            ("[" * 2000, "invalid_json")):
+            self.path.write_text(raw, encoding="utf8")
+            report = self.check(expect=self.path, explain=True, error="E1003")
+            self.assertEqual(report["reference_error"], {"reason": reason})
+        report = self.check(expect=self.path.with_name("absent"), explain=True, error="E1005")
+        self.assertNotIn("reference_error", report)
+
     def test_invalid_json_and_duplicate_keys(self):
         good = json.dumps(self.expected())
         for raw in ("{", "[" * 2000, '{"schema_version":1,' + good[1:],

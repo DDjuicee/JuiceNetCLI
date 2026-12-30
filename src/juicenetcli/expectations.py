@@ -6,11 +6,23 @@ from itertools import zip_longest
 from .capture import CaptureError
 from .errors import Error
 from .model import Profile, Vendor
-from .output import Row, valid_row
+from .output import Row, invalid_row_field
 from .ssh import config_lines, is_config_line, unique_hostname
 
 FIELDS = ("address", "physical", "protocol", "vpn")
 MAX_DETAILS = 20
+
+
+class ExpectationError(Error):
+    """Only schema constants and integer positions may leave the reference reader."""
+
+    def __init__(self, reason: str, *, section: str | None = None, index: int | None = None,
+                 field: str | None = None, first_index: int | None = None,
+                 line: int | None = None, column: int | None = None):
+        super().__init__("E1003")
+        details = {"reason": reason, "section": section, "index": index, "field": field,
+                   "first_index": first_index, "line": line, "column": column}
+        self.details = {key: value for key, value in details.items() if value is not None}
 
 
 @dataclass(frozen=True)
@@ -24,59 +36,89 @@ class Expected:
 def _unique_keys(pairs: list[tuple]) -> dict:
     obj = dict(pairs)
     if len(obj) != len(pairs):
-        raise Error("E1003")
+        raise ExpectationError("duplicate_key")
     return obj
+
+
+def _check_keys(data: object, keys: tuple[str, ...], index: int | None = None) -> None:
+    section = "interfaces" if index is not None else None
+    if not isinstance(data, dict):
+        raise ExpectationError("invalid_object", section=section, index=index)
+    for field in keys:
+        if field not in data:
+            raise ExpectationError("missing_field", section=section, index=index, field=field)
+    if len(data) != len(keys):
+        # An unknown key may itself contain a hostname or other private text.
+        raise ExpectationError("unexpected_field", section=section, index=index)
 
 
 def _text(value: object) -> bool:
     return isinstance(value, str) and bool(value) and value.isprintable() and value == value.strip()
 
 
+def _rows(items: object, vendor: Vendor) -> list[Row]:
+    if not isinstance(items, list) or not items:
+        raise ExpectationError("invalid_field", field="interfaces")
+    rows = []
+    seen = {}
+    keys = ("name", *FIELDS)
+    for index, item in enumerate(items, 1):
+        _check_keys(item, keys, index)
+        for field in keys:
+            if not _text(item[field]) and not (field == "vpn" and item[field] is None):
+                raise ExpectationError("invalid_field", section="interfaces", index=index, field=field)
+        row = Row(**item)
+        key = row.name.casefold()
+        if key in seen:
+            raise ExpectationError("duplicate_interface", section="interfaces", index=index,
+                                   field="name", first_index=seen[key])
+        if invalid := invalid_row_field(row, vendor):
+            raise ExpectationError("invalid_field", section="interfaces", index=index, field=invalid)
+        seen[key] = index
+        rows.append(row)
+    return rows
+
+
+def _config(items: object, vendor: Vendor) -> list[str]:
+    if not isinstance(items, list) or not items:
+        raise ExpectationError("invalid_field", field="config")
+    for index, command in enumerate(items, 1):
+        if not _text(command) or not is_config_line(command):
+            raise ExpectationError("invalid_config_item", section="config", index=index)
+    text = "\n".join(items)
+    if not unique_hostname(text, vendor):
+        raise ExpectationError("invalid_field", field="config")
+    try:
+        return config_lines(text)
+    except CaptureError as exc:
+        raise ExpectationError("invalid_config_item", section="config", index=exc.line) from exc
+
+
 def parse_expected(raw: str, vendor: Vendor, with_config: bool) -> Expected:
     """Reject typos, ambiguous identities and any request to compare only part of the input."""
     try:
         data = json.loads(raw, object_pairs_hook=_unique_keys)
+    except json.JSONDecodeError as exc:
+        # JSONDecodeError counts LF only. Retain physical lines for CR, LF and CRLF files.
+        before = raw[:exc.pos].replace("\r\n", "\n").replace("\r", "\n")
+        raise ExpectationError("invalid_json", line=before.count("\n") + 1,
+                               column=len(before) - before.rfind("\n")) from None
     except (ValueError, RecursionError) as exc:
-        raise Error("E1003") from exc
-    keys = {"schema_version", "vendor", "model", "os_version", "interfaces"}
+        raise ExpectationError("invalid_json") from exc
+    keys = ("schema_version", "vendor", "model", "os_version", "interfaces")
     if with_config:
-        keys.add("config")
-    if not isinstance(data, dict) or set(data) != keys:
-        raise Error("E1003")
+        keys += ("config",)
+    _check_keys(data, keys)
     version = data["schema_version"]
-    if type(version) is not int or version != 1 or data["vendor"] != vendor:
-        raise Error("E1003")
-    if not _text(data["model"]) or not _text(data["os_version"]):
-        raise Error("E1003")
-
-    if not isinstance(data["interfaces"], list) or not data["interfaces"]:
-        raise Error("E1003")
-    rows = []
-    seen = set()
-    for item in data["interfaces"]:
-        if not isinstance(item, dict) or set(item) != {"name", *FIELDS}:
-            raise Error("E1003")
-        if not all(_text(value) or (key == "vpn" and value is None) for key, value in item.items()):
-            raise Error("E1003")
-        row = Row(**item)
-        key = row.name.casefold()
-        if key in seen or not valid_row(row, vendor):
-            raise Error("E1003")
-        rows.append(row)
-        seen.add(key)
-
-    config = data.get("config")
-    if with_config:
-        if not isinstance(config, list) or not config or not all(map(_text, config)):
-            raise Error("E1003")
-        text = "\n".join(config)
-        # Do not silently discard an unsupported expectation through the projection filter.
-        if not unique_hostname(text, vendor) or not all(map(is_config_line, config)):
-            raise Error("E1003")
-        try:
-            config = config_lines(text)
-        except CaptureError as exc:
-            raise Error("E1003") from exc
+    if type(version) is not int or version != 1:
+        raise ExpectationError("invalid_field", field="schema_version")
+    if data["vendor"] != vendor:
+        raise ExpectationError("invalid_field", field="vendor")
+    for field in ("model", "os_version"):
+        if not _text(data[field]):
+            raise ExpectationError("invalid_field", field=field)
+    rows = _rows(data["interfaces"], vendor)
+    config = _config(data["config"], vendor) if with_config else None
     return Expected(data["model"], data["os_version"], rows, config)
 
 

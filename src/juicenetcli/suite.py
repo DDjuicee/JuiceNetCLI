@@ -49,6 +49,35 @@ def inspect_suite(directory: Path, *, explain: bool = False) -> dict:
             "passed": passed, "total": len(cases), "cases": cases}
 
 
+def _reference_location(detail: dict, zh: bool) -> list[str]:
+    labels = {
+        "invalid_json": ("JSON 格式有误", "invalid JSON"),
+        "duplicate_key": ("JSON 键重复", "duplicate JSON key"),
+        "invalid_object": ("此处需要 JSON 对象", "expected a JSON object"),
+        "missing_field": ("缺少字段", "missing field"),
+        "unexpected_field": ("含多余字段", "unexpected field"),
+        "invalid_field": ("字段值无效", "invalid field"),
+        "duplicate_interface": ("接口名重复", "duplicate interface"),
+        "invalid_config_item": ("配置项无效", "invalid configuration item"),
+    }
+    parts = []
+    if line := detail.get("line"):
+        column = detail["column"]
+        parts.append(f"第 {line} 行，第 {column} 列" if zh else f"line {line}, column {column}")
+    if index := detail.get("index"):
+        if detail["section"] == "config":
+            parts.append(f"配置第 {index} 项" if zh else f"config item {index}")
+        else:
+            parts.append(f"接口第 {index} 项" if zh else f"interface item {index}")
+    description = labels[detail["reason"]][0 if zh else 1]
+    if field := detail.get("field"):
+        description += " " + field
+    parts.append(description)
+    if first := detail.get("first_index"):
+        parts.append(f"首次出现在第 {first} 项" if zh else f"first at item {first}")
+    return parts
+
+
 def _describe(item: dict, zh: bool, *, explain: bool = False) -> str:
     vendor, layout = item["case"].split("-")
     name = "Cisco IOS" if vendor == "cisco" else "Huawei VRP"
@@ -68,6 +97,8 @@ def _describe(item: dict, zh: bool, *, explain: bool = False) -> str:
         stages = {"expect": "独立清单", "version": "版本", "brief": "接口摘要", "config": "配置",
                   "compare": "清单比对", "internal": "程序异常"}
         fields.extend([stages.get(stage, stage) if zh else stage, item["error_code"]])
+        if explain and item.get("reference_error"):
+            fields.extend(_reference_location(item["reference_error"], zh))
         if page := item.get("failed_page"):
             fields.append(f"第 {page} 页" if zh else f"page {page}")
         if line := item.get("line") or next(iter(item.get("rejected_lines", [])), None):
@@ -148,6 +179,9 @@ def _ensp_hint(report: dict, zh: bool) -> str:
         return (f"同一目录需有以下三个文件，每个文件均须可读、采用 UTF-8 且不超过 2 MiB。\n{files}" if zh else
                 f"Keep these three readable UTF-8 files together, each at most 2 MiB.\n{files}")
     if stage == "expect":
+        if report.get("reference_error"):
+            return ("请按独立记录修正清单，再重新核对。清单中应省略 config。" if zh else
+                    "Correct the reference using independent records and try again. Omit config.")
         return ("检查独立清单的型号、版本和接口字段，省略 config。" if zh else
                 "Check the reference model, version and interfaces. Omit config.")
     if stage == "compare":

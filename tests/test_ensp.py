@@ -84,6 +84,62 @@ class EnspChecks(unittest.TestCase):
             self.assertEqual(report["stage"], "expect")
             self.assertNotIn("comparison", report)
 
+    def test_reference_json_positions_use_original_line_breaks_and_never_include_input(self):
+        for newline in ("\n", "\r\n", "\r"):
+            with self.subTest(newline=repr(newline)):
+                bad = newline.join(("{", '  "private-value": 1,', '  "私": ?', "}"))
+                self.expect.write_bytes(bad.encode("utf-8-sig"))
+                with patch("juicenetcli.replay._read_text", wraps=replay._read_text) as read:
+                    report = json.loads(self.cli("--json", status=1))
+                read.assert_called_once_with(self.expect)
+                self.assertEqual((report["stage"], report["error_code"]), ("expect", "E1003"))
+                self.assertEqual(report["reference_error"], {"reason": "invalid_json", "line": 3, "column": 8})
+                self.assertNotIn("私", json.dumps(report, ensure_ascii=False))
+                output = self.cli(status=1)
+                self.assertIn("第 3 行", output)
+                self.assertIn("第 8 列", output)
+                self.assertNotIn("已核对", output)
+                self.assertIn("column 8", self.cli("--lang", "en", status=1))
+
+    def test_reference_diagnostics_show_only_fixed_fields_and_one_based_item_numbers(self):
+        ref = json.loads(self.expect.read_text("utf8"))
+        first = ref["interfaces"][0]
+        second = ref["interfaces"][1]
+        for field, value in (("name", "private-value"), ("address", "192.0.2.1/35"),
+                             ("physical", "private-value"), ("protocol", False), ("vpn", ["private-value"])):
+            with self.subTest(field=field):
+                ref["interfaces"][1] = {**second, field: value}
+                self.expect.write_text(json.dumps(ref), encoding="utf8")
+                report = json.loads(self.cli("--json", status=1))
+                self.assertEqual(report["reference_error"], {"reason": "invalid_field", "section": "interfaces",
+                                                            "index": 2, "field": field})
+                self.assertNotIn("comparison", report)
+                self.assertNotIn("line", report)
+        ref["interfaces"][1] = {**second, "name": first["name"].upper()}
+        self.expect.write_text(json.dumps(ref), encoding="utf8")
+        detail = json.loads(self.cli("--json", status=1))["reference_error"]
+        self.assertEqual(detail, {"reason": "duplicate_interface", "section": "interfaces", "field": "name",
+                                  "index": 2, "first_index": 1})
+        self.assertIn("接口第 2 项", self.cli(status=1))
+        self.assertIn("first at item 1", self.cli("--lang", "en", status=1))
+
+    def test_large_reference_can_be_corrected_without_using_device_output_as_the_answer(self):
+        ref = json.loads(self.expect.read_text("utf8"))
+        ref["interfaces"] = [dict(ref["interfaces"][1], name=f"Vlanif{i}") for i in range(1, 501)]
+        item = ref["interfaces"][394]
+        item["private-value"] = "private-value"
+        for reason in ("unexpected_field", "missing_field"):
+            self.expect.write_text(json.dumps(ref), encoding="utf8")
+            detail = json.loads(self.cli("--json", status=1))["reference_error"]
+            self.assertEqual(detail["index"], 395)
+            self.assertEqual(detail["reason"], reason)
+            if reason == "unexpected_field":
+                self.assertNotIn("field", detail)
+                del item["vpn"]
+            else:
+                self.assertEqual(detail["field"], "vpn")
+                self.assertIn("接口第 395 项", self.cli(status=1))
+
     def test_plain_and_paged_are_never_substituted_for_each_other(self):
         self.assertIn("huawei-paged.txt", self.cli("--paged-brief", status=1))
         raw = self.brief.read_text("utf8")

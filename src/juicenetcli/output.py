@@ -91,17 +91,26 @@ def _brief_row(cols: list[str], vendor: Vendor, vpn_column: bool | None) -> Row 
 
 def valid_row(row: Row, vendor: Vendor) -> bool:
     """Validate normalized fields in both parsed and independently supplied rows."""
-    if not _PORT.fullmatch(row.name) or not _STATUS.fullmatch(row.protocol):
-        return False
+    return invalid_row_field(row, vendor) is None
+
+
+def invalid_row_field(row: Row, vendor: Vendor) -> str | None:
+    """Share field rules between capture acceptance and reference diagnostics."""
+    if not _PORT.fullmatch(row.name):
+        return "name"
     if row.address.casefold() != "unassigned":
         try:
             IPv4Interface(row.address)
         except ValueError:
-            return False
+            return "address"
+    if not (_STATUS.fullmatch(row.physical) or
+            (vendor == "cisco" and row.physical.casefold() == "administratively down")):
+        return "physical"
+    if not _STATUS.fullmatch(row.protocol):
+        return "protocol"
     if row.vpn is not None and (vendor != "huawei" or not re.fullmatch(r"\S+", row.vpn)):
-        return False
-    return bool(_STATUS.fullmatch(row.physical) or
-                (vendor == "cisco" and row.physical.casefold() == "administratively down"))
+        return "vpn"
+    return None
 
 
 def _missing_name(cols: list[str]) -> bool:

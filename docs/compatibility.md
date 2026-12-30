@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.69.0 兼容性矩阵
+# JuiceNetCLI 0.70.0 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -38,6 +38,8 @@
 | 不存在的接口 | 不存在的接口 | inventory lookup | L5 / 禁止 | 完整清单确认不存在 | 拒绝通过 | 未测 | 不完整清单返回 UNKNOWN |
 
 ## 证据和限制
+
+- SSH 的 `:help` 只列出对应输入语法和当前视图的示例。断线后保留恢复提示。管理命令和原有模拟器帮助仍可使用。
 
 - SSH Access VLAN 预览仅适用于显式配置了 VLAN 和管理状态的无地址千兆 Access 口。只用成员表列出的信息核对。未实现 Voice VLAN、混合口、业务通断或写入。命令语法参考 [Cisco Catalyst 9300 Access 端口配置](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-8/configuration_guide/vlan/b_178_vlan_9300_cg.pdf#page=39) 和[华为接口配置示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ar/en/content/ar/29_edesk_user_cannot_ping_gateway/edesk_user_cannot_ping_gateway_edesk004.html)。具体目标设备须独立核对型号、VLAN 范围与端口限制。
 

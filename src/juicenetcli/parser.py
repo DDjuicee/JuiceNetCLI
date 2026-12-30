@@ -229,7 +229,10 @@ def _filterable(op: Intent) -> bool:
                                      (op.resource, op.prop) in (("ports", "status"), ("vlans", "brief")))
 
 
-def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> list[str]:
+_SSH_LOCAL = {"enable", "disable", "global", "interface", "exit", "end", "hostname", "down", "up", "access_vlan"}
+
+
+def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str], *, ssh: bool = False) -> list[str]:
     """Only suggest valid continuations, never dispatch a suggestion."""
     if "|" in prefix:
         base, _, tail = prefix.partition("|")
@@ -245,6 +248,8 @@ def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> lis
         tokens.append("")
     results = set()
     for rule in GRAMMAR[ctx.syntax]:
+        if ssh and not rule.key.startswith("query.") and rule.key not in _SSH_LOCAL:
+            continue
         if ctx.view not in rule.views or (rule.feature and profile.support(rule.feature) == Support.NO):
             continue
         words = rule.phrase.split()

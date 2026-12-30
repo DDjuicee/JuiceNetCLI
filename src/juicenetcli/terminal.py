@@ -347,7 +347,11 @@ def shell(session: Session, stream: TextIO, *, basic: bool = False, file_input: 
     saw_command = False
     pending_lines: dict[str, int] = {}
     print(session.summary())
-    print("  ?   :help   :plan   :diff   :exit\n")
+    if interactive and not session.device.simulation and not session.offline and session.ctx.view == "user":
+        examples = "sh ver   /   sh ip int br" if session.ctx.syntax == "cisco" else "dis ver   /   dis ip int br"
+        print(f"  {examples}   /   ?   :help   :exit\n")
+    else:
+        print("  ?   :help   :plan   :diff   :exit\n")
     while workspace.sessions:
         s = workspace.current
         command_line = None

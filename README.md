@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.69.0 · Python 3.11+
+DDjuice · JuiceNet · 0.70.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.69.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.69.0/JuiceNetCLI-v0.69.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.70.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.70.0/JuiceNetCLI-v0.70.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -36,7 +36,7 @@ SSH 依次询问主机、账号、端口和 `known_hosts` 文件。请预先核�
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。`jncli start` 直接进入离线菜单。启动菜单的输入或输出重定向时也只提供离线工具。
 
-**当前范围**　0.69.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.70.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -66,30 +66,30 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.69.0)下载 `juicenetcli-0.69.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.70.0)下载 `juicenetcli-0.70.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.69.0
-.\.venv-0.69.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.69.0-py3-none-any.whl
-.\.venv-0.69.0\Scripts\jncli.exe --version
-.\.venv-0.69.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.69.0\Scripts\jncli.exe open
+python -m venv .venv-0.70.0
+.\.venv-0.70.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.70.0-py3-none-any.whl
+.\.venv-0.70.0\Scripts\jncli.exe --version
+.\.venv-0.70.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.70.0\Scripts\jncli.exe open
 # 只使用离线工具时，上一行改用下面的命令
-# .\.venv-0.69.0\Scripts\jncli.exe start
+# .\.venv-0.70.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.69.0
-.venv-0.69.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.69.0-py3-none-any.whl
-.venv-0.69.0/bin/jncli --version
-.venv-0.69.0/bin/jncli doctor --require-metadata
-.venv-0.69.0/bin/jncli open
+python3 -m venv .venv-0.70.0
+.venv-0.70.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.70.0-py3-none-any.whl
+.venv-0.70.0/bin/jncli --version
+.venv-0.70.0/bin/jncli doctor --require-metadata
+.venv-0.70.0/bin/jncli open
 # 只使用离线工具时，上一行改用下面的命令
-# .venv-0.69.0/bin/jncli start
+# .venv-0.70.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `open` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -603,6 +603,21 @@ standby 0 ip 198.51.100.254
 - 恢复带名称的 VLAN 时，程序会先重建，再确认 VLAN 仍为空名且位于正确视图，最后才恢复原名。若途中已有其他修改，程序会保留该修改并停止写入。
 
 ## 5　授权设备的只读 SSH
+
+### 根据所在视图查看可用操作
+
+连上设备后，终端会按输入语法提示 `sh ver` 和 `sh ip int br`，或 `dis ver` 和 `dis ip int br`。以下操作都在本地完成。
+
+| 输入 | 可以看到什么 |
+| --- | --- |
+| `:device info` | 目标系统、当前输入语法、所在视图和读写范围 |
+| `:help` | 当前视图的查询示例、下一步和可用管理命令 |
+| `?` 或 `sh ip ?` | 可选的下一词。支持补全的终端还可按 Tab |
+| `:plan` 或 `:diff` | 最近一次仍有效的只读预览 |
+| `:sessions` | 当前会话列表。`:new cisco` 和 `:new huawei` 会创建本地模拟器 |
+| `:disconnect` 或 `:exit` | 断开当前会话或退出整个工作区 |
+
+SSH 提示里不列出模拟器专用的执行确认、回滚或故障注入。进入本地配置视图后，Cisco 查询示例自动加 `do`。帮助中的 `<port>` 要替换为实际端口，`<id>` 要替换为编号。能看到提示也要核实目标账号有权读取相关回显。
 
 ### 从命令行查询后退出
 

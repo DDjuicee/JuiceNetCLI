@@ -107,11 +107,52 @@ class Session:
         if self.ctx.view == "interface" and not self.pending:
             commands += (":interface config", ":interface status")
         if not self.device.simulation:
-            return commands
+            hidden = {":verify", ":rollback", ":rollback preview", ":alternative", ":fault"}
+            return tuple(cmd for cmd in commands if cmd not in hidden)
         commands += (":route-impact",)
         if not self.dry_run and self.profile.writable:
             commands += checkpoint.COMMANDS
         return commands + preview.COMMANDS if self.dry_run else commands
+
+    def _ssh_help(self) -> str:
+        """List local actions plus reads valid in this syntax and view. No device lookup."""
+        cisco = self.ctx.syntax == "cisco"
+        config = self.ctx.view not in ("user", "priv")
+        prefix = "do " if cisco and config else ""
+        reads = (["sh ver", "sh ip int br", "sh ip int <port> br", "sh int <port>", "sh vlan id <id>",
+                  "sh ip ro <IPv4>"] if cisco else
+                 ["dis ver", "dis ip int br", "dis ip int <port>", "dis int <port>", "dis vlan <id>",
+                  "dis ip rou <IPv4>"])
+        if cisco and self.ctx.view != "user":
+            reads += ["sh int stat", "sh vl br", "sh run int <port>"]
+        elif not cisco:
+            reads += ["dis int br", "dis vl br", "dis cur int <port>"]
+        lines = [
+            f"SSH · {self.tr('只读', 'read-only')} · {SYNTAX[self.ctx.syntax]} · {self.ctx.view}",
+            self.tr("按当前语法查询，端口编号以设备为准", "Queries in this syntax. Use device port numbers."),
+            *["  " + prefix + command for command in reads],
+            self.tr("IP 摘要可追加 | inc down", "Append | inc down to the IP summary"),
+        ]
+        if self.ctx.view == "interface":
+            lines += [self.tr("当前接口", "Current port") + "   :interface config   :interface status"]
+            lines += [self.tr("仅本地预览，先读 :interface config", "Local preview only. Read :interface config first"),
+                      "  shutdown  /  " + ("no shutdown" if cisco else "undo shutdown"),
+                      ("  do sh vl br  →  switchport access vlan <id>" if cisco else
+                       "  dis vl br  →  port default vlan <id>")]
+        elif self.ctx.view == "global":
+            lines += [self.tr("从 IP 摘要选择端口", "Choose a port from the IP summary") + "   int <port>"]
+            rename = "hostname <name>" if cisco else "sysname <name>"
+            lines += [self.tr("改名预览会读取当前配置", "Name preview reads the current configuration") + "   " + rename]
+        else:
+            enter = "en  →  conf t" if cisco and self.ctx.view == "user" else "conf t" if cisco else "sys"
+            lines += [self.tr("本地视图，不改变设备权限", "Local views. No change to device privileges.") + "   " + enter]
+        lines += [self.tr(":plan / :diff 只看预览，:new 创建模拟器会话",
+                          ":plan / :diff show previews. :new opens a simulator session."),
+                  self.tr(":raw 查看上次回显，可包含筛选前的记录",
+                          ":raw shows the last output, which may include unfiltered rows.")]
+        commands = self.management_commands()
+        lines.extend("  ".join(commands[i:i + 3]) for i in range(0, len(commands), 3))
+        return "\n".join(lines)
 
     def route_impact(self) -> str:
         if not self.device.simulation or self.ctx.view != "interface":
@@ -209,7 +250,7 @@ class Session:
                 else:
                     opts.append(":apply " + self.code)
             return [s for s in opts if s.startswith(prefix.lstrip())]
-        return offers(self.ctx, prefix, self.profile, list(self._interface_state().ports))
+        return offers(self.ctx, prefix, self.profile, list(self._interface_state().ports), ssh=not self.device.simulation)
 
     def run(self, line: str) -> str:
         if not line.strip():
@@ -638,6 +679,8 @@ class Session:
                            "Device checked. Still read-only. Select the next operation.") + "\n" + self.summary()
         if line == ":help" and self.offline:
             return self.recovery_hint() + "\n" + "\n".join(OFFLINE_COMMANDS)
+        if line == ":help" and not self.device.simulation:
+            return self._ssh_help()
         if line == ":help":
             return ("\n".join(self.management_commands()) + "\n:apply <code>   ·   ? / Tab\n" +
                     self.tr(":rollback 只撤销最近一次已验证变更，可先用 :rollback preview 查看",

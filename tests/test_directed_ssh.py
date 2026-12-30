@@ -2091,6 +2091,99 @@ class DirectedSSHTests(unittest.TestCase):
             self.assertNotIn("192.0.2.1", s.run(":raw"))
             self.assertEqual(len(state.routes), 2)
 
+    def test_ssh_help_shows_only_local_view_actions_and_never_starts_queries(self):
+        for target in ("huawei", "cisco"):
+            ios = target == "huawei"
+            syntax = "cisco" if ios else "huawei"
+            for lang in ("zh", "en"):
+                t = DirectedTransport(target)
+                s = Session(Remote(t, target=target), syntax, lang=lang)
+                self.addCleanup(s.journal.close)
+                help_text = s.run(":help")
+                self.assertIn("SSH", help_text)
+                self.assertIn("sh ip int br" if ios else "dis ip int br", help_text)
+                self.assertIn("sh ip ro" if ios else "dis ip rou", help_text)
+                self.assertIn("sh vlan id" if ios else "dis vlan", help_text)
+                self.assertIn("只读" if lang == "zh" else "read-only", help_text)
+                self.assertIn("模拟器" if lang == "zh" else "simulator", help_text)
+                for text in (help_text, "\n".join(s.complete(":"))):
+                    for word in (":rollback", ":verify", ":apply", ":alternative", ":fault", ":route-impact"):
+                        self.assertNotIn(word, text)
+                for word in (":raw", ":changes", ":device info", ":sessions", ":disconnect", ":exit", ":plan"):
+                    self.assertIn(word, help_text)
+                self.assertNotIn(":interface config", help_text)
+                self.assertNotIn("do sh", help_text)
+                self.assertNotIn("sh run", help_text)
+                self.assertEqual(t.commands, [QUERIES[target]["version"]])
+                if ios:
+                    s.run("en")
+                    self.assertIn("sh run", s.run(":help"))
+                    self.assertIn("sh vl br", s.run(":help"))
+                s.run("sh ip int br" if ios else "dis ip int br")
+                s.run("conf t" if ios else "sys")
+                self.assertIn("do sh ip int br" if ios else "dis ip int br", s.run(":help"))
+                glob = s.complete("")
+                for item in ("ip", "vlan", "no", "undo"):
+                    self.assertNotIn(item, glob)
+                self.assertIn("interface", glob)
+                self.assertIn("hostname" if ios else "sysname", glob)
+                s.run("int Gi0/0/1" if ios else "int GE0/1")
+                help_text = s.run(":help")
+                self.assertIn(":interface config", help_text)
+                self.assertIn(":interface status", help_text)
+                self.assertIn("do sh vl br" if ios else "dis vl br", help_text)
+                self.assertIn("预览" if lang == "zh" else "preview", help_text)
+                self.assertNotIn("GigabitEthernet0/1", help_text)
+                self.assertNotIn("GE0/0/1", help_text)
+                self.assertNotIn("description", s.complete(""))
+                self.assertIn("shutdown", s.complete(""))
+                self.assertEqual(s.complete("switchport " if ios else "port "), ["access" if ios else "default"])
+                self.assertEqual(s.complete("no " if ios else "undo "), ["shutdown"])
+                self.assertEqual(t.commands, [QUERIES[target]["version"], QUERIES[target]["brief"]])
+
+    def test_help_follows_syntax_and_offline_state_and_keeps_simulator_commands(self):
+        transport = DirectedTransport("huawei")
+        s = Session(Remote(transport, target="huawei"), "cisco")
+        self.addCleanup(s.journal.close)
+        s.run(":syntax native")
+        text = s.run(":help")
+        self.assertIn("dis ip int br", text)
+        self.assertNotIn("sh ip int br", text)
+        transport.fail = "E2006"
+        with self.assertRaisesRegex(Error, "E2006"):
+            s.run("dis ver")
+        help_text = s.run(":help")
+        self.assertIn(":reconnect", help_text)
+        self.assertNotIn("dis ip int br", help_text)
+        self.assertEqual(transport.commands, ["display version"] * 2)
+        sim = Session(Simulator("huawei"), "cisco")
+        self.addCleanup(sim.journal.close)
+        for item in (":rollback", ":apply", ":fault", ":verify"):
+            self.assertIn(item, sim.run(":help"))
+        sim.run("en")
+        sim.run("conf t")
+        self.assertIn("vlan", sim.complete(""))
+        self.assertIn("ip", sim.complete(""))
+
+    def test_ssh_interactive_starter_only_advertises_the_active_syntax_without_reading(self):
+        from juicenetcli.terminal import shell
+
+        for syntax in ("huawei", "cisco"):
+            t = DirectedTransport("huawei")
+            s = Session(Remote(t, target="huawei"), syntax)
+            self.addCleanup(s.journal.close)
+            terminal = io.StringIO("")
+            out = io.StringIO()
+            with (patch("sys.stdin", terminal), patch("juicenetcli.terminal.is_console", return_value=True),
+                  patch("juicenetcli.terminal.reader", return_value=lambda _: ":exit"), redirect_stdout(out)):
+                self.assertEqual(shell(s, terminal), 0)
+            examples = out.getvalue()
+            self.assertIn("sh ver" if syntax == "cisco" else "dis ver", examples)
+            self.assertIn("sh ip int br" if syntax == "cisco" else "dis ip int br", examples)
+            self.assertNotIn("dis ip int br" if syntax == "cisco" else "sh ip int br", examples)
+            self.assertNotIn(":apply", examples)
+            self.assertEqual(t.commands, ["display version"])
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

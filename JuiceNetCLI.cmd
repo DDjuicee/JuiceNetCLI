@@ -7,7 +7,7 @@ for %%F in (
     __init__ __main__ alternative audit capture check checkpoint compare
     doctor drivers errors executor expectations main model output
     parser planner practice preflight preview replay route_check script_review session
-    simulator ssh start suite sweep terminal trunk_check views
+    simulator ssh start suite sweep terminal topology trunk_check views
     vlan_check
 ) do (
     if not exist "src\juicenetcli\%%F.py" goto incomplete

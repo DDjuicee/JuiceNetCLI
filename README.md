@@ -4,15 +4,15 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.39.0 · Python 3.11+
+DDjuice · JuiceNet · 0.40.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.39.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.39.0/JuiceNetCLI-v0.39.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.40.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.40.0/JuiceNetCLI-v0.40.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **第一次使用，先看一次自动演示。** Windows 上已有 Python 3.11 或更高版本时，双击项目文件夹里的 `JuiceNetCLI.cmd`，直接按回车。演示会把第一个端口从网络分组 1 调到分组 10，展示思科和华为分别用什么命令，再撤销操作并检查是否恢复原状。全程只在本机模拟，不需要账号或网络。演示结束后再按一次回车即可退出。
 
 JuiceNetCLI 是跨厂商网络设备双向 CLI 兼容引擎。用 Cisco IOS 语法操作 Huawei VRP 模拟设备，也能用华为语法操作 Cisco 模拟设备。每条变更都会展示目标命令、配置差异和风险。程序通过回读检查是否达到了预期状态。
 
-**当前范围**　0.39.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.40.0 是供隔离实验和规则验证使用的 Alpha。模拟器支持读写。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验证记录。请勿直接把生成的命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -42,26 +42,26 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.39.0)下载 `juicenetcli-0.39.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.40.0)下载 `juicenetcli-0.40.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.39.0
-.\.venv-0.39.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.39.0-py3-none-any.whl
-.\.venv-0.39.0\Scripts\jncli.exe --version
-.\.venv-0.39.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.39.0\Scripts\jncli.exe start
+python -m venv .venv-0.40.0
+.\.venv-0.40.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.40.0-py3-none-any.whl
+.\.venv-0.40.0\Scripts\jncli.exe --version
+.\.venv-0.40.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.40.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.39.0
-.venv-0.39.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.39.0-py3-none-any.whl
-.venv-0.39.0/bin/jncli --version
-.venv-0.39.0/bin/jncli doctor --require-metadata
-.venv-0.39.0/bin/jncli start
+python3 -m venv .venv-0.40.0
+.venv-0.40.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.40.0-py3-none-any.whl
+.venv-0.40.0/bin/jncli --version
+.venv-0.40.0/bin/jncli doctor --require-metadata
+.venv-0.40.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `start` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -78,6 +78,14 @@ python3 -m venv .venv-0.39.0
 macOS 或 Linux 上可在已激活的项目虚拟环境中运行 `python -m pip install ".[terminal]"`，再运行 `jncli start --enhanced-terminal`。
 
 ## 2　马上试一遍
+
+**手头只有 eNSP 工程文件时**，把下面的路径换成自己的本机 `.topo` 文件。可以先看有哪些节点、每台设备连了几个端口，确认工程是否选对。
+
+```sh
+jncli ensp-topology "lab.topo"
+```
+
+若显示 Cloud，请在 eNSP 中核实外部绑定。文件中的有线连接无法确定哪些接口会出现在 IP 摘要中。详见[离线检查 eNSP 工程](docs/replay.md#离线检查-ensp-工程)。
 
 **已有华为 eNSP 实验记录时，选菜单 15。** 双击解压后的 `JuiceNetCLI.cmd`，输入 `15`，再选 `1` 核对普通摘要或 `2` 核对分页摘要。粘贴存放脱敏文件的本机文件夹路径，保留资源管理器添加的双引号也可以。交互时直接按回车可取消。
 

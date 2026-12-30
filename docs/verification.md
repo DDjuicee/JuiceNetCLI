@@ -103,6 +103,7 @@
 | [v0.36.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.36.0) | 把接口差异定位到页码和原始行，追溯配置投影差异 | [100e043](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52704428362) |
 | [v0.37.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.37.0) | 一条命令核对华为 eNSP 控制台文件与独立清单 | [ab53204](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52706806786) |
 | [v0.38.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.38.0) | 定位独立清单中的字段、项目与 JSON 语法错误 | [4363b43](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52716284020) |
+| [v0.39.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.39.0) | 从菜单 15 核对华为 eNSP 实验文件 | [d81167e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52718464607) |
 
 ### v0.27.1　批量故障和检查点复用
 
@@ -113,6 +114,10 @@
 批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
+
+### v0.39.0　从 Windows 菜单核对合成控制台记录
+
+[本次发布](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52718464607) 的 11 项检查全部通过。Windows 四组各通过 482 项，Ubuntu 四组各通过 474 项并跳过 8 项 Windows 专用检查。[Windows 恢复测试](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52718464607/job/163159627641) 验证菜单 15 对合成记录的处理及历史选择器。[合集恢复](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52718464607/job/163159627546) 核对了 107 个标签和 10,640 个归档文件。
 
 ### v0.38.0　核对清单诊断的跨版本行为
 

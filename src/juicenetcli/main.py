@@ -106,6 +106,10 @@ def arguments() -> argparse.ArgumentParser:
     preflight.add_argument("--explain", action="store_true", help="Explain change types, risks and undo origins")
     preflight.add_argument("--lang", choices=("zh", "en"), default="zh")
     preflight.add_argument("--json", action="store_true", help="Output counts and diagnostics without input text")
+    topology = sub.add_parser("ensp-topology", help="Inspect nodes and wired links in a local eNSP project")
+    topology.add_argument("file", type=Path, help="Local .topo file, read without opening eNSP")
+    topology.add_argument("--lang", choices=("zh", "en"), default="zh")
+    topology.add_argument("--json", action="store_true", help="Print the offline inventory as JSON")
     ensp = sub.add_parser("ensp-check", help="Compare two saved Huawei console exchanges with a lab reference")
     ensp.add_argument("directory", type=Path, help="Folder with the three sanitized Huawei lab files")
     ensp.add_argument("--paged-brief", action="store_true",
@@ -214,6 +218,10 @@ def main() -> int:
         if (args.action in ("simulate", "connect", "start", "practice") and not getattr(args, "file", None)
                 and hasattr(sys.stdin, "reconfigure") and not is_console(sys.stdin)):
             sys.stdin.reconfigure(encoding="utf-8-sig", errors="strict", newline=None)
+        if args.action == "ensp-topology":
+            from .topology import run_topology
+
+            return run_topology(args.file, lang=lang, as_json=args.json)
         if args.action == "ensp-check":
             from .suite import run_ensp
 

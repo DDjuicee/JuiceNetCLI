@@ -14,6 +14,7 @@ from .model import Context, Intent, Port, Profile, State, Support, Vendor
 from .output import Row, has_brief_header, review_inventory
 from .parser import QUERIES, interface_aliases, interface_key, parse, vlan_set
 from .port_status import PortStatus, read_overview, read_status
+from .vlan_status import Vlan, read_vlan
 
 if TYPE_CHECKING:
     from .query_report import LiveReport
@@ -589,6 +590,16 @@ class Remote:
                 self.profile.features["hostname"] = Support.MAYBE
         self.profile.features[key] = Support.YES
         return text
+
+    def vlan_detail(self, vid: int) -> Vlan:
+        if type(vid) is not int or not 1 <= vid <= 4094:
+            raise Error("E1003", "VLAN ID 1–4094")
+        text = self.read("vlans")
+        try:
+            return read_vlan(text, self.profile.vendor, vid)
+        except Error:
+            self.profile.features["vlans"] = Support.UNKNOWN
+            raise
 
     def port_overview(self) -> list[PortStatus]:
         text = self.read("ports")

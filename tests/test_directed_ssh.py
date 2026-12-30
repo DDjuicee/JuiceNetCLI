@@ -1627,6 +1627,103 @@ class DirectedSSHTests(unittest.TestCase):
         s.run("conf t")
         self.assertIn("do sh ip int br", s.run(":changes"))
 
+    def test_vlan_id_reads_only_the_native_table_and_limits_both_views(self):
+        vrp = ("The total number of vlans is : 3\nVID Type Ports\n------------------\n"
+               "1 common UT:GE0/0/1(D)\n10 common TG:GE0/0/5(U) GE0/0/6(D)\n"
+               "              GE0/0/7(U)\n          UT:Eth-Trunk8(D)\n100 common\n"
+               "VID Status Property MAC-LRN Statistics Description\n10 enable private-value")
+        ios = ("VLAN Name Status Ports\n---- ------------ --------- ----------------\n"
+               "1 default active Gi0/1\n10 staff active Gi0/5, Gi0/6\n"
+               "                         Gi0/7, Po8\n1002 fddi-default act/unsup\n"
+               "VLAN Type SAID MTU Parent RingNo\n10 private-value")
+        for target, command, table, header, line, raw, other in (
+            ("huawei", "sh vl id 10", vrp, "VLAN 10", "GE0/0/6  tagged  down", "TG:GE0/0/5(U)", "GE0/0/1"),
+            ("cisco", "dis vl 0010", ios, "VID 10", "Gi0/6  ?  ?", "10 staff active Gi0/5", "Gi0/1"),
+        ):
+            with self.subTest(target=target):
+                wire, out, err = self.cli(target, command + "\n:raw\n", replies={2: table})
+                self.assertEqual(wire, [QUERIES[target]["version"], QUERIES[target]["vlans"]])
+                self.assertIn(header, out)
+                self.assertIn(line, out)
+                self.assertIn(raw, out)
+                self.assertNotIn(other, out)
+                self.assertNotIn("private-value", out + err)
+                if target == "huawei":
+                    self.assertIn("Eth-Trunk8  untagged  down", out)
+                    self.assertIn("GE0/0/7  tagged  up", out)
+                else:
+                    self.assertIn("Po8  ?  ?", out)
+                    self.assertIn("staff", out)
+                    self.assertNotIn("untagged", out)
+
+    def test_vlan_id_accepts_vid_ports_and_local_do_but_never_assumes_membership(self):
+        table = "VID Ports\n1 UT:100GE1/0/9(D)\n4094\n"
+        wire, out, err = self.cli("huawei", "enable\nconf t\ndo sh vlan id 4094\n", replies={2: table})
+        self.assertFalse(err)
+        self.assertEqual(wire, ["display version", "display vlan"])
+        self.assertIn("VLAN 4094", out)
+        self.assertIn("未列出端口", out)
+        self.assertNotIn("100GE", out)
+        wire, out, err = self.cli("cisco", "sys\ndis vl 1\n", replies={2: "VLAN Name Status Ports\n1 default active"})
+        self.assertFalse(err)
+        self.assertEqual(wire, ["show version", "show vlan"])
+        self.assertIn("未列出端口", out)
+
+    def test_vlan_id_fails_closed_on_ambiguous_rows_and_forgets_prior_raw(self):
+        vrp = "VID Type Ports\n10 common TG:GE1/0/2(U)\n"
+        ios = "VLAN Name Status Ports\n10 staff active Gi1/0/2\n"
+        for target, command, rows in (
+            ("huawei", "sh vl id 10", [vrp + "10 common", vrp * 2, vrp + "  UT:Gi1/0/2(U)",
+                                      vrp + "1 common GE2/0/4(U)", vrp + "  TG:", vrp.replace("(U)", "(X)"),
+                                      vrp.replace("10 common", "100 common"), vrp.replace("10 common", "10"),
+                                      "The total number of vlans is : 2\n" + vrp, vrp + "private-value"]),
+            ("cisco", "dis vlan 10", [ios + "10 staff active", ios * 2, ios + "  GE1/0/2",
+                                      ios + "  Gi2/0/9,", ios + "1 default missing", ios + "  private-value",
+                                      ios.replace("10 staff", "100 staff"), ios.splitlines()[1],
+                                      ios + "4095 private-value active", ios + "    Gi1/0/2, Gi1/0/4"]),
+        ):
+            for n, table in enumerate(rows):
+                with self.subTest(target=target, n=n):
+                    wire, out, err = self.batch(target, command, replies={2: table}, status=1)
+                    self.assertEqual(wire, [QUERIES[target]["version"], QUERIES[target]["vlans"]])
+                    self.assertFalse(out)
+                    self.assertIn("E4002", err)
+                    self.assertNotIn("private-value", err)
+        transport = DirectedTransport("huawei")
+        session = Session(Remote(transport, target="huawei"), "cisco")
+        self.addCleanup(session.journal.close)
+        with patch.object(transport, "query", side_effect=[vrp, vrp * 2]):
+            session.run("sh vlan id 10")
+            self.assertIn("GE1/0/2", session.run(":raw"))
+            with self.assertRaisesRegex(Error, "E4002"):
+                session.run("sh vlan id 10")
+            self.assertEqual(session.run(":raw"), "∅")
+            self.assertEqual(session.profile.support("vlans"), Support.UNKNOWN)
+
+    def test_vlan_id_invalid_forms_stop_before_ssh(self):
+        for target, version, prefix in (("huawei", "sh ver", "sh vl id "), ("cisco", "dis ver", "dis vl ")):
+            for value in ("0", "4095", "-1", "00001", "１０", "10,12", "10 to 12", "1 | inc up", "1;exit", "1\nsave"):
+                wire, out, err = self.batch(target, version, prefix + value, status=1)
+                self.assertFalse(wire or out)
+                self.assertIn("-c 2", err)
+            wire, out, err = self.batch(target, prefix + "10", options=("--json",), status=1)
+            self.assertFalse(wire)
+            self.assertEqual(json.loads(out)["results"], [])
+        wire, out, err = self.batch("huawei", "sh vl id", status=1)
+        self.assertFalse(wire or out)
+
+    def test_vlan_id_simulator_limits_copied_state_only(self):
+        for target, syntax, command in (("huawei", "cisco", "sh vl id "), ("cisco", "huawei", "dis vl ")):
+            session = Session(Simulator(target), syntax)
+            self.addCleanup(session.journal.close)
+            before = session.device.snapshot()
+            self.assertIn("SIM", session.run(command + "1"))
+            self.assertEqual(len(session.run(":raw").splitlines()), 2)
+            with self.assertRaisesRegex(Error, "E4002"):
+                session.run(command + "4094")
+            self.assertEqual(session.run(":raw"), "∅")
+            self.assertEqual(session.device.snapshot(), before)
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

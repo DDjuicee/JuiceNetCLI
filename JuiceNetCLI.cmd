@@ -8,7 +8,7 @@ for %%F in (
     doctor drivers ensp_live ensp_query ensp_windows errors executor expectations interface_changes launch main model output
     parser planner port_status practice preflight preview query_report replay route_check script_review session
     simulator ssh start suite sweep terminal topology trunk_check views
-    vlan_check
+    vlan_check vlan_status
 ) do (
     if not exist "src\juicenetcli\%%F.py" goto incomplete
     for %%A in ("src\juicenetcli\%%F.py") do if "%%~zA"=="0" goto incomplete

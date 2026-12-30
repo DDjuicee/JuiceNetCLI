@@ -298,6 +298,8 @@ class Session:
             selection = op.extensions[0] if op.extensions else None
             if op.resource == "ports" and op.prop == "status":
                 return self._port_overview(selection)
+            if op.resource == "vlans" and op.prop == "id":
+                return self._vlan_detail(op.value)
             if op.prop == "selected":
                 return self._selected_query(op.resource)
             return self.query(op.resource, selection, interface=op.target)
@@ -375,6 +377,25 @@ class Session:
             exc.d.configuration_state, exc.d.rollback_state = "changed", "pending"
             raise
         return info(plan, self.driver) + "\n" + self.tr("SIM · 已回读验证", "SIM · verified by readback")
+
+    def _vlan_detail(self, vid: int) -> str:
+        self.raw = ""
+        self.event("query.vlans")
+        if self.device.simulation:
+            state = self.device.snapshot()
+            if vid not in state.vlans:
+                raise Error("E4002", "VLAN · missing")
+            state.vlans = {vid: state.vlans[vid]}
+            self.raw = view = simulated("vlans", state, self.profile, self.ctx.syntax)
+            label = "SIM · VLAN"
+            if self.preview is not None:
+                label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
+        else:
+            vlan = self.device.vlan_detail(vid)
+            self.raw = vlan.raw
+            view = vlan.display(self.ctx.syntax, self.lang == "zh")
+            label = self.tr("单 VLAN · 仅列出的端口 · ? 未知", "one VLAN · listed ports only · ? unknown")
+        return f"[{label}] {self.driver.query('vlans')}\n{view}"
 
     def _port_overview(self, selection: tuple[str, str] | None) -> str:
         self.raw = ""

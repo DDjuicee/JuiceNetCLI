@@ -1724,6 +1724,78 @@ class DirectedSSHTests(unittest.TestCase):
             self.assertEqual(session.run(":raw"), "∅")
             self.assertEqual(session.device.snapshot(), before)
 
+    def test_vlan_brief_matches_whole_vlans_across_wrapped_lines_and_retains_tagging(self):
+        vrp = ("VID Type Ports\n1 common UT:GE0/0/1(U)\n10 common TG:GE0/0/5(U)\n"
+               "           GE0/0/6(D)\n        UT:GE0/0/7(U)\n100 common\n"
+               "VID Status Property MAC-LRN Statistics Description\n10 enable private-value")
+        ios = ("VLAN Name Status Ports\n1 default active Gi0/1\n10 staff active Gi0/5, Gi0/6\n"
+               "                         Gi0/7, Po8\n1002 fddi-default act/unsup\nVLAN Type SAID MTU\n10 private-value")
+        for target, before, query, table, ports, excluded in (
+            ("huawei", ("en",), "sh vl br | inc down", vrp, "TG:GE0/0/5(up), TG:GE0/0/6(down), UT:GE0/0/7(up)", "GE0/0/1"),
+            ("cisco", (), "dis vl br | inc Po8", ios, "Gi0/5, Gi0/6, Gi0/7, Po8", "Gi0/1"),
+        ):
+            with self.subTest(target=target):
+                wire, out, err = self.batch(target, *before, query, replies={2: table})
+                self.assertEqual(wire, [QUERIES[target]["version"], QUERIES[target]["vlans"]])
+                self.assertIn("include · 1/3", out)
+                self.assertIn(ports, out)
+                self.assertNotIn(excluded, out)
+                self.assertNotIn("private-value", out + err)
+                flattened = [" ".join(line.split()) for line in out.splitlines()]
+                self.assertEqual(flattened[-2], ("VLAN" if target == "huawei" else "VID") + " Name Status Ports")
+                self.assertEqual(flattened[-1], ("10 ? ? " if target == "huawei" else "10 staff active ") + ports)
+                if target == "cisco":
+                    self.assertNotIn("TG:", out)
+                wire, out, err = self.cli(target, "\n".join((*before, query, ":raw", "")), replies={2: table})
+                self.assertEqual(len(wire), 2)
+                self.assertIn(excluded, out)
+                self.assertNotIn("private-value", out + err)
+
+    def test_vlan_brief_rejects_bad_hidden_records_and_preserves_plain_table_queries(self):
+        for target, prefix, before, table in (
+            ("huawei", "sh vl", ("en",), "VID Ports\n1 UT:GE1/0/1(U)\n2 TG:GE2/0/1(X)"),
+            ("cisco", "dis vl", (), "VLAN Name Status Ports\n1 default active Gi0/1\n2 alt active Gi0/2,GE0/2"),
+        ):
+            wire, out, err = self.batch(target, *before, prefix + " br | inc MISSING", replies={2: table}, status=1)
+            self.assertEqual(len(wire), 2)
+            self.assertFalse(out)
+            self.assertIn("E4002", err)
+            wire, out, err = self.batch(target, prefix, replies={2: table})
+            self.assertIn(table, out)
+            self.assertEqual(len(wire), 2)
+            wire, out, err = self.batch(target, *before, prefix + " br", options=("--json",), status=1)
+            self.assertFalse(wire)
+            self.assertEqual(json.loads(out)["results"], [])
+            wire, out, err = self.batch(target, *before, prefix + " br 10", status=1)
+            self.assertFalse(wire or out)
+        wire, out, err = self.batch("huawei", "sh vl br", status=1)
+        self.assertFalse(wire or out)
+        self.assertIn("E1002", err)
+
+    def test_vlan_brief_does_not_infer_empty_vlan_status_or_name(self):
+        table = "The total number of vlans is : 2\nVID Ports\n4000\n1 UT:GE1/0/5(U)"
+        _, out, err = self.cli("huawei", "en\nconf t\ndo sh vl br | exc GE1\n", replies={2: table})
+        self.assertIn("exclude · 1/2", out)
+        self.assertIn("4000 ? ? -", " ".join(out.split()))
+        self.assertNotIn("active", out + err)
+
+    def test_vlan_brief_simulation_and_completion_avoid_observed_state_claims(self):
+        for target, syntax, query in (("huawei", "cisco", "sh vl br"), ("cisco", "huawei", "dis vl br")):
+            session = Session(Simulator(target), syntax)
+            self.addCleanup(session.journal.close)
+            if syntax == "cisco":
+                session.run("enable")
+            before = session.device.snapshot()
+            self.assertIn("brief", session.complete(query[:-2]))
+            self.assertIn("include", session.complete(query + " | i"))
+            self.assertNotIn("include", session.complete(query[:-2] + " | i"))
+            out = session.run(query + " | inc MISSING")
+            self.assertIn("SIM", out)
+            self.assertIn("include · 0/", out)
+            self.assertNotIn("GigabitEthernet", out)
+            self.assertIn("GigabitEthernet", session.run(":raw"))
+            self.assertEqual(before, session.device.snapshot())
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

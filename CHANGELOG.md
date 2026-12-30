@@ -1,5 +1,11 @@
 # JuiceNetCLI 变更记录
 
+## 0.66.0 · 双向 VLAN 摘要和整行筛选
+
+- SSH 使用 `enable` 后的 `show vlan brief` 或 `display vlan brief` 显示已核验的 VLAN 成员摘要。保留 `show vlan`、`display vlan` 的原生表格。
+- 将续行归入原 VLAN 后在本地按字面文本筛选。命中一个端口会保留同组其他端口和标签。未知字段标 `?`，未列出端口标 `-`。
+- 在模拟器展示本地状态，在 SSH 仅从原有整表读取。遇到未知表格时停止，不输出未筛选整表。
+
 ## 0.65.0 · 用 Cisco 或华为命令按编号查看单个 VLAN
 
 - 在 SSH 输入 `show vlan id 10` 或 `display vlan 10`，只显示指定 VLAN 和回显中列出的端口。支持缩写和 Cisco 配置视图内的 `do show vlan id 10`。

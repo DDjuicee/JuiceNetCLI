@@ -17,10 +17,12 @@ from .model import SYNTAX, Context, Intent, Plan, State
 from .output import (
     display_brief,
     display_overview,
+    display_vlans,
     interface_view,
     simulated,
     simulated_overview,
     simulated_rows,
+    simulated_vlans,
 )
 from .parser import interface_key, offers, parse
 from .planner import commands, dependent_routes, diff, plan_change
@@ -300,6 +302,8 @@ class Session:
                 return self._port_overview(selection)
             if op.resource == "vlans" and op.prop == "id":
                 return self._vlan_detail(op.value)
+            if op.resource == "vlans" and op.prop == "brief":
+                return self._vlan_overview(selection)
             if op.prop == "selected":
                 return self._selected_query(op.resource)
             return self.query(op.resource, selection, interface=op.target)
@@ -377,6 +381,25 @@ class Session:
             exc.d.configuration_state, exc.d.rollback_state = "changed", "pending"
             raise
         return info(plan, self.driver) + "\n" + self.tr("SIM · 已回读验证", "SIM · verified by readback")
+
+    def _vlan_overview(self, selection: tuple[str, str] | None) -> str:
+        self.raw = ""
+        self.event("query.vlans")
+        if self.device.simulation:
+            state = self.device.snapshot()
+            self.raw = simulated("vlans", state, self.profile, self.profile.vendor)
+            view = simulated_vlans(state, self.ctx.syntax, selection, self.lang == "zh")
+            label = self.tr("SIM · VLAN · (T) 表示模拟 Trunk", "SIM · VLAN · (T) simulated trunk")
+            if self.preview is not None:
+                label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
+        else:
+            records = self.device.vlan_overview()
+            self.raw = "\n".join(item.raw for item in records)
+            view = display_vlans(records, self.ctx.syntax, selection, self.lang == "zh")
+            label = self.tr("VLAN 摘要 · ? 未知 · - 未列出端口", "VLAN summary · ? unknown · - no ports listed")
+            if self.profile.vendor == "huawei":
+                label += self.tr(" · TG 带标签 · UT 无标签", " · TG tagged · UT untagged")
+        return f"[{label}] {self.driver.query('vlans')}\n{view}"
 
     def _vlan_detail(self, vid: int) -> str:
         self.raw = ""

@@ -37,6 +37,8 @@ Plan 绑定 before、risk、level 和目标作用域。步骤顺序就是依赖�
 
 ## 目标厂商与操作者语法
 
+`query.vlan_brief` 与单 VLAN 复用 `read_vlans`，按 VLAN 归组后交由 `_display_table` 在排版前做字面筛选。模拟输出复用原有快照中的成员关系，独立显示 Trunk 标记。
+
 `vlan_status` 解析一张主表，按 VLAN ID 分组处理换行，逐个检查成员别名和可选的 VRP 总数。换 VLAN 时清除上一组的标签。解析器不读取附表描述，不从 TG/UT 推断端口模式。
 
 `InterfaceChanges` 按不区分大小写的原始接口名索引最近两张表。对比使用完整字段，独立于输入语法、筛选和排版。本机 eNSP 的交互命令生成器和读取循环共用一个实例。SSH 和模拟器各会话独立，SSH 无有效表头、断开或重新连接均会清除对比记录。

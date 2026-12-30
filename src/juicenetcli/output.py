@@ -13,6 +13,7 @@ from .errors import Error, clean
 from .model import Context, Profile, State, Vendor, vlan_text
 from .parser import interface_key, parse
 from .port_status import PortStatus
+from .vlan_status import Vlan
 
 
 @dataclass(frozen=True)
@@ -379,6 +380,32 @@ def display_overview(records: Sequence[PortStatus], syntax: Vendor, selection: t
     return _display_table(cells, selection, zh)
 
 
+def display_vlans(records: Sequence[Vlan], syntax: Vendor, selection: tuple[str, str] | None, zh: bool) -> str:
+    cells = [["VLAN" if syntax == "cisco" else "VID", "Name", "Status", "Ports"]]
+    for record in records:
+        members = []
+        for item in record.members:
+            if item.tagging == "?":
+                members.append(item.port)
+            else:
+                tag = "TG" if item.tagging == "tagged" else "UT"
+                members.append(f"{tag}:{item.port}({item.link})")
+        cells.append([str(record.vid), record.name, record.status, ", ".join(members) or "-"])
+    return _display_table(cells, selection, zh)
+
+
+def _simulated_members(state: State, vid: int) -> str:
+    return ", ".join(k + ("(T)" if p.mode == "trunk" else "") for k, p in state.ports.items()
+                     if (p.mode == "access" and p.access_vlan == vid) or (p.mode == "trunk" and vid in p.allowed))
+
+
+def simulated_vlans(state: State, syntax: Vendor, selection: tuple[str, str] | None, zh: bool) -> str:
+    cells = [["VLAN" if syntax == "cisco" else "VID", "Name", "Status", "Access / Trunk"]]
+    for vid, name in sorted(state.vlans.items()):
+        cells.append([str(vid), name or "-", "?", _simulated_members(state, vid) or "-"])
+    return _display_table(cells, selection, zh)
+
+
 def simulated_overview(state: State, syntax: Vendor, selection: tuple[str, str] | None, zh: bool) -> tuple[str, str]:
     headings = (["Port", "Admin", "Status", "Protocol"] if syntax == "cisco" else
                 ["Interface", "Admin", "PHY", "Protocol"])
@@ -491,9 +518,7 @@ def simulated(key: str, state: State, profile: Profile, syntax: Vendor) -> str:
     if key == "vlans":
         lines = ["VLAN  Name                 Access / Trunk"]
         for vid, name in sorted(state.vlans.items()):
-            ports = [k + ("(T)" if p.mode == "trunk" else "") for k, p in state.ports.items()
-                     if (p.mode == "access" and p.access_vlan == vid) or (p.mode == "trunk" and vid in p.allowed)]
-            lines.append(f"{vid:<5} {name or '-':<20} {', '.join(ports)}")
+            lines.append(f"{vid:<5} {name or '-':<20} {_simulated_members(state, vid)}")
         return "\n".join(lines)
     if key == "brief":
         return brief(simulated_rows(state), syntax)

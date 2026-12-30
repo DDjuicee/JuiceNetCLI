@@ -154,7 +154,6 @@ def grammar(vendor: str) -> list[Rule]:
             Rule(user, "enable", "enable"), Rule(priv, "disable", "disable"),
             Rule(port, "switchport trunk allowed vlan", "allowed", "list", "allowed"),
             Rule(port, "standby", "hsrp", "hsrp", "hsrp"),
-            Rule(priv, "show vlan brief", "query.vlans"),
         ]
     else:
         rules += [
@@ -175,6 +174,8 @@ def grammar(vendor: str) -> list[Rule]:
             rules.append(Rule(views, phrase, "query." + key))
         if key == "vlans" and c:
             rules.append(Rule(views, phrase + " id", "query.vlans", "id"))
+        if key == "vlans":
+            rules.append(Rule(priv if c else views, phrase + " brief", "query.vlan_brief"))
         if key == "config":
             rules.append(Rule(views, phrase + " interface", "query.config", "port"))
     if c:
@@ -193,7 +194,8 @@ DANGER = {"reload", "reboot", "format", "erase", "delete", "reset", "install", "
 
 
 def _filterable(op: Intent) -> bool:
-    return op.action == "query" and (op.resource == "brief" or (op.resource == "ports" and op.prop == "status"))
+    return op.action == "query" and (op.resource == "brief" or
+                                     (op.resource, op.prop) in (("ports", "status"), ("vlans", "brief")))
 
 
 def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> list[str]:
@@ -306,7 +308,7 @@ def parse(line: str, ctx: Context) -> Intent:
         base, selection = split_brief_filter(line)
         op = parse(base, ctx)
         if not _filterable(op) or not selection:
-            raise Error("E1003", "IP or port status summary only", span=(line.index("|"), len(line)))
+            raise Error("E1003", "IP, port status or VLAN summary only", span=(line.index("|"), len(line)))
         return replace(op, source=line, extensions=(selection,))
     bad = re.search(r"[\x00-\x08\x0a-\x1f\x7f;|]", line)
     if bad or len(line) > 1024:
@@ -403,6 +405,8 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
     parts = value.split()
     if key == "query.status":
         return Intent("query", "ports", prop="status")
+    if key == "query.vlan_brief":
+        return Intent("query", "vlans", prop="brief")
     if key == "query.vlans" and value:
         return Intent("query", "vlans", prop="id", value=_id(value))
     if key == "query.this":

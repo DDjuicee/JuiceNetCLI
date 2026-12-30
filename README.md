@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.65.0 · Python 3.11+
+DDjuice · JuiceNet · 0.66.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.65.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.65.0/JuiceNetCLI-v0.65.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.66.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.66.0/JuiceNetCLI-v0.66.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -36,7 +36,7 @@ SSH 依次询问主机、账号、端口和 `known_hosts` 文件。请预先核�
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。`jncli start` 直接进入离线菜单。启动菜单的输入或输出重定向时也只提供离线工具。
 
-**当前范围**　0.65.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.66.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -66,30 +66,30 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.65.0)下载 `juicenetcli-0.65.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.66.0)下载 `juicenetcli-0.66.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.65.0
-.\.venv-0.65.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.65.0-py3-none-any.whl
-.\.venv-0.65.0\Scripts\jncli.exe --version
-.\.venv-0.65.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.65.0\Scripts\jncli.exe open
+python -m venv .venv-0.66.0
+.\.venv-0.66.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.66.0-py3-none-any.whl
+.\.venv-0.66.0\Scripts\jncli.exe --version
+.\.venv-0.66.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.66.0\Scripts\jncli.exe open
 # 只使用离线工具时，上一行改用下面的命令
-# .\.venv-0.65.0\Scripts\jncli.exe start
+# .\.venv-0.66.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.65.0
-.venv-0.65.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.65.0-py3-none-any.whl
-.venv-0.65.0/bin/jncli --version
-.venv-0.65.0/bin/jncli doctor --require-metadata
-.venv-0.65.0/bin/jncli open
+python3 -m venv .venv-0.66.0
+.venv-0.66.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.66.0-py3-none-any.whl
+.venv-0.66.0/bin/jncli --version
+.venv-0.66.0/bin/jncli doctor --require-metadata
+.venv-0.66.0/bin/jncli open
 # 只使用离线工具时，上一行改用下面的命令
-# .venv-0.65.0/bin/jncli start
+# .venv-0.66.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `open` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -651,6 +651,19 @@ sh ip int br | inc down
 `+` 表示新出现，`-` 表示本次未见，`~` 表示同名端口字段变化。对比先于本地筛选，两次查询的行顺序可以不同。名称只忽略大小写。PHY 和 Protocol 显示状态变化，IP 地址和 VPN 不显示前后值。最多显示 20 项明细。模拟器比较的是两次查询到的本地快照。
 
 `:changes` 不轮询设备。`:changes clear` 清除本会话的对比记录。SSH 遇到不完整的表、无有效表头、摘要读取失败或断线时需重新收集两次。跨会话核对请使用[独立清单](#实时核对独立清单)。
+
+### 按成员筛选 VLAN 摘要
+
+```sh
+jncli connect vrp.example.net -u operator --target huawei -c enable -c "sh vl br | inc down"
+jncli connect ios.example.net -u operator --target cisco -c "dis vl br | inc Gi0/7"
+```
+
+[Cisco 的 `show vlan brief`](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-17/command_reference/b_1717_9300_cr/vlan_commands.html) 和[华为的 `display vlan brief`](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_wlan/en/content/wlan/01_terminal_network_slow/edesk_sta_rate_is_slow_edesk014.html) 在这里都从现有的 `display vlan` 或 `show vlan` 回显提取成员。华为回显带有标签和链路状态时，`TG:GE0/0/7(down)` 表示该端口带标签且报告为 down，`UT` 表示无标签。Cisco 主表通常没有这两项。`?` 表示未知，`-` 表示没有列出端口。
+
+先检查整张主表，再将同一 VLAN 的端口合并为一条记录。`include` 和 `exclude` 区分大小写，按字面匹配整条记录。`Gi0/7` 也会匹配 `Gi0/70`。命中一个成员会显示同一 VLAN 下列出的其他成员。交互会话中 `:raw` 保留筛选前的全部成员行，不含附表。原生整表可用 `show vlan` 或 `display vlan` 单独查询。
+
+本机 eNSP 控制台不支持 VLAN 查询。模拟器仅显示本地快照，`(T)` 表示模拟 Trunk。
 
 ### 按编号查看 VLAN 成员
 

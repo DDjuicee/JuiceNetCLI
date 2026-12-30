@@ -178,13 +178,13 @@ class EnspQueryTests(unittest.TestCase):
             return original(driver, key)
 
         original = Driver.query
-        with (patch("juicenetcli.ensp_query.parse", wraps=parse) as parsed,
+        with (patch("juicenetcli.parser.parse", wraps=parse) as parsed,
               patch.object(Driver, "query", record_query)):
             self.run_cli("show ip interface brief", "--json")
         parsed.assert_called_once_with("show ip interface brief", Context("cisco"))
         self.assertEqual(calls, [("huawei", "brief")])
         for intent in (Intent("set", "version"), Intent("query", "config"), Intent("query", "brief")):
-            with (self.subTest(intent=intent), patch("juicenetcli.ensp_query.parse", return_value=intent),
+            with (self.subTest(intent=intent), patch("juicenetcli.parser.parse", return_value=intent),
                   patch.object(replay, "_read_text") as read):
                 self.assertIn("E1003", self.run_cli("show version", status=1))
                 read.assert_not_called()

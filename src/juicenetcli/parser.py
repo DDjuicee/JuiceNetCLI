@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 
 from .errors import Error, clean
-from .model import ALL, Context, Intent, Profile, Support, unicast_endpoint
+from .model import ALL, Context, Intent, Profile, Support, Vendor, unicast_endpoint
 
 QUERIES = {
     "cisco": {"version": "show version", "config": "show running-config",
@@ -17,6 +17,22 @@ QUERIES = {
                "vlans": "display vlan", "ports": "display interface",
                "brief": "display ip interface brief", "routes": "display ip routing-table"},
 }
+
+
+def parse_console_query(line: str) -> tuple[Vendor, str] | None:
+    """Only complete ASCII commands in the user view. Never forward the input."""
+    if not re.fullmatch(r"[\t -~]{1,1024}", line):
+        return None
+    command = " ".join(line.lower().split())
+    syntax: Vendor = "cisco" if command.startswith("show ") else "huawei"
+    try:
+        intent = parse(line, Context(syntax))
+    except Error:
+        return None
+    if (intent.action != "query" or intent.resource not in ("version", "brief")
+            or command != QUERIES[syntax][intent.resource]):
+        return None
+    return syntax, intent.resource
 
 
 @dataclass(frozen=True)

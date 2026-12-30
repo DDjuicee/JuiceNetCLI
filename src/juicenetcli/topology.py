@@ -5,6 +5,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from . import __version__
+from .errors import Error
 
 _MAX_BYTES = 2 * 1024 * 1024
 _MAX_ELEMENTS = 32768
@@ -18,7 +19,7 @@ _CHILDREN = {
     "lines": ("line",), "line": ("interfacePair",), "shapes": ("shape",), "txttips": ("txttip",),
 }
 _FIELDS = {
-    "dev": ("id", "model"), "interface": ("count",),
+    "dev": ("id", "model", "name", "com_port"), "interface": ("count",),
     "line": ("srcDeviceID", "destDeviceID"), "interfacePair": ("srcIndex", "tarIndex"),
 }
 _ENCODING = re.compile(rb"""^(?:\xef\xbb\xbf)?<\?xml\s+[^?]*?\bencoding\s*=\s*["']([^"']*)["']""")
@@ -31,7 +32,7 @@ class _Invalid(Exception):
 
 
 class _ProjectTree(ET.TreeBuilder):
-    """Keep only connectivity fields. The allowed hierarchy also bounds nesting depth."""
+    """Retain connectivity and local console fields. The hierarchy bounds nesting depth."""
 
     def __init__(self):
         super().__init__()
@@ -89,6 +90,10 @@ def _number(value: str | None, **location: int) -> int:
 
 def _inventory(text: str) -> dict:
     root = ET.fromstring(text, parser=ET.XMLParser(target=_ProjectTree()))
+    return _validate(root)
+
+
+def _validate(root: ET.Element) -> dict:
     devices, lines = root.find("devices"), root.find("lines")
     if devices is None or lines is None or len(root) != len({child.tag for child in root}):
         raise _Invalid("invalid_structure")
@@ -127,6 +132,32 @@ def _inventory(text: str) -> dict:
             links += 1
     return {"devices": len(nodes), "links": links, "nodes": list(nodes.values()),
             "cloud_nodes": sum(n["model"] == "Cloud" for n in nodes.values())}
+
+
+def console_target(path: Path, name: str) -> tuple[str, int]:
+    """Resolve exactly one authorized node. Never use a host address from XML."""
+    try:
+        if path.suffix.casefold() != ".topo" or not name.strip() or not name.isprintable():
+            raise _Invalid("invalid_node")
+        root = ET.fromstring(_read(path), parser=ET.XMLParser(target=_ProjectTree()))
+        if _validate(root)["cloud_nodes"]:
+            raise _Invalid("external_link")
+        devices = root.findall("devices/dev")
+        matches = [d for d in devices if d.get("name", "").strip().casefold() == name.strip().casefold()]
+        if len(matches) != 1:
+            raise _Invalid("invalid_node")
+        node = matches[0]
+        model = _MODELS.get(node.get("model", "").strip().lower())
+        if model not in ("S3700", "S5700", "AR201", "AR1220", "AR2220"):
+            raise _Invalid("invalid_node")
+        port = _number(node.get("com_port"))
+        if not 1024 <= port <= 65535 or sum(_number(d.get("com_port", "0")) == port for d in devices) != 1:
+            raise _Invalid("invalid_number")
+        return model, port
+    except (OSError, UnicodeError):
+        raise Error("E1005", "local .topo") from None
+    except (_Invalid, ET.ParseError, ValueError, LookupError):
+        raise Error("E1003", "eNSP · .topo / node / model / com_port / Cloud") from None
 
 
 def inspect_topology(path: Path) -> dict:

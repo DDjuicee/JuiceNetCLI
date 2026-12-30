@@ -1,0 +1,328 @@
+"""An operator's commands reach a synthetic eNSP peer only as two fixed VRP queries."""
+import io
+import os
+import socket
+import struct
+import tempfile
+import unittest
+from collections import deque
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from juicenetcli import ensp_windows
+from juicenetcli.errors import Error
+from juicenetcli.main import main
+
+SAMPLE = Path(__file__).parents[1] / "examples" / "vrp-console"
+PROMPT = b"<EXAMPLE-SW>"
+VERSION = b"display version\r\n"
+BRIEF = b"display ip interface brief\r\n"
+PORT = 3627
+DEVICE = f'<dev id="a" name="Edge7" model="S5700" com_port="{PORT}"/>'
+PROJECT = f'<topo><devices>{DEVICE}<dev id="b" name="PC" model="PC" com_port="0"/></devices><lines/></topo>'
+
+
+def reply(key):
+    data = (SAMPLE / f"huawei-{key}.txt").read_bytes().replace(b"\r\n", b"\n").strip()
+    return data.removeprefix(PROMPT).replace(b"\n", b"\r\n")
+
+
+class Peer:
+    def __init__(self, initial=b"", *, version=None, brief=None, fragment=False):
+        self.pending = deque([initial]) if initial else deque()
+        self.responses = {b"\r\n": b"\r\n" + PROMPT, VERSION: reply("version") if version is None else version,
+                          BRIEF: reply("brief") if brief is None else brief}
+        self.sent = []
+        self.fragment = fragment
+        self.closed = False
+        self.address = None
+
+    def connect(self, address):
+        self.address = address
+
+    def getsockname(self):
+        return "127.0.0.1", 51601
+
+    def getpeername(self):
+        return self.address
+
+    def settimeout(self, seconds):
+        if not 0 < seconds <= 12:
+            raise AssertionError("Every operation needs a deadline")
+
+    def sendall(self, data):
+        self.sent.append(data)
+        if data.startswith(b"\xff"):
+            return
+        response = self.responses[data]
+        if self.fragment:
+            self.pending.extend(bytes([v]) for v in response)
+        else:
+            self.pending.append(response)
+
+    def recv(self, limit):
+        if not self.pending:
+            raise TimeoutError
+        data = self.pending.popleft()
+        if len(data) > limit:
+            self.pending.appendleft(data[limit:])
+        return data[:limit]
+
+    def close(self):
+        self.closed = True
+
+
+class LiveConsoleTests(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name)
+        self.project = self.root / "实验 private-folder.topo"
+        self.project.write_text(PROJECT, encoding="utf8")
+        self.env = {"JNCLI_HOME": str(self.root / "audit")}
+
+    def cli(self, *commands, peer=None, extra=(), status=0, node="Edge7", stdin="", owners=(41, 41),
+            open_peer=True, tty=False, expected_peers=2):
+        peer = Peer() if peer is None else peer
+        args = ["jncli", "ensp-connect", str(self.project), "--node", node, *extra]
+        for command in commands:
+            args.extend(["-c", command])
+        out, err = io.StringIO(), io.StringIO()
+        stream = io.StringIO(stdin)
+        before = self.project.read_bytes()
+        with (
+            patch.dict(os.environ, self.env), patch("sys.argv", args), patch("sys.stdin", stream),
+            patch.object(stream, "isatty", return_value=tty),
+            patch("juicenetcli.ensp_live.client_pid", side_effect=owners) as owner,
+            patch("socket.socket", return_value=peer) as dial,
+            patch("subprocess.Popen") as child, patch("juicenetcli.main.Journal") as journal,
+            patch("juicenetcli.ssh.OpenSSH") as ssh, patch("juicenetcli.replay._read_text") as disk,
+            patch("juicenetcli.simulator.Simulator.execute") as writes,
+            redirect_stdout(out), redirect_stderr(err),
+        ):
+            self.assertEqual(main(), status, out.getvalue() + err.getvalue())
+        if open_peer:
+            dial.assert_called_once_with(socket.AF_INET, socket.SOCK_STREAM)
+            self.assertEqual(peer.address, ("127.0.0.1", PORT))
+            self.assertTrue(peer.closed)
+            self.assertEqual([call.args for call in owner.call_args_list], [(PORT,), (PORT, 51601)][:expected_peers])
+        else:
+            dial.assert_not_called()
+        for mock in (child, journal, ssh, disk, writes):
+            mock.assert_not_called()
+        self.assertEqual(self.project.read_bytes(), before)
+        self.assertFalse((self.root / "audit").exists())
+        output = out.getvalue() + err.getvalue()
+        for value in ("private-folder", "private-value", "EXAMPLE-SW", str(self.root), "Traceback"):
+            self.assertNotIn(value, output)
+        return output
+
+    def test_cisco_commands_are_translated_on_the_wire_and_return_live_values(self):
+        peer = Peer(fragment=True)
+        output = self.cli("SHOW version", "show ip interface brief", peer=peer)
+        self.assertEqual(peer.sent, [b"\r\n", VERSION, BRIEF])
+        for item in ("show version", "display version", "S5700-28C-HI", "VRP V200R009C01SPC012", "5.130",
+                     "show ip interface brief", "display ip interface brief", "IP-Address", "Status",
+                     "192.0.2.10", "NULL0", "up(s)", "*down"):
+            self.assertIn(item, output)
+        for item in ("192.0.2.10/24", "Offline", "SIM ·", "未连接设备", "IOS"):
+            self.assertNotIn(item, output)
+
+    def test_direct_native_input_still_checks_the_device_before_reading_the_table(self):
+        peer = Peer(initial=PROMPT)
+        output = self.cli("display ip interface brief", peer=peer, extra=("--lang", "en"))
+        self.assertEqual(peer.sent, [VERSION, BRIEF])
+        self.assertIn("IP Address/Mask", output)
+        self.assertIn("192.0.2.10/24", output)
+        self.assertIn("read-only", output)
+        self.assertNotIn("S5700-28C-HI", output)
+
+    def test_each_command_gets_a_fresh_reply_including_repeats_and_mixed_syntax(self):
+        peer = Peer(initial=PROMPT)
+        output = self.cli(peer=peer, stdin="show version\nshow version\nshow ip interface brief\n"
+                          "display ip interface brief\n:exit\n", tty=True)
+        self.assertEqual(peer.sent, [VERSION, VERSION, BRIEF, BRIEF])
+        self.assertEqual(output.count("S5700-28C-HI"), 2)
+        self.assertEqual(output.count("NULL0"), 2)
+        self.assertEqual(output.count("192.0.2.10/24"), 1)
+
+    def test_whole_argument_list_is_checked_before_opening_any_socket(self):
+        for bad in ("sh ver", "display vlan", "display current-configuration", "show running-config", "enable",
+                    "system-view", "configure terminal", "undo shutdown", "show version | private-value",
+                    "show version\nsystem-view", "password private-value", "show ip route", "show version\x00",
+                    "show\u00a0version", "", " " * 1025 + "show version"):
+            with self.subTest(command=bad):
+                output = self.cli("show version", bad, status=1, open_peer=False)
+                self.assertIn("E1003", output)
+        self.assertIn("E1003", self.cli("display version", extra=("--syntax", "cisco"), status=1, open_peer=False))
+
+    def test_no_connection_without_an_unambiguous_local_console_declaration(self):
+        for body, node in (
+            (PROJECT, "Other"), (PROJECT, "PC"), (PROJECT, ""), ("<topo/>", "Edge7"),
+            (PROJECT.replace('name="PC"', 'name="Edge7"'), "Edge7"),
+            (PROJECT.replace('model="PC"', 'model="Cloud"'), "Edge7"),
+            (PROJECT.replace('com_port="0"', f'com_port="{PORT}"'), "Edge7"),
+            (PROJECT.replace("S5700", "unsupported"), "Edge7"),
+            (PROJECT.replace(str(PORT), "0"), "Edge7"), (PROJECT.replace(str(PORT), "65536"), "Edge7"),
+            (PROJECT.replace(str(PORT), "22"), "Edge7"), (PROJECT.replace(str(PORT), "1.0"), "Edge7"),
+            ("<!DOCTYPE topo>" + PROJECT, "Edge7"),
+        ):
+            with self.subTest(body=body, node=node):
+                self.project.write_text(body, encoding="utf8")
+                self.assertIn("E1003", self.cli("show version", node=node, status=1, open_peer=False))
+
+    def test_listener_and_established_peer_must_belong_to_the_same_ensp_client(self):
+        for owners in ((None,), (41, None), (41, 42), (OSError("private-value"),)):
+            with self.subTest(owners=owners):
+                peer = Peer()
+                output = self.cli("show version", peer=peer, owners=owners, status=1, open_peer=len(owners) == 2)
+                self.assertIn("E2006", output)
+                self.assertNotIn("SSH", output)
+                self.assertEqual(peer.sent, [])
+
+    def test_login_confirmation_configuration_or_busy_console_never_gets_a_command(self):
+        for initial in (b"Password: ", b"Login: ", b"Username:", b"[EXAMPLE-SW]", b"Continue? [Y/N]",
+                        b"private-value\r\n" + PROMPT, PROMPT + b"part", b"\xff\xfa\x18"):
+            with self.subTest(initial=initial):
+                peer = Peer(initial=initial)
+                output = self.cli("show version", peer=peer, status=1)
+                self.assertIn("E", output)
+                self.assertEqual(peer.sent, [])
+                self.assertNotIn("S5700", output)
+
+    def test_mismatched_or_partial_version_never_allows_a_second_command(self):
+        version = reply("version")
+        for body in (version.replace(b"S5700", b"S3700"), version.replace(b"VRP (R)", b"VRX (R)"),
+                     version.replace(b"display version", b"display vlan"), version.replace(PROMPT, b"<OTHER>"),
+                     version.removesuffix(PROMPT), version.replace(PROMPT, b"---- More ----"),
+                     version.replace(PROMPT, b"Password:"), b"", b"private-value\r\n" + PROMPT,
+                     version + b"\r\nprivate-value\r\n" + PROMPT, version.replace(b"VRP", b"\x08VRP")):
+            with self.subTest(size=len(body)):
+                peer = Peer(initial=PROMPT, version=body)
+                output = self.cli("show version", "show ip interface brief", peer=peer, status=1)
+                self.assertEqual(peer.sent, [VERSION])
+                self.assertNotIn("V200R", output)
+                self.assertNotIn("NULL0", output)
+
+    def test_invalid_interface_output_never_falls_back_to_raw_or_partial_rows(self):
+        brief = reply("brief")
+        for body in (brief.replace(b"up(s)", b"down "), brief.replace(b"NULL0", b"Vlanif10"),
+                     brief.replace(b"IP Address/Mask", b"IP Address"), brief.replace(PROMPT, b"[OTHER]"),
+                     brief.replace(PROMPT, b"---- More ----"), brief + b"private-value"):
+            with self.subTest(size=len(body)):
+                peer = Peer(initial=PROMPT, brief=body)
+                output = self.cli("show ip interface brief", peer=peer, status=1)
+                self.assertEqual(peer.sent, [VERSION, BRIEF])
+                self.assertNotIn("NULL0", output)
+                self.assertNotIn("192.0.2.", output)
+
+    def test_pipe_errors_have_source_lines_and_never_forward_text_or_implicitly_reconnect(self):
+        peer = Peer()
+        out = self.cli(stdin="show version\nprivate-value\nshow ip interface brief\n", status=1, peer=peer)
+        self.assertIn("E1003", out)
+        self.assertIn("2", out)
+        self.assertEqual(peer.sent, [b"\r\n", VERSION])
+        self.assertIn("E1003", self.cli(stdin="", open_peer=False, status=1))
+        self.assertIn("E1003", self.cli(stdin="system-view\n", open_peer=False, status=1))
+
+    def test_console_option_negotiation_is_declined_and_never_interpreted_as_user_input(self):
+        peer = Peer()
+        peer.pending.extend((b"\xff", b"\xfb", b"\x01", b"\xff\xfd", b"\x03", PROMPT))
+        self.cli("show version", peer=peer)
+        self.assertEqual(peer.sent, [b"\xff\xfe\x01", b"\xff\xfc\x03", VERSION])
+
+    def test_console_response_size_is_bounded(self):
+        peer = Peer(initial=PROMPT, version=VERSION + b"x" * (2 * 1024 * 1024) + b"\r\n" + PROMPT)
+        self.assertIn("E4002", self.cli("show version", peer=peer, status=1))
+        self.assertEqual(peer.sent, [VERSION])
+
+    def test_regular_file_exit_and_tty_cancellation_are_checked_without_forwarding_tails(self):
+        peer = Peer(initial=PROMPT)
+        with patch("juicenetcli.main._regular_file", return_value=True):
+            out = self.cli(stdin="show version\n:exit\nprivate-value\n", peer=peer, status=1, extra=("--lang", "en"))
+        self.assertIn("Script line 3", out)
+        self.assertIn("E1002", out)
+        self.assertEqual(peer.sent, [VERSION])
+        self.cli(stdin="?\n:exit\n", tty=True, open_peer=False)
+        peer = Peer(initial=PROMPT)
+        out = self.cli(stdin="system-view\nshow version\nexit\n", peer=peer, tty=True)
+        self.assertEqual(peer.sent, [VERSION])
+        self.assertIn("E1003", out)
+
+    def test_changed_running_version_and_unsolicited_command_echo_end_the_session(self):
+        peer = Peer(initial=PROMPT)
+        original = peer.sendall
+
+        def change_after_first(data):
+            original(data)
+            peer.responses[VERSION] = reply("version").replace(b"5.130", b"5.131")
+
+        peer.sendall = change_after_first
+        output = self.cli("show version", "display version", "show ip interface brief", peer=peer, status=1)
+        self.assertIn("E2005", output)
+        self.assertNotIn("5.131", output)
+        self.assertEqual(peer.sent, [VERSION, VERSION])
+        peer = Peer(initial=PROMPT)
+        peer.pending.extend((b"",))
+        self.cli("show version", peer=peer, status=1)
+        self.assertEqual(peer.sent, [])
+
+    def test_wrong_endpoint_initial_negotiation_or_timeout_is_never_retried(self):
+        peer = Peer()
+        with patch.object(peer, "getpeername", return_value=("192.0.2.1", PORT)):
+            self.assertIn("E2006", self.cli("show version", peer=peer, status=1, expected_peers=1))
+            self.assertEqual(peer.sent, [])
+        peer = Peer(initial=b"\xff\xfd")
+        self.assertIn("E4002", self.cli("show version", peer=peer, status=1))
+        self.assertEqual(peer.sent, [])
+        peer = Peer(initial=b"Username: ")
+        self.assertIn("E2007", self.cli("show version", peer=peer, status=1))
+        self.assertEqual(peer.sent, [])
+        peer = Peer()
+        peer.sendall = peer.sent.append
+        self.assertIn("E2006", self.cli("show version", peer=peer, status=1))
+        self.assertEqual(peer.sent, [b"\r\n"])
+
+    def test_live_transport_is_closed_to_any_other_driver_command(self):
+        from juicenetcli.ensp_live import _read
+
+        peer = Peer()
+        with self.assertRaisesRegex(Error, "E7002"):
+            _read(peer, PROMPT, "config")
+        with (patch("juicenetcli.drivers.Driver.query", return_value="system-view"),
+              self.assertRaisesRegex(Error, "E7002")):
+            _read(peer, PROMPT, "version")
+        self.assertEqual(peer.sent, [])
+
+
+class LocalConsoleOwnershipTests(unittest.TestCase):
+    @staticmethod
+    def record(state, local="127.0.0.1", peer="127.0.0.1", port=PORT, remote=51601, pid=41):
+        return struct.pack("<I4s4s4s4sI", state, socket.inet_aton(local), port.to_bytes(2, "big"),
+                           socket.inet_aton(peer), remote.to_bytes(2, "big"), pid)
+
+    @staticmethod
+    def table(*records):
+        return struct.pack("<I", len(records)) + b"".join(records)
+
+    def test_only_accept_the_matching_listener_and_the_server_side_of_that_connection(self):
+        table = self.table(self.record(2, "0.0.0.0"), self.record(5), self.record(5, remote=51602, pid=53),
+                           self.record(5, local="192.0.2.1", pid=53), self.record(5, peer="192.0.2.2", pid=53),
+                           self.record(2, port=PORT + 1, pid=53))
+        self.assertEqual(ensp_windows._owner(table, PORT, None), 41)
+        self.assertEqual(ensp_windows._owner(table, PORT, 51601), 41)
+        self.assertEqual(ensp_windows._owner(table, PORT, 51602), 53)
+        self.assertIsNone(ensp_windows._owner(table, PORT, 51603))
+        for invalid in (self.table(self.record(2), self.record(2)), b"", table[:-1], self.table(self.record(5))):
+            self.assertIsNone(ensp_windows._owner(invalid, PORT, None))
+
+    def test_unsupported_platform_or_non_ensp_image_prevents_opening_a_channel(self):
+        with patch.object(ensp_windows.sys, "platform", "linux"), patch.object(ensp_windows, "_tcp_table") as table:
+            self.assertIsNone(ensp_windows.client_pid(PORT))
+            table.assert_not_called()
+        with (patch.object(ensp_windows.sys, "platform", "win32"),
+              patch.object(ensp_windows, "_tcp_table", return_value=self.table(self.record(2))),
+              patch.object(ensp_windows, "_client_image", return_value=False) as verify):
+            self.assertIsNone(ensp_windows.client_pid(PORT))
+            verify.assert_called_once_with(41)

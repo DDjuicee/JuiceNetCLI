@@ -1,0 +1,46 @@
+# 用 Cisco 命令操作本机华为 eNSP 节点
+
+安装 Windows 版 Python 3.11+ 和 JuiceNetCLI 后，准备一个已授权的本机 eNSP 实验。打开可信的工程，启动目标模拟节点，在 eNSP 控制台确认它处于空闲的 `<设备名>` 用户视图。留在该视图，不要让其他终端同时输入命令。请保留原来的网络隔离和访问控制。
+
+## 连接
+
+在 PowerShell 输入下列命令。将示例路径和 `Edge7` 换成当前工程路径和画布上的节点名。无需在交换机上启用远程登录，也无需把控制台端口填到命令行。
+
+```powershell
+jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 --syntax cisco
+```
+
+出现 `eNSP>` 后直接输入 Cisco 命令。首条有效命令才打开连接。输入 `?` 查看可用查询，输入 `:exit` 仅关闭 JuiceNetCLI 这一侧的连接。
+
+```text
+show version
+show ip interface brief
+:exit
+```
+
+也可以一次完成两条查询。程序在连接前先验证全部 `-c` 参数，按顺序执行，第一处错误即停止。不会自动重试。
+
+```powershell
+jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "show version" -c "show ip interface brief"
+```
+
+| 操作者输入 | 发到节点 | 终端结果 |
+| --- | --- | --- |
+| `show version` | `display version` | 华为机箱型号、VRP 系统版本和软件数字 |
+| `show ip interface brief` | `display ip interface brief` | Cisco 栏目，保留华为接口名、状态标记和已有 VPN，省略掩码 |
+
+省略 `--syntax` 时，也可以直接输入上表的华为原生命令。`display ip interface brief` 保留掩码。用 `--syntax huawei` 可限定华为语法。不会生成不存在的 IOS 版本或 OK?、Method 字段。首次直接查询接口前，会先用 `display version` 核对机型。重复查询会重新读设备，已有记录和内置模拟器均不参与。
+
+标准输入按行处理，命令有误时报告行号并停止。命令只允许完整拼写，允许大小写与空格、制表符变化。管道、配置命令、特权操作和任意命令透传均不支持。外部真实设备请使用 [OpenSSH 只读入口](../README.md)，连接 Cisco 设备时用 `--syntax huawei`。
+
+## 连接失败时
+
+| 现象 | 应检查的内容 |
+| --- | --- |
+| E1003 或 E1005 | 本地 `.topo` 文件是否可读、节点名和 `com_port` 是否唯一、工程是否有 Cloud 节点。当前识别 S3700、S5700、AR201、AR1220 和 AR2220 系列。识别型号不保证所有镜像均可用 |
+| E2006 | 是否在同一台 Windows 电脑运行对应工程、模拟节点及 eNSP 客户端。程序只连接该节点声明的 IPv4 回环控制台，不打开新端口 |
+| E2007 | 在 eNSP 中处理登录或确认，重新检查当前视图。不要在此处输入密码 |
+| E2005 或 E3003 | 机箱型号与当前工程不匹配，或无法可靠识别设备和版本。检查节点选择，切勿忽略不一致 |
+| E4002 或 E5002 | 检查命令回显、提示符、设备拒绝信息、字符编码、分页及完整表头。控制台入口只接受完整单页 UTF-8 回显。分页时停止，已保存材料另用 [离线核对](replay.md) |
+
+程序在发出设备命令前使用 Windows 的 [TCP 连接表](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable) 和 [进程映像路径](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-queryfullprocessimagenamew) 核对监听端和本次连接是否归属同一 eNSP 客户端。只查询本地进程归属，不更改权限。请自行核实工程、授权和网络隔离，详见[安全范围](../SECURITY.md#本机-ensp-实时控制台)。

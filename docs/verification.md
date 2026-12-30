@@ -118,6 +118,12 @@
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
 
+### v0.43.0　两种命令语法与接口显示
+
+[发布和恢复](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52757915192) 的 11 项任务全部通过。Windows 各通过 523 项，Ubuntu 各通过 515 项并跳过 8 项 Windows 专用测试。[历史恢复](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52757915192/job/163292648408) 核对了 112 个标签和 11,251 个归档文件。[Windows 选择器](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52757915192/job/163292648409) 恢复了全部 112 版。
+
+使用发布 wheel 检查 90 种合成布局，1,260 次离线查询覆盖 8,544 条表格记录。测试检查了接口顺序、原始状态标记、VPN、Cisco 栏目的掩码处理、JSON 和双语摘要。实时控制台的测试另用受控的进程信息和分段字节流。
+
 ### v0.42.0　分别核对产品版本和软件数字
 
 [发布和恢复](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52754416474) 的 11 项检查全部通过。Windows 各通过 511 项，Ubuntu 各通过 503 项并跳过 8 项 Windows 专用测试。[合集](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52754416474/job/163280693507) 恢复了 111 个版本并核对 11,126 个文件，含 4 个合集根文件。[Windows 版本选择器](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52754416474/job/163280693579) 逐版通过。

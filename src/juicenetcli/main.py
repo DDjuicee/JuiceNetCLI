@@ -106,6 +106,15 @@ def arguments() -> argparse.ArgumentParser:
     preflight.add_argument("--explain", action="store_true", help="Explain change types, risks and undo origins")
     preflight.add_argument("--lang", choices=("zh", "en"), default="zh")
     preflight.add_argument("--json", action="store_true", help="Output counts and diagnostics without input text")
+    live = sub.add_parser("ensp-connect", allow_abbrev=False,
+                          help="Operate a running local Huawei eNSP node on Windows with read-only queries")
+    live.add_argument("project", type=Path, help="Trusted local .topo for the running project")
+    live.add_argument("--node", required=True, action=_SingleOption, help="Node label in that project")
+    live.add_argument("--syntax", choices=("cisco", "huawei"), action=_SingleOption,
+                      help="Restrict input to one syntax. The default accepts either syntax")
+    live.add_argument("-c", "--command", action="append",
+                      help="Repeatable version or IP interface summary query. Omit for interactive input")
+    live.add_argument("--lang", choices=("zh", "en"), default="zh")
     topology = sub.add_parser("ensp-topology", help="Inspect nodes and wired links in a local eNSP project")
     topology.add_argument("file", type=Path, help="Local .topo file, read without opening eNSP")
     topology.add_argument("--lang", choices=("zh", "en"), default="zh")
@@ -225,9 +234,14 @@ def main() -> int:
             parser.error("--file accepts only one script for this command")
         args.file = args.file[0]
     try:
-        if (args.action in ("simulate", "connect", "start", "practice") and not getattr(args, "file", None)
+        if (args.action in ("simulate", "connect", "start", "practice", "ensp-connect") and not getattr(args, "file", None)
                 and hasattr(sys.stdin, "reconfigure") and not is_console(sys.stdin)):
             sys.stdin.reconfigure(encoding="utf-8-sig", errors="strict", newline=None)
+        if args.action == "ensp-connect":
+            from .ensp_live import run_console
+
+            return run_console(args.project, args.node, args.command, syntax=args.syntax, lang=lang,
+                               file_input=_regular_file(sys.stdin))
         if args.action == "ensp-topology":
             from .topology import run_topology
 

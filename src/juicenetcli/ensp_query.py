@@ -1,32 +1,15 @@
 """Answer two read-only intents using a single verified Huawei console capture."""
 import json
-import re
 from pathlib import Path
 
 from . import __version__
 from .drivers import Driver
-from .errors import Error, clean
-from .model import Context, Vendor
+from .errors import clean
+from .model import Vendor
 from .output import brief, vrp_status_counts
-from .parser import QUERIES, parse
+from .parser import QUERIES, parse_console_query
 from .replay import VerifiedConsole
 from .suite import load_ensp, print_ensp_error
-
-
-def _translate(line: str) -> tuple[Vendor, str] | None:
-    """Only complete ASCII commands in the user view. Never forward the input."""
-    if not re.fullmatch(r"[\t -~]{1,1024}", line):
-        return None
-    command = " ".join(line.lower().split())
-    syntax: Vendor = "cisco" if command.startswith("show ") else "huawei"
-    try:
-        intent = parse(line, Context(syntax))
-    except Error:
-        return None
-    if (intent.action != "query" or intent.resource not in ("version", "brief")
-            or command != QUERIES[syntax][intent.resource]):
-        return None
-    return syntax, intent.resource
 
 
 def _values(data: VerifiedConsole, syntax: Vendor, key: str, zh: bool) -> str | None:
@@ -52,7 +35,7 @@ def run_query(directory: Path, command: str, *, paged: bool = False, lang: str =
               as_json: bool = False, show_values: bool = False) -> int:
     """Keep values out of JSON, failed comparisons and the default summary."""
     zh = lang == "zh"
-    query = _translate(command)
+    query = parse_console_query(command)
     if query is None:
         if as_json:
             print(json.dumps({"schema_version": 1, "version": __version__, "mode": "offline", "ok": False,

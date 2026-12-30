@@ -69,7 +69,7 @@ def separate_pages(raw: str) -> tuple[str, list[int]]:
     return "\n".join(lines), breaks
 
 
-def check_vrp_software_version(text: str, expected: str) -> str:
+def check_vrp_software_version(text: str, expected: str | None) -> str:
     """Check the software number separately from the preferred product release."""
     anchor = found = None
     for number, line in enumerate(text.split("\n"), 1):
@@ -86,7 +86,7 @@ def check_vrp_software_version(text: str, expected: str) -> str:
         found = number, release[1]
     if found is None:
         raise CaptureError("missing_vrp_software_line", anchor or 1)
-    if found[1] != expected:
+    if expected is not None and found[1] != expected:
         raise CaptureError("vrp_software_version_mismatch", found[0], code="E6001")
     return found[1]
 

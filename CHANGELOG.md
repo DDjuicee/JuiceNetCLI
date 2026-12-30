@@ -1,5 +1,10 @@
 # JuiceNetCLI 变更记录
 
+## 0.44.0 · 用 Cisco 命令实时查询本机华为 eNSP 节点
+
+- Windows 新增 `ensp-connect`。指定已打开的本机工程与节点名，输入 `show version` 或 `show ip interface brief`，程序实时发送对应的 VRP 命令，并按输入语法显示结果。可连续交互，或多次使用 `-c`。
+- 仅连接指定工程中由本机 eNSP 客户端提供的控制台。核对进程、用户视图、命令回显、型号和版本。遇到登录、分页、状态统计冲突或连接异常时停止，不发送配置、不重连、不回退到文件或模拟结果。
+
 ## 0.43.0 · 用 Cisco 或华为命令离线查询 eNSP 记录
 
 - 新增 `ensp-query`，接受 `show version`、`show ip interface brief` 和对应的 `display` 命令。命令经解析和映射后，整组文件必须先通过独立核对。使用同一次读取的结果，按回显顺序显示。

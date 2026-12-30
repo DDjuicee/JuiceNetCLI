@@ -231,6 +231,34 @@ class LiveConsoleTests(unittest.TestCase):
             self.assertIn("E1003", self.cli(command, open_peer=False, status=1))
             self.assertIn("E1003", self.cli(stdin=command + "\n", open_peer=False, status=1))
 
+    def test_stats_only_skips_identity_and_counts_full_filtered_and_empty_selections(self):
+        peer = Peer(initial=PROMPT)
+        out = self.cli("sh ver", "dis ip int br", "sh ip int br | inc down", "dis ip int br | inc PRIVATE",
+                       peer=peer, extra=("--stats-only",))
+        self.assertEqual(peer.sent, [VERSION, BRIEF, BRIEF, BRIEF])
+        doc = json.loads(out)
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["mode"], "stats")
+        self.assertEqual(doc["transport"], "ensp")
+        self.assertNotIn("device", doc)
+        self.assertEqual(len(doc["results"]), 3)
+        for index, (item, up, down) in enumerate(zip(doc["results"], (1, 0, 0), (1, 1, 0)), 2):
+            counts = {"up": up, "down": down}
+            self.assertEqual(item, {"command_index": index, "total": 2, "selected": up + down,
+                                    "physical": counts, "protocol": counts, "admin_down": down, "unassigned": up})
+        for value in ("NULL0", "192.0.", "EXAMPLE", "S5700", "5.130", "PRIVATE", "Edge7", "127.0.0.1"):
+            self.assertNotIn(value, out)
+
+    def test_stats_only_requires_an_ip_read_before_console_and_checks_every_row(self):
+        flag = ("--stats-only",)
+        no_ip = json.loads(self.cli("sh ver", status=1, open_peer=False, extra=flag))
+        self.assertEqual(no_ip["error"], {"stage": "input", "code": "E1003", "command_index": None})
+        peer = Peer(initial=PROMPT, brief=reply("brief").replace(b"192.0.2.10/24", b"invalid"))
+        broken = json.loads(self.cli("dis ip int br | inc up", peer=peer, status=1, extra=flag))
+        self.assertEqual(broken["error"], {"stage": "query", "code": "E4002", "command_index": 1})
+        self.assertEqual(broken["results"], [])
+        self.assertNotIn("device", broken)
+
     def test_specific_port_status_queries_remain_outside_the_live_console(self):
         for query in ("sh int Gi0/0/7", "display interface GigabitEthernet 0/0/7"):
             with self.subTest(query=query):

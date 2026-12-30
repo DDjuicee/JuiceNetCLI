@@ -107,6 +107,8 @@ dis ip int br | inc down
 
 输入 `:changes pin` 可固定最近一次完整 IP 摘要。此后需要对比时先查一次，再输入 `:changes`，不必每次重新固定。`:changes unpin` 恢复相邻两次的比较。`:changes clear` 一并清除固定基准。以上命令均在本地处理，只在交互输入时可用。
 
+批量查询只需知道有多少个接口处于各状态时，运行 `jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "sh ip int br" --stats-only`。程序输出一行 JSON，`results[0].physical.down` 包括管理关闭的接口，`admin_down` 单独列出其中的管理关闭数量。只在 `ok=true` 时读取这些数字。详见[只取接口计数](../README.md#只取接口计数)。
+
 ## 在本地筛选接口
 
 查询时会按当前终端宽度排列接口列。显示不下的行按接口逐项列出，长字段不省略。改变窗口大小后再查即可重新排版。

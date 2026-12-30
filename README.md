@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.71.0 · Python 3.11+
+DDjuice · JuiceNet · 0.72.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.71.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.71.0/JuiceNetCLI-v0.71.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.72.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.72.0/JuiceNetCLI-v0.72.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -36,7 +36,7 @@ SSH 依次询问主机、账号、端口和 `known_hosts` 文件。请预先核�
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。`jncli start` 直接进入离线菜单。启动菜单的输入或输出重定向时也只提供离线工具。
 
-**当前范围**　0.71.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.72.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -66,30 +66,30 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.71.0)下载 `juicenetcli-0.71.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.72.0)下载 `juicenetcli-0.72.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.71.0
-.\.venv-0.71.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.71.0-py3-none-any.whl
-.\.venv-0.71.0\Scripts\jncli.exe --version
-.\.venv-0.71.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.71.0\Scripts\jncli.exe open
+python -m venv .venv-0.72.0
+.\.venv-0.72.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.72.0-py3-none-any.whl
+.\.venv-0.72.0\Scripts\jncli.exe --version
+.\.venv-0.72.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.72.0\Scripts\jncli.exe open
 # 只使用离线工具时，上一行改用下面的命令
-# .\.venv-0.71.0\Scripts\jncli.exe start
+# .\.venv-0.72.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.71.0
-.venv-0.71.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.71.0-py3-none-any.whl
-.venv-0.71.0/bin/jncli --version
-.venv-0.71.0/bin/jncli doctor --require-metadata
-.venv-0.71.0/bin/jncli open
+python3 -m venv .venv-0.72.0
+.venv-0.72.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.72.0-py3-none-any.whl
+.venv-0.72.0/bin/jncli --version
+.venv-0.72.0/bin/jncli doctor --require-metadata
+.venv-0.72.0/bin/jncli open
 # 只使用离线工具时，上一行改用下面的命令
-# .venv-0.71.0/bin/jncli start
+# .venv-0.72.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `open` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -873,6 +873,27 @@ jncli connect ios.example.net -u operator --target cisco -c "dis cur int GE0/1"
 只读对照保留设备的实际接口名。读取 Cisco 的整份允许列表时，例如 `switchport trunk allowed vlan 20-23,100`，华为语法下显示 `VLAN = 20 to 23 100`。单独的添加、删除仍按原动作显示。只有 Native VLAN 值时，PVID 标成未知。请另行核实实际转发和报文标签行为。
 
 识别到重复赋值或无法可靠转换的字段时，整段以白名单过滤后的原生格式显示。设备没有报告的默认值不会自动补全。**这些内容用于查阅，不可作为变更脚本。**
+
+### 只取接口计数
+
+批量巡检只需统计时使用 `--stats-only`。下例分别用 Cisco 语法查华为、用华为语法查 Cisco。
+
+```text
+jncli connect vrp.example.net -u operator --target huawei -c "sh ip int br" --stats-only
+jncli connect ios.example.net -u operator --target cisco -c "dis ip int br | inc down" --stats-only
+jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "sh ver" -c "sh ip int br" --stats-only
+```
+
+确认退出码为 0 且 `ok=true` 后，逐项读取 `results`。`command_index` 从 1 开始，对应原来的 `-c` 顺序。版本命令不单独返回结果。`total` 是验证过的整表行数，`selected` 是实际选中的行数。其他数字只统计选中行。
+
+| 字段 | 含义 |
+| --- | --- |
+| `physical.up` / `physical.down` | 物理状态。管理关闭已计入 down |
+| `protocol.up` / `protocol.down` | 协议状态。`up(s)` 等带标记的 up 归入 up |
+| `admin_down` | 物理列中带 `*down` 或 `administratively down` 的行数 |
+| `unassigned` | 未分配 IPv4 地址的接口数 |
+
+`| inc down` 匹配整行中的文字，可能命中协议列或其他字段。只看物理 down 时，直接读取未筛选结果的 `physical.down`。筛选为空时计数为 0。查询失败时 `ok=false` 且 `results` 是空数组。此模式不接受 `--json`、`--verify-only` 或 `--expect-file`，至少要有一条 IP 接口摘要。
 
 ### 给巡检脚本返回 JSON
 

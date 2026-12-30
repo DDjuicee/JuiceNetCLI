@@ -2244,6 +2244,71 @@ class DirectedSSHTests(unittest.TestCase):
         sim.run(":changes clear")
         self.assertIn("还需查询 2 次", sim.run(":changes"))
 
+    def test_stats_only_counts_selected_rows_in_both_directions_without_values(self):
+        for target, command, port in (("huawei", "sh ip int br", "sh ip int Vlan10 br"),
+                                      ("cisco", "dis ip int br", "dis ip int Vlanif10")):
+            with self.subTest(target=target):
+                version = "sh ver" if target == "huawei" else "dis ver"
+                log, out, err = self.batch(target, version, command, command + "|inc down", port,
+                                           command + " | inc ABSENT", options=("--stats-only",))
+                self.assertEqual(log, [QUERIES[target]["version"]] + [QUERIES[target]["brief"]] * 4)
+                self.assertFalse(err)
+                self.assertEqual(len(out.splitlines()), 1)
+                doc = json.loads(out)
+                results = []
+                for idx, up, down in ((2, 1, 1), (3, 0, 1), (4, 1, 0), (5, 0, 0)):
+                    counts = {"up": up, "down": down}
+                    results.append({"command_index": idx, "total": 2, "selected": up + down, "physical": counts,
+                                    "protocol": counts, "admin_down": down, "unassigned": down})
+                self.assertEqual(doc, {"schema_version": 1, "version": __version__, "transport": "ssh",
+                                       "ok": True, "mode": "stats", "results": results, "error": None})
+
+    def test_stats_only_drops_all_earlier_counts_after_a_failed_read(self):
+        bad = sample("huawei", "brief") + "\nLoopback411 PRIVATE\n"
+        log, out, err = self.batch("huawei", "sh ip int br", "sh ip int br | inc up", "sh ver",
+                                   options=("--stats-only",), replies={3: bad}, status=1)
+        self.assertEqual(log, ["display version", "display ip interface brief", "display ip interface brief"])
+        self.assertFalse(err)
+        doc = json.loads(out)
+        self.assertEqual(doc, {"schema_version": 1, "version": __version__, "transport": "ssh", "ok": False,
+                               "mode": "stats", "results": [],
+                               "error": {"code": "E4002", "stage": "query", "command_index": 2}})
+
+    def test_stats_only_keeps_sensitive_filter_rejection_without_leaking_the_term(self):
+        log, out, err = self.batch("huawei", "sh ip int br", "sh ip int br | inc SECRET",
+                                   options=("--stats-only",), status=1)
+        self.assertFalse(log or err)
+        self.assertNotIn("SECRET", out)
+        doc = json.loads(out)
+        self.assertEqual(doc["results"], [])
+        self.assertEqual(doc["error"], {"code": "E7002", "stage": "input", "command_index": 2})
+
+    def test_stats_only_needs_ip_inventory_and_refuses_other_actions_before_ssh(self):
+        for commands in (("sh ver",), ("sh ip int br", "enable", "sh run"), ("sh ip int br", "sh int")):
+            log, out, err = self.batch("huawei", *commands, options=("--stats-only",), status=1)
+            self.assertFalse(log or err)
+            doc = json.loads(out)
+            self.assertFalse(doc["ok"])
+            self.assertEqual(doc["error"]["stage"], "input")
+            self.assertEqual(doc["error"]["code"], "E1003")
+            self.assertEqual(doc["results"], [])
+
+    def test_stats_only_rejects_incompatible_output_flags_before_both_transports(self):
+        for args in (["connect", "edge.example.invalid", "--target", "huawei"],
+                     ["ensp-connect", "missing.topo", "--node", "Unknown"]):
+            for options in ([], ["-c", "sh ip int br", "--json"], ["-c", "sh ip int br", "--verify-only"],
+                            ["-c", "sh ip int br", "--expect-file", "private-value.json"]):
+                with (patch("sys.argv", ["jncli", *args, "--stats-only", *options]),
+                      patch("juicenetcli.ssh.OpenSSH") as ssh, patch("juicenetcli.main.Journal") as journal,
+                      patch("socket.socket") as sock, redirect_stderr(io.StringIO()) as err,
+                      self.assertRaises(SystemExit) as status):
+                    main()
+                self.assertEqual(status.exception.code, 2)
+                self.assertNotIn("private-value", err.getvalue())
+                ssh.assert_not_called()
+                journal.assert_not_called()
+                sock.assert_not_called()
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

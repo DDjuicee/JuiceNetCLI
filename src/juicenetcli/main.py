@@ -181,6 +181,8 @@ def arguments() -> argparse.ArgumentParser:
                             help="One JSON object for -c version and IP summary queries. Includes addresses")
         report.add_argument("--verify-only", action="store_true",
                             help="Check -c queries against --expect-file without showing device values")
+        report.add_argument("--stats-only", action="store_true",
+                            help="JSON counts for -c IP summaries. Omits identity, interface names and addresses")
         item.add_argument("--expect-file", type=Path, action=_SinglePath,
                           help="Compare every full IP summary with a local JSON reference. Use --json or --verify-only")
     for item in (menu, opening, sim, ssh):
@@ -283,11 +285,12 @@ def main() -> int:
             parser.error("--expect-file requires --json or --verify-only")
         if args.verify_only and not args.expect_file:
             parser.error("--verify-only requires --expect-file")
-        if args.json or args.verify_only:
+        if args.json or args.verify_only or args.stats_only:
             if not args.command:
-                parser.error(("--verify-only" if args.verify_only else "--json") + " requires --command")
+                flag = "--stats-only" if args.stats_only else "--verify-only" if args.verify_only else "--json"
+                parser.error(flag + " requires --command")
             live_report = LiveReport("ssh" if args.action == "connect" else "ensp", args.expect_file,
-                                     verify_only=args.verify_only, lang=lang)
+                                     verify_only=args.verify_only, stats_only=args.stats_only, lang=lang)
     try:
         if commands:
             from .ssh import validate_queries

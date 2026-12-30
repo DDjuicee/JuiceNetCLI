@@ -9,7 +9,7 @@ from . import __version__
 from .errors import Error
 from .expectations import Expected, compare_interfaces
 from .model import Vendor
-from .output import Row, brief, matching_indices
+from .output import Row, brief, ip_statistics, matching_indices
 from .parser import QUERIES
 from .replay import read_live_reference
 
@@ -48,10 +48,11 @@ class LiveReport:
     """Buffer only validated fields. A failed batch never publishes partial inventory."""
 
     def __init__(self, transport: str, reference: Path | None = None, *,
-                 verify_only: bool = False, lang: str = "zh"):
+                 verify_only: bool = False, stats_only: bool = False, lang: str = "zh"):
         self.transport = transport
         self.reference = reference
         self.verify_only = verify_only
+        self.stats_only = stats_only
         self.lang = lang
         self.filtered_counts: list[tuple[int, int]] = []
         self.expected: Expected | None = None
@@ -65,6 +66,8 @@ class LiveReport:
     def connect(self, vendor: Vendor, has_brief: bool) -> None:
         self.index = None
         if self.verify_only and self.reference is None:
+            raise Error("E1003")
+        if self.stats_only and (not has_brief or self.reference is not None or self.verify_only):
             raise Error("E1003")
         if self.reference is not None:
             if not has_brief:
@@ -87,14 +90,14 @@ class LiveReport:
             if changed:
                 self.mismatch = {"ok": False, "device_fields": changed}
                 raise Error("E6001")
-        if self.verify_only:
+        if self.verify_only or self.stats_only:
             self.device = {"vendor": vendor}
 
     def add(self, syntax: Vendor, key: str, rows: Sequence[Row] = (),
             selection: tuple[str, str] | None = None) -> None:
         if key not in ("version", "brief"):
             raise Error("E1003")
-        if self.verify_only and key == "version":
+        if (self.verify_only or self.stats_only) and key == "version":
             return
         result = {"syntax": syntax, "query": key, "native_command": QUERIES[self.device["vendor"]][key]}
         if key == "brief":
@@ -106,6 +109,11 @@ class LiveReport:
                 self.checks += 1
             indices = (matching_indices(brief(rows, syntax).split("\n")[1:], selection)
                        if selection else range(len(rows)))
+            if self.stats_only:
+                selected = [rows[i] for i in indices]
+                self.results.append({"command_index": self.index, "total": len(rows), "selected": len(selected),
+                                     **ip_statistics(selected)})
+                return
             if self.verify_only:
                 if selection and self.index is not None:
                     self.filtered_counts.append((self.index, len(indices)))
@@ -152,6 +160,8 @@ class LiveReport:
         return 1
 
     def emit(self, code: str | None = None) -> int:
+        if code is None and self.stats_only and not self.results:
+            code = "E9000"
         if code is None and (self.reference is not None or self.verify_only) and (not self.checks or not self.expected):
             code = "E9000"
         success = code is None
@@ -161,7 +171,10 @@ class LiveReport:
         payload = {"schema_version": 1, "version": __version__, "transport": self.transport,
                    "ok": success, "device": self.device if success else None,
                    "results": self.results if success else [], "error": error}
-        if success and self.expected is not None:
+        if self.stats_only:
+            del payload["device"]
+            payload["mode"] = "stats"
+        elif success and self.expected is not None:
             payload["verification"] = {
                 "ok": True, "checks": self.checks, "interfaces": len(self.expected.interfaces),
                 "vrp_software_version_checked": self.expected.vrp_software_version is not None,

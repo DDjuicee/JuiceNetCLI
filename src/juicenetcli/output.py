@@ -61,6 +61,18 @@ def vrp_status_counts(rows: Sequence[Row]) -> dict[str, dict[str, int]]:
     }
 
 
+def ip_statistics(rows: Sequence[Row]) -> dict:
+    """Aggregate accepted device rows. Administrative shutdown is a subset of physical down."""
+    counts = vrp_status_counts(rows)
+    ios_shutdown = sum(row.physical.casefold() == "administratively down" for row in rows)
+    counts["physical"]["down"] += ios_shutdown
+    return {
+        **counts,
+        "admin_down": ios_shutdown + sum(row.physical.casefold().startswith("*down") for row in rows),
+        "unassigned": sum(row.address.casefold() == "unassigned" for row in rows),
+    }
+
+
 def _count_error(counts: list[tuple[int, str]], rows: list[Row], header_seen: bool) -> CaptureError | None:
     """Compare each reported VRP counter with all rows, keeping the original status flags."""
     declared = {}

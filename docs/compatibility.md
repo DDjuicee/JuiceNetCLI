@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.71.0 兼容性矩阵
+# JuiceNetCLI 0.72.0 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -38,6 +38,8 @@
 | 不存在的接口 | 不存在的接口 | inventory lookup | L5 / 禁止 | 完整清单确认不存在 | 拒绝通过 | 未测 | 不完整清单返回 UNKNOWN |
 
 ## 证据和限制
+
+- `--stats-only` 适用于 SSH 和本机 eNSP，至少包含一条 IP 接口摘要。结果为 `mode=stats` 的 JSON。支持整表、单接口和字面筛选，不读取外部清单。
 
 - `:changes pin` 和 `:changes unpin` 支持 SSH、模拟器和交互式 eNSP。固定只影响 `:changes` 比较的起点，不能代替独立清单核对。
 

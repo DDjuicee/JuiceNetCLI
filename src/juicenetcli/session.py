@@ -239,6 +239,7 @@ class Session:
                 # A valid interface token can still fail inventory lookup during navigation.
                 self.last = self.expected = None
                 self.ssh_preview = ""
+                self._forget_interface_read()
             if exc.d.error_code == "E7004":
                 self.audit_failed = True
             if exc.d.error_code == "E6002" or exc.d.configuration_state in ("unknown", "partial"):
@@ -270,8 +271,15 @@ class Session:
                 self.raw = self.ssh_preview = ""
                 self.alternative = None
 
+    def _forget_interface_read(self) -> None:
+        if not self.device.simulation:
+            self.device.clear_interface_read()
+            if self.ctx.view == "interface":
+                self.ssh_preview = ""
+
     def dispatch(self, op: Intent) -> str:
         if op.action in ("enter", "leave"):
+            self._forget_interface_read()
             next_ctx = navigate(self.ctx, op, self.profile, self._interface_state())
             if next_ctx is None:
                 self.closed = True
@@ -283,6 +291,7 @@ class Session:
                     return f"[{label}] {next_ctx.target}"
             return ""
         if op.action == "query":
+            self._forget_interface_read()
             selection = op.extensions[0] if op.extensions else None
             if op.resource == "ports" and op.prop == "status":
                 return self._port_overview(selection)
@@ -292,7 +301,20 @@ class Session:
         if not self.device.simulation:
             self.ssh_preview = self.raw = ""
             self.event("preview." + op.resource)
-            self.ssh_preview = self.device.preview(op)
+            admin = op.resource == "interface" and op.prop == "enabled"
+            try:
+                self.ssh_preview = self.device.preview(op)
+            except Error as exc:
+                if admin and exc.d.error_code == "E3003":
+                    exc.d.suggestions += (self.tr(
+                        "需未分配地址的千兆 Access 口，且当前接口配置明确写出管理状态并与摘要一致。",
+                        "Requires an unnumbered Gigabit Access port with explicit admin state matching the summary."),)
+                raise
+            if admin:
+                self.ssh_preview += "\n" + self.tr(
+                    "仅预览管理状态，未下发。无法确认管理路径或业务影响。再次预览前请重读接口配置。",
+                    "Administrative state only. Nothing sent. Check access and traffic impact independently. "
+                    "Read the interface configuration again for another preview.")
             return self.ssh_preview
         if not self.profile.writable or self.blocked:
             raise Error("E7001")
@@ -527,6 +549,7 @@ class Session:
         if line == ":device info":
             return self.summary()
         if line in (":interface config", ":interface status"):
+            self._forget_interface_read()
             return self._selected_query("config" if line == ":interface config" else "ports")
         if line == ":capabilities":
             return self.profile.evidence + "\n" + "\n".join(
@@ -586,6 +609,7 @@ class Session:
             if line != ":discard" and (self.pending or self.preview):
                 raise Error("E7003", hints=(":discard",))
             syntax = self.ctx.syntax if line == ":discard" else arg
+            self._forget_interface_read()
             self.ctx = Context(self.profile.vendor if syntax == "native" else syntax)
             self.pending = self.preview = self.preview_base = self.last = None
             self.code = self.raw = self.ssh_preview = ""

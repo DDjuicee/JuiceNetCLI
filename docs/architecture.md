@@ -37,6 +37,8 @@ Plan 绑定 before、risk、level 和目标作用域。步骤顺序就是依赖�
 
 ## 目标厂商与操作者语法
 
+`Remote._access_state` 仅保留当前接口的名称与明确的管理状态。读取单接口配置时通过 `_observed_access_state` 检查已验证的 IP 行和过滤字段。再次读取、切换视图、断线或预览消耗旧依据。文字结果由 `Driver.port` 生成，不进入模拟写入执行器。
+
 华为接口视图把 `display this` 解析成针对已选接口的查询。`Session._selected_query` 与 `:interface` 两个快捷命令共用视图、计划和清单检查，随后复用已有单接口配置或状态路径。不会把 `display this` 原样发送给远端。
 
 `Remote.read` 读取 IP 表时先撤销别名。表头校验和清单检查通过后，`interface_aliases` 由完整编号生成有限别名。`Session._interface_state` 将有警告的表保留给诊断，补全和虚拟导航只看可用清单。

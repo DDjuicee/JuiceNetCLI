@@ -407,6 +407,35 @@ def validate_queries(commands: list[str], syntax: Vendor, report: LiveReport | N
     return has_brief
 
 
+def _observed_access_state(filtered: str, vendor: Vendor, name: str, row: Row) -> bool | None:
+    """One explicitly configured physical access port. Absence never implies a default."""
+    key = interface_key(name)
+    if (not key or key[0] != "gigabitethernet" or not re.fullmatch(r"[0-9]+(?:/[0-9]+){1,2}", key[1])
+            or row.address.casefold() != "unassigned" or row.vpn not in (None, "--")):
+        return None
+    context = Context(vendor, "interface", name)
+    values = {}
+    for line in filtered.splitlines()[2:]:
+        try:
+            setting = parse(line.strip(), context)
+        except Error:
+            return None
+        if (setting.resource != "interface" or setting.action != "set"
+                or setting.prop not in ("mode", "access_vlan", "enabled") or setting.prop in values):
+            return None
+        values[setting.prop] = setting.value
+    enabled = values.get("enabled")
+    if values.get("mode") != "access" or type(enabled) is not bool:
+        return None
+    physical, protocol = row.physical.lower(), row.protocol.lower()
+    if enabled and (physical, protocol) in (("up", "up"), ("up", "down"), ("down", "down")):
+        return True
+    disabled = "administratively down" if vendor == "cisco" else "*down"
+    if not enabled and (physical, protocol) == (disabled, "down"):
+        return False
+    return None
+
+
 class Remote:
     simulation = False
     view = "SSH exec / read-only"
@@ -417,6 +446,8 @@ class Remote:
         self.destination = getattr(transport, "destination", transport.host)
         self.connected = True
         self._target = target
+        self._checked_header = False
+        self._access_state: tuple[str, bool] | None = None
         self._opening_version: str | None = None
         if target is not None and target not in QUERIES:
             raise Error("E1003", "SSH target")
@@ -470,6 +501,8 @@ class Remote:
 
     def _expire(self) -> None:
         self.connected = False
+        self._checked_header = False
+        self.clear_interface_read()
         self._opening_version = None
         self.state = State(self.transport.host)
         self.brief_rows = []
@@ -486,6 +519,7 @@ class Remote:
         return Remote(self.transport, expected=self._identity, target=self._target)
 
     def read(self, key: str, *, require_header: bool = False, interface: str = "") -> str:
+        self.clear_interface_read()
         # Only the first read of a prevalidated batch can consume its opening probe.
         opening, self._opening_version = self._opening_version, None
         if not self.connected:
@@ -495,6 +529,7 @@ class Remote:
         # Invalidate old evidence before refreshing it, including when the query fails.
         self.profile.features[key] = Support.UNKNOWN
         if key == "brief":
+            self._checked_header = False
             self.profile.aliases.clear()
             self.state.ports.clear()
             self.brief_rows = []
@@ -532,11 +567,19 @@ class Remote:
                 return text
             self.inventory_warning = ""
             if require_header or has_brief_header(text, self.profile.vendor):
+                self._checked_header = True
                 # The inventory has already rejected all duplicate names and equivalent aliases.
                 self.profile.aliases.update((alias, name) for name in self.state.ports
                                             for alias in interface_aliases(name))
         elif key == "config":
             text = filtered_interface(text, interface) if interface else filtered_config(text)
+            if interface and self._checked_header:
+                name = self.profile.resolve(interface, self.state)
+                row = next((item for item in self.brief_rows if item.name == name), None)
+                if name and row:
+                    enabled = _observed_access_state(text, self.profile.vendor, name, row)
+                    if enabled is not None:
+                        self._access_state = name, enabled
             if not interface and (hostname := unique_hostname(text, self.profile.vendor)):
                 self.state.hostname = hostname
                 self.profile.features["hostname"] = Support.MAYBE
@@ -562,8 +605,23 @@ class Remote:
             self.profile.features["ports"] = Support.UNKNOWN
             raise
 
+    def clear_interface_read(self) -> None:
+        self._access_state = None
+
     def preview(self, op: Intent) -> str:
         # No synthetic baseline, no generic passthrough, no execution route.
+        observed, self._access_state = self._access_state, None
+        if op.resource == "interface" and op.prop == "enabled":
+            if (not self.connected or not observed or observed[0] != op.target or op.action != "set"
+                    or type(op.value) is not bool):
+                raise Error("E3003", "SSH · access / admin state", hints=(":interface config", ":device info"))
+            name, before = observed
+            driver = Driver(self.profile.vendor)
+            old, new = ("enabled" if flag else "shutdown" for flag in (before, op.value))
+            command = driver.port("enabled", op.value) if op.value != before else "∅"
+            return ("SSH DRY-RUN · L3 · CONDITIONAL · write blocked\n"
+                    f"{name} · admin {old} → {new}\n{self.profile.vendor} · {command}\n"
+                    "UNKNOWN · management path / forwarding / rollback")
         if op.resource != "device" or op.prop != "hostname":
             raise Error("E3003", f"{op.prop or op.resource} · SSH read-only", hints=(":capabilities",))
         self.read("config")

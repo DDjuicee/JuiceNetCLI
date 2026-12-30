@@ -1411,6 +1411,137 @@ class DirectedSSHTests(unittest.TestCase):
             self.assertIsNotNone(s.pending)
         self.assertEqual(before, s.device.snapshot())
 
+    def access_session(self, target, *, name=None, address="unassigned", up=False, header=True,
+                       physical=None, protocol=None, vpn="--", mode="access", extra="", admin=None):
+        ios = target == "cisco"
+        name = name or ("GigabitEthernet0/7" if ios else "GE0/0/7")
+        t = DirectedTransport(target)
+        s = Session(Remote(t, target=target), "huawei" if ios else "cisco")
+        self.addCleanup(s.journal.close)
+        fields = ("Interface IP-Address OK? Method Status Protocol" if ios else
+                  "Interface IP Address/Mask Physical Protocol VPN")
+        link = physical or ("up" if up else "administratively down" if ios else "*down")
+        value = protocol or ("up" if up else "down")
+        row = f"{name} {address} " + ("YES unset " if ios else "") + f"{link} {value}" + ("" if ios else " " + vpn)
+        with patch.object(t, "query", return_value=(fields + "\n" if header else "") + row):
+            s.run("dis ip int br" if ios else "sh ip int br")
+        for line in (("sys",) if ios else ("en", "conf t")):
+            s.run(line)
+        s.run("int " + name)
+        mode_cmd = ("switchport mode " if ios else "port link-type ") + mode
+        state = (("no shutdown" if ios else "undo shutdown") if up else "shutdown") if admin is None else admin
+        block = f"interface {name}\n {mode_cmd}\n {state}\n{extra}\n!"
+        return s, t, block
+
+    def test_admin_preview_uses_explicit_scoped_reads_once_and_never_calls_the_device(self):
+        for target in ("huawei", "cisco"):
+            for before in (True, False):
+                for after in (True, False):
+                    with self.subTest(target=target, before=before, after=after):
+                        ios = target == "cisco"
+                        s, t, block = self.access_session(target, up=before)
+                        action = (("undo shut" if ios else "no shut") if after else "shut")
+                        with self.assertRaisesRegex(Error, "E3003") as missing:
+                            s.run(action)
+                        self.assertIn("Access", missing.exception.d.render("zh"))
+                        self.assertIn(":interface config", missing.exception.d.render("en"))
+                        with patch.object(t, "query", return_value=block) as read:
+                            s.run("dis th" if ios else ":interface config")
+                            read.assert_called_once_with(QUERIES[target]["config"])
+                        with patch.object(t, "query", side_effect=AssertionError("no implicit SSH call")):
+                            result = s.run(action)
+                            self.assertIn("SSH DRY-RUN", result)
+                            self.assertIn("write blocked", result)
+                            self.assertIn(s.ctx.target, result)
+                            native = ("no shutdown" if ios else "undo shutdown") if after else "shutdown"
+                            self.assertIn(target + " · " + ("∅" if before == after else native), result)
+                            self.assertEqual(result, s.run(":plan"))
+                            self.assertEqual(result, s.run(":diff"))
+                            self.assertFalse(s.pending)
+                            self.assertFalse(s.code)
+                            self.assertFalse(s.profile.writable)
+                            with self.assertRaisesRegex(Error, "E7003"):
+                                s.run(":apply 123456")
+                            with self.assertRaisesRegex(Error, "E3003"):
+                                s.run(action)
+                            self.assertEqual(s.run(":plan"), "∅")
+
+    def test_admin_change_script_cannot_send_native_writes_or_consume_a_confirmation(self):
+        for target in ("huawei", "cisco"):
+            ios = target == "cisco"
+            name = "Gi0/1" if ios else "GE0/0/1"
+            mode = "switchport mode access" if ios else "port link-type access"
+            config = f"interface {name}\n {mode}\n shutdown\n!\n"
+            data = ("dis ip int br\nsys\nint GE0/1\ndis this\nundo shutdown\n" if ios else
+                    "sh ip int br\nen\nconf t\nint Gi0/0/1\n:interface config\nno shutdown\n")
+            data += ":plan\n:apply 123456\n"
+            log, out, err = self.cli(target, data, status=1, replies={3: config})
+            self.assertEqual(log, [QUERIES[target][k] for k in ("version", "brief", "config")])
+            self.assertEqual(out.count("write blocked"), 2)
+            self.assertIn(target + " · " + ("no shutdown" if ios else "undo shutdown"), out)
+            self.assertIn("E7003", err)
+
+    def test_admin_preview_does_not_reuse_full_config_or_another_ports_data(self):
+        for scoped in (False, True):
+            s, t, block = self.access_session("huawei")
+            command = "do sh run"
+            if scoped:
+                command += " int GE0/0/17"
+                block += "\ninterface GE0/0/17\n port link-type access\n shutdown\n#"
+            with patch.object(t, "query", return_value=block):
+                s.run(command)
+            with self.assertRaisesRegex(Error, "E3003"):
+                s.run("no shut")
+            self.assertEqual(s.run(":plan"), "∅")
+
+    def test_admin_preview_expires_when_leaving_or_refreshing_interface(self):
+        for line in ("exit", "do sh ver", ":discard", "do sh ip int br"):
+            with self.subTest(line=line):
+                s, t, block = self.access_session("huawei")
+                with patch.object(t, "query", return_value=block):
+                    s.run(":interface config")
+                self.assertIn("write blocked", s.run("no shut"))
+                s.run(line)
+                self.assertEqual(s.run(":diff"), "∅")
+
+    def test_admin_preview_refuses_unknown_ambiguous_or_out_of_scope_ports(self):
+        for options in ({"name": "MEth9/8/7"}, {"name": "Loopback7"}, {"name": "Vlanif7"},
+                        {"name": "GE0/0/7.2"}, {"name": "GE0/7:1"}, {"name": "10GE0/7"},
+                        {"name": "GE7"}, {"name": "GE0/1/2/3"}, {"address": "192.0.2.5/24"},
+                        {"mode": "trunk"}, {"extra": " ip address 192.0.2.4 24"},
+                        {"extra": " undo shutdown"}, {"extra": " shutdown"}, {"extra": " port link-type access"},
+                        {"extra": " port trunk pvid vlan 10"}, {"header": False}, {"admin": ""},
+                        {"admin": "no shutdown"}, {"vpn": "BRANCH"}, {"up": True, "physical": "*down"},
+                        {"physical": "down"}, {"physical": "up"}, {"protocol": "up"}):
+            with self.subTest(options=options):
+                s, t, block = self.access_session("huawei", **options)
+                with patch.object(t, "query", return_value=block):
+                    s.run(":interface config")
+                with (patch.object(t, "query", side_effect=AssertionError("no implicit read")),
+                      self.assertRaisesRegex(Error, "E3003")):
+                    s.run("no shutdown")
+                self.assertEqual(s.run(":plan"), "∅")
+
+    def test_admin_preview_cannot_use_a_different_context_or_an_old_port_read(self):
+        for steps in (("exit", "int GE0/0/7"), ("do sh ver",), ("do sh ip int br",),
+                      (":discard", "en", "conf t", "int GE0/0/7"), ("do sh run",), ("bad command",)):
+            with self.subTest(steps=steps):
+                s, t, block = self.access_session("huawei")
+                with patch.object(t, "query", return_value=block):
+                    s.run(":interface config")
+                for line in steps:
+                    if line == "bad command":
+                        with self.assertRaises(Error):
+                            s.run(line)
+                    elif line == "do sh ip int br":
+                        with patch.object(t, "query", return_value=sample("huawei", "brief").replace("0/0/1", "0/0/7")):
+                            s.run(line)
+                    else:
+                        s.run(line)
+                with self.assertRaisesRegex(Error, "E3003"):
+                    s.run("no shut")
+                self.assertEqual(s.run(":plan"), "∅")
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

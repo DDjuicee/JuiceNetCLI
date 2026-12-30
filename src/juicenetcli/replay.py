@@ -3,7 +3,13 @@ from bisect import bisect_left
 from collections.abc import Callable
 from pathlib import Path
 
-from .capture import CaptureError, check_version_pages, separate_pages, vrp_console_body
+from .capture import (
+    CaptureError,
+    check_version_pages,
+    check_vrp_software_version,
+    separate_pages,
+    vrp_console_body,
+)
 from .errors import Error
 from .expectations import ExpectationError, compare, parse_expected
 from .model import Vendor
@@ -71,6 +77,7 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
         stage = "version"
         version_text = reader(version)
         version_counts = expected.version_page_lines if expected else None
+        software = expected.vrp_software_version if expected else None
         if version_counts is not None:
             version_text, version_breaks = separate_pages(version_text)
             result["version_pages"] = len(version_breaks) + 1
@@ -78,10 +85,14 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
             version_text, prompt = vrp_console_body(version_text, commands["version"])
         checked_version = checked_output(commands["version"], version_text)
         profile = identify(checked_version)
-        if version_breaks is not None and version_counts is not None:
+        if version_counts is not None or software is not None:
             _check_positions(version_text, checked_version)
+        if version_breaks is not None and version_counts is not None:
             check_version_pages(checked_version, version_breaks, version_counts)
             result["version_page_lines_checked"] = True
+        if software is not None and profile.vendor == vendor:
+            check_vrp_software_version(checked_version, software)
+            result["vrp_software_version_checked"] = True
         model_known = profile.model != "unknown"
         version_known = not profile.os_version.endswith(" unknown")
         result.update(vendor=profile.vendor, model_known=model_known, version_known=version_known)

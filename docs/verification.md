@@ -106,6 +106,7 @@
 | [v0.39.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.39.0) | 从菜单 15 核对华为 eNSP 实验文件 | [d81167e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52718464607) |
 | [v0.40.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.40.0) | 离线检查 eNSP 工程节点与有线连接 | [2fc3f84](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52735940674) |
 | [v0.40.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.40.1) | 保留华为物理 DOWN 的备用和 FIB 过载标记 | [92825bd](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52738788563) |
+| [v0.41.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.41.0) | 核对华为版本回显的分页与逐页行数 | [01b8acd](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52742130327) |
 
 ### v0.27.1　批量故障和检查点复用
 
@@ -116,6 +117,15 @@
 批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
+
+### v0.41.0　分页回放与安装包长测
+
+[发布与恢复](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52742130327)的 11 项检查全部通过。Windows 各通过 504 项，Ubuntu 各通过 496 项并跳过 8 项 Windows 专用测试。合集恢复核对了 110 个标签和 11,003 个文件。
+
+[Windows 安装包长测](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52742130327/job/163237722698)运行 2,400.05 秒，完成 709,748 轮，覆盖 512 种故障组合。2,773 次故障恢复后核对了 5,546 次还原，结束时无残留会话。这项长测只覆盖 JN-SIM-4。
+
+另对带有产品标识的合成版本行只改变软件数字。仅核对 `os_version` 时，产品标识相同的记录仍可匹配。v0.42.0 增加独立字段，测试覆盖小数末尾零、重复软件行、跨页行号、混合换行、双语菜单和旧清单行为。公开回归样本均为合成数据。
+
 
 ### v0.40.1　物理状态标记与回放差异
 

@@ -22,6 +22,11 @@ _VRP_PROMPT = re.compile(r"<[A-Za-z0-9][A-Za-z0-9_.-]{0,63}>")
 VRP_BANNER = re.compile(
     r"^[ \t]*(?:Huawei Versatile Routing Platform|VRP \(R\) software)\b.*$", re.MULTILINE | re.IGNORECASE,
 )
+VRP_NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)+")
+_VRP_SOFTWARE = re.compile(r"[ \t]*VRP \(R\) software\b", re.ASCII | re.IGNORECASE)
+_VRP_RELEASE = re.compile(
+    r"[ \t]*,[ \t]*Version[ \t]+([^ \t()]+)(?:[ \t]+\([^()\n]+\))?[ \t]*", re.ASCII | re.IGNORECASE,
+)
 
 
 class CaptureError(Error):
@@ -62,6 +67,27 @@ def separate_pages(raw: str) -> tuple[str, list[int]]:
             breaks.append(index + 1)
             lines[index] = ""
     return "\n".join(lines), breaks
+
+
+def check_vrp_software_version(text: str, expected: str) -> None:
+    """Check the software number separately from the preferred product release."""
+    anchor = found = None
+    for number, line in enumerate(text.split("\n"), 1):
+        if anchor is None and VRP_BANNER.fullmatch(line):
+            anchor = number
+        if not (banner := _VRP_SOFTWARE.match(line)):
+            continue
+        if found is not None:
+            raise CaptureError("duplicate_vrp_software_line", number)
+        release = _VRP_RELEASE.fullmatch(line, banner.end())
+        if (not release or not VRP_NUMBER.fullmatch(release[1])
+                or re.search(r"\bVersion\b", line[release.end(1):], re.IGNORECASE | re.ASCII)):
+            raise CaptureError("invalid_vrp_software_line", number)
+        found = number, release[1]
+    if found is None:
+        raise CaptureError("missing_vrp_software_line", anchor or 1)
+    if found[1] != expected:
+        raise CaptureError("vrp_software_version_mismatch", found[0], code="E6001")
 
 
 def check_version_pages(text: str, breaks: list[int], expected: tuple[int, ...]) -> None:

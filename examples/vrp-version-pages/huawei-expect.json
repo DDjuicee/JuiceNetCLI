@@ -3,6 +3,7 @@
   "vendor": "huawei",
   "model": "AR2220",
   "os_version": "VRP V200R003C00",
+  "vrp_software_version": "5.120",
   "version_page_lines": [3, 2],
   "interfaces": [
     {"name": "GigabitEthernet0/0/1", "address": "198.51.100.1/24", "physical": "*down", "protocol": "down", "vpn": "--"},

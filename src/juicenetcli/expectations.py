@@ -3,7 +3,7 @@ import json
 from dataclasses import dataclass
 from itertools import zip_longest
 
-from .capture import CaptureError
+from .capture import VRP_NUMBER, CaptureError
 from .errors import Error
 from .model import Profile, Vendor
 from .output import Row, invalid_row_field
@@ -32,6 +32,7 @@ class Expected:
     interfaces: list[Row]
     config: list[str] | None
     version_page_lines: tuple[int, ...] | None = None
+    vrp_software_version: str | None = None
 
 
 def _unique_keys(pairs: list[tuple]) -> dict:
@@ -119,8 +120,8 @@ def parse_expected(raw: str, vendor: Vendor, with_config: bool, *, vrp_console: 
     keys = ("schema_version", "vendor", "model", "os_version", "interfaces")
     if with_config:
         keys += ("config",)
-    elif vrp_console and vendor == "huawei" and isinstance(data, dict) and "version_page_lines" in data:
-        keys += ("version_page_lines",)
+    elif vrp_console and vendor == "huawei" and isinstance(data, dict):
+        keys += tuple(k for k in ("version_page_lines", "vrp_software_version") if k in data)
     _check_keys(data, keys)
     version = data["schema_version"]
     if type(version) is not int or version != 1:
@@ -133,7 +134,10 @@ def parse_expected(raw: str, vendor: Vendor, with_config: bool, *, vrp_console: 
     rows = _rows(data["interfaces"], vendor)
     config = _config(data["config"], vendor) if with_config else None
     pages = _version_pages(data["version_page_lines"]) if "version_page_lines" in data else None
-    return Expected(data["model"], data["os_version"], rows, config, pages)
+    software = data.get("vrp_software_version")
+    if "vrp_software_version" in data and (not isinstance(software, str) or not VRP_NUMBER.fullmatch(software)):
+        raise ExpectationError("invalid_field", field="vrp_software_version")
+    return Expected(data["model"], data["os_version"], rows, config, pages, software)
 
 
 def compare(expected: Expected, profile: Profile, rows: list[Row], config: list[str] | None) -> dict:

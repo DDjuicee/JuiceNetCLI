@@ -381,6 +381,8 @@ class StartTests(unittest.TestCase):
             with self.subTest(lang=lang):
                 output, err = self.launch("start", "--lang", lang, data=f"15\n1\n{folder}\n0\n")
                 self.assertIn(needle, output)
+                self.assertIn("VRP 软件版本一致" if lang == "zh" else "VRP software version matches", output)
+                self.assertNotIn("5.120", output)
                 self.assertNotIn("DEMO-GW", output)
                 self.assertNotIn(str(folder), output)
                 self.assertEqual(err, "")

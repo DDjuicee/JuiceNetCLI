@@ -1,5 +1,10 @@
 # JuiceNetCLI 变更记录
 
+## 0.42.0 · 单独核对 VRP 软件版本号
+
+- 华为控制台清单可添加 `"vrp_software_version": "5.120"`。即使产品版本号未变，也能逐字核对软件数字，保留末尾的零。单页、分页、菜单 15 和 `replay --vrp-console` 共用此项检查。
+- 软件版本行缺失、重复、格式异常或与清单不符时，在读取摘要前报告位置。旧清单继续按 `os_version` 的原规则检查。可用 `jncli ensp-check examples/vrp-version-pages` 试用合成样本。
+
 ## 0.41.0 · 按独立记录逐页核对华为版本回显
 
 - 当 `display version` 实际分页时，在 `huawei-expect.json` 中加入 `version_page_lines`，按顺序填写每页的非空正文行数。保留控制台首尾提示符和原分页行，仍使用 `huawei-version.txt`。菜单 15、`ensp-check` 和 `replay --vrp-console` 均支持。单页文件沿用原流程。

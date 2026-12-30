@@ -184,6 +184,22 @@ class ReplayTests(unittest.TestCase):
         report = self.console(brief=bad, paged=True, error="E4002")
         self.assertEqual((report["failed_page"], report["rejected_lines"]), (2, [12]))
 
+    def test_software_field_is_exclusive_to_vrp_console_replay(self):
+        ref = json.loads((CONSOLE / "huawei-expect.json").read_text("utf8"))
+        self.path.write_text(json.dumps({**ref, "vrp_software_version": "5.130"}), encoding="utf8")
+        v, b = CONSOLE / "huawei-version.txt", CONSOLE / "huawei-brief.txt"
+        result = self.check("huawei", version=v, brief=b, console=True, expect=self.path)
+        self.assertTrue(result["vrp_software_version_checked"])
+        for vendor in ("huawei", "cisco"):
+            for config in (None, SAMPLES / f"{vendor}-config.txt"):
+                ref = json.loads((SAMPLES / f"{vendor}-expect.json").read_text("utf8"))
+                if not config:
+                    del ref["config"]
+                ref["vrp_software_version"] = "5.130"
+                self.path.write_text(json.dumps(ref), encoding="utf8")
+                err = self.check(vendor, expect=self.path, config=config, error="E1003", explain=True)
+                self.assertEqual(err["reference_error"], {"reason": "unexpected_field"})
+
     def test_version_page_lines_are_only_accepted_with_a_vrp_console_reference(self):
         v = self.path.with_name("version.txt")
         raw = (CONSOLE / "huawei-version.txt").read_text("utf8")

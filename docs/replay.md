@@ -98,6 +98,15 @@ jncli replay --vendor huawei --vrp-console --version-file examples/vrp-console/h
 - 报告中的 `line` 和 `rejected_lines` 仍按各自原始文件计数，包括开头的空行和命令行。缺少结束提示符时，行号指向最后一个非空行之后应出现提示符的位置。
 - 该选项只用于 `--vendor huawei`，不能同时使用 `--config-file`。只有输出正文时，使用普通 `replay`。工具不会启动 eNSP、回答分页或向设备发命令。
 
+### 分别核对两个版本号
+
+[合成示例](../examples/vrp-version-pages/huawei-version.txt)中的 `VRP (R) software, Version 5.120 (AR2200 V200R003C00)` 包含两种信息。仅提供 `os_version` 时，程序优先核对产品版本 `VRP V200R003C00`。如果软件数字也要纳入验收，在[独立清单](../examples/vrp-version-pages/huawei-expect.json)根对象中另写 `"vrp_software_version": "5.120"`。请从可信的独立记录核实，保留每一位。`"5.12"` 与 `"5.120"` 不同，JSON 数字会丢失末尾的零。
+
+菜单 15、`ensp-check` 和使用 `--expect-file` 的 `replay --vrp-console` 都支持这项检查。单页可以只添加该字段，分页时仍需 `version_page_lines`。检查只识别一条 `VRP (R) software, Version` 开头的软件行，数字后可以带一组圆括号内的产品说明。不会从 BootROM、板卡或机箱行提取数字。请保留原始文本，格式不受支持时记录限制。
+
+在 `jncli ensp-check examples/vrp-version-pages --json` 的结果中，`vrp_software_version_checked` 为 `true` 表示软件数字一致。还需核对整体 `ok`，型号、产品版本和接口可能另有差异。可以在示例的临时副本中只改清单的 `"5.120"` 为 `"5.12"`，应在第 1 页第 3 行报告 `vrp_software_version_mismatch`，此时还没有读取接口摘要。
+
+
 ### 版本回显有多页时
 
 先从原控制台独立记下每一屏的**非空正文行数**，按出现顺序填写清单。只数 `display version` 的输出，不计命令行、首尾提示符、空白行或独立的 `---- More ----` 分页提示。保留这些行的原位置。原始行号包含这些行。若终端折行或复制过程使行数无法复核，保留样本并记录限制。
@@ -225,6 +234,7 @@ try {
 | `schema_version` | 整数 1。拒绝其他版本、重复键及未定义的字段 |
 | `vendor` | `cisco` 或 `huawei`，与命令行一致 |
 | `model`、`os_version` | 精确匹配。示例有 `C9200L`、`IOS XE 17.9.1` 和 `VRP Version 5.0`。VRP 软件行有明确产品版本号时优先采用 `VRP V200R019C10SPC500` 这类形式 |
+| `vrp_software_version` | 可选，仅用于华为控制台。原样填写含至少两段 ASCII 数字的点分字符串，详见[分别核对两个版本号](#分别核对两个版本号) |
 | `version_page_lines` | 仅在华为控制台版本输出分页时添加。每页独立确认的非空正文行数，按页组成正整数数组。详见[版本分页说明](#版本回显有多页时) |
 | `interfaces` | 非空数组。每项必须包含 `name`、`address`、`physical`、`protocol`、`vpn`。名称不区分大小写且不得重复，接口顺序不影响匹配。其余字段按解析后的文本逐一核对，不展开别名、不补推掩码 |
 | `vpn` | 回显没有该列时填 JSON 的 `null`。有列时按原值填写，`"--"` 与 `null` 有区别。Cisco 样本填 `null` |

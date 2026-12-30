@@ -100,6 +100,8 @@ def _describe(item: dict, zh: bool, *, explain: bool = False) -> str:
             total = item["version_pages"]
             fields.append(f"版本 {total} 页，逐页行数一致" if zh else
                           f"Version output {total} pages, line counts match")
+        if item.get("vrp_software_version_checked"):
+            fields.append("VRP 软件版本一致" if zh else "VRP software version matches")
     else:
         stage = item["stage"]
         stages = {"expect": "独立清单", "version": "版本", "brief": "接口摘要", "config": "配置",
@@ -194,6 +196,9 @@ def _ensp_hint(report: dict, zh: bool) -> str:
                 "Check the reference model, version and interfaces. Omit config.")
     if stage == "compare":
         return ("请独立复核设备和接口记录。" if zh else "Recheck the device and interface records independently.")
+    if stage == "version" and reason and "vrp_software" in reason:
+        return ("请逐字核对唯一一行 VRP (R) software 中的数字版本及清单 vrp_software_version。" if zh else
+                "Check vrp_software_version against the exact number on the single VRP (R) software line.")
     if reason == "pagination" and stage == "brief" and report["case"] == "huawei-brief":
         return ("保留完整分页，另存为 huawei-paged.txt 并使用 --paged-brief。" if zh else
                 "Keep every page in huawei-paged.txt and use --paged-brief.")

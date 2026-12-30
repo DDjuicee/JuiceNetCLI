@@ -221,6 +221,98 @@ class EnspChecks(unittest.TestCase):
         self.version.write_text("---- More ----\n", encoding="utf8")
         self.assertIn("版本文件需要完整的单页回显", self.cli(status=1))
 
+    def record_software(self, number, **extra):
+        ref = json.loads((SAMPLES / "huawei-expect.json").read_text("utf8"))
+        ref.update(vrp_software_version=number, **extra)
+        self.expect.write_text(json.dumps(ref), encoding="utf8")
+
+    def test_software_product_and_chassis_are_checked_independently(self):
+        self.assertNotIn("vrp_software_version_checked", json.loads(self.cli("--json")))
+        self.record_software("5.130")
+        report = json.loads(self.cli("--json"))
+        self.assertTrue(report["vrp_software_version_checked"] and report["comparison"]["ok"])
+        self.assertIn("VRP 软件版本一致", self.cli())
+        self.assertIn("VRP software version matches", self.cli("--lang", "en"))
+        original = self.version.read_text("utf8")
+        for old, new, field in (("V200R009", "V200R019", "os_version"), ("-HI", "-SI", "model")):
+            with self.subTest(field=field):
+                self.version.write_text(original.replace(old, new), encoding="utf8")
+                err = json.loads(self.cli("--json", status=1))
+                self.assertTrue(err["vrp_software_version_checked"])
+                self.assertEqual((err["stage"], err["error_code"]), ("compare", "E6001"))
+                self.assertEqual(err["comparison"]["device_fields"], [field])
+
+    def test_software_mismatch_with_same_product_stops_before_the_brief(self):
+        self.record_software("5.13")
+        with patch("juicenetcli.replay._read_text", wraps=replay._read_text) as read:
+            err = json.loads(self.cli("--json", status=1))
+        self.assertEqual([call.args[0] for call in read.call_args_list], [self.expect, self.version])
+        self.assertEqual((err["stage"], err["error_code"], err["line"]), ("version", "E6001", 3))
+        self.assertEqual(err["reason"], "vrp_software_version_mismatch")
+        self.assertNotIn("vrp_software_version_checked", err)
+        self.assertNotIn("comparison", err)
+        self.assertNotIn("5.13", self.cli(status=1))
+        self.assertIn("vrp_software_version", self.cli("--lang", "en", status=1))
+
+    def test_software_reference_requires_a_dotted_ascii_string_before_io(self):
+        for value in (None, [], {}, False, 5, 5.13, "", "5", ".5", "5.", "5..13", "5.13 ",
+                      "5.13\n", " 5.13", "５.１３", "Version 5.13", "5.13x", "private-value"):
+            with self.subTest(value=value):
+                self.record_software(value)
+                with patch("juicenetcli.replay._read_text", wraps=replay._read_text) as read:
+                    err = json.loads(self.cli("--json", status=1))
+                read.assert_called_once_with(self.expect)
+                self.assertEqual((err["stage"], err["error_code"]), ("expect", "E1003"))
+                self.assertEqual(err["reference_error"],
+                                 {"reason": "invalid_field", "field": "vrp_software_version"})
+
+    def test_software_ignores_unrelated_versions_and_rejects_damaged_or_duplicate_banners(self):
+        self.record_software("5.130")
+        lines = self.version.read_text("utf8").splitlines()
+        banner = lines[2]
+        body = lines[:2] + ["BootROM Version 5.130", "PCB Version 5.130"]
+        for candidate, reason, line in (
+            ([], "missing_vrp_software_line", 2),
+            ([banner, banner], "duplicate_vrp_software_line", 6),
+            ([banner, banner.replace("5.130", "8.11")], "duplicate_vrp_software_line", 6),
+            ([banner.replace("5.130", "private-value")], "invalid_vrp_software_line", 5),
+            ([banner.replace("5.130", "5.130x")], "invalid_vrp_software_line", 5),
+            ([banner + " Version 5.130"], "invalid_vrp_software_line", 5),
+            ([banner.replace("5.130", "5.130, Version 5.131")], "invalid_vrp_software_line", 5),
+            ([banner.replace("(S5700 ", "(S5700 Version 8.01 ")], "invalid_vrp_software_line", 5),
+        ):
+            with self.subTest(reason=reason, line=line):
+                self.version.write_bytes("\r\n".join(body + candidate + lines[3:]).encode("utf-8-sig"))
+                result = json.loads(self.cli("--json", status=1))
+                self.assertEqual((result["stage"], result["error_code"]), ("version", "E4002"))
+                self.assertEqual((result["reason"], result["line"]), (reason, line))
+                self.assertNotIn("vrp_software_version_checked", result)
+
+    def test_software_works_with_both_pagers_and_preserves_mixed_source_line_endings(self):
+        self.record_software("5.130", version_page_lines=[1, 2])
+        version = self.version.read_text("utf8").replace("VRP (R)", "---- More ----\n\nVRP (R)")
+        self.version.write_bytes(("\r\n" + version.replace(", Version ", ",\tversion  ")).encode("utf-8-sig"))
+        brief = self.brief.read_text("utf8").replace("\n", "\r\n").replace("\r\n\r\n", "\n\r\n")
+        self.paged.write_bytes(brief.replace("Vlanif10", "---- More ----\r\nVlanif10").encode())
+        ok = json.loads(self.cli("--paged-brief", "--json"))
+        self.assertTrue(ok["version_page_lines_checked"] and ok["vrp_software_version_checked"])
+        self.assertEqual((ok["version_pages"], ok["pages"]), (2, 2))
+        self.record_software("8.200", version_page_lines=[1, 2])
+        err = json.loads(self.cli("--paged-brief", "--json", status=1))
+        self.assertEqual((err["failed_page"], err["line"], err["stage"]), (2, 6, "version"))
+        self.assertNotIn("pages", err)
+        self.assertNotIn("8.200", json.dumps(err))
+
+    def test_software_numeric_only_and_multi_component_versions_remain_exact(self):
+        raw = self.version.read_text("utf8").replace("5.130 (S5700 V200R009C01SPC012)", "8.02.013")
+        self.version.write_text(raw, encoding="utf8")
+        self.record_software("8.02.013", os_version="VRP Version 8.02.013")
+        result = json.loads(self.cli("--json"))
+        self.assertTrue(result["vrp_software_version_checked"])
+        self.assertNotIn("8.02.013", json.dumps(result))
+        self.record_software("8.2.013", os_version="VRP Version 8.02.013")
+        self.assertEqual(json.loads(self.cli("--json", status=1))["error_code"], "E6001")
+
     def version_pages(self, expected):
         ref = json.loads((SAMPLES / "huawei-expect.json").read_text("utf8"))
         ref["version_page_lines"] = expected

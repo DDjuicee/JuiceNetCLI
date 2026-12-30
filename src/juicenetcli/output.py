@@ -1,5 +1,8 @@
 """Checked interface views and explicitly synthetic device output."""
+import os
 import re
+import sys
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from ipaddress import IPv4Interface
@@ -260,38 +263,101 @@ def parse_brief(raw: str, vendor: Vendor) -> list[Row]:
     return parse_inventory(raw, vendor)[0]
 
 
-def brief(rows: Sequence[Row], syntax: Vendor) -> str:
-    c = syntax == "cisco"
-    header = f"{'Interface':<28} {'IP-Address' if c else 'IP Address/Mask':<22} {'Status' if c else 'Physical':<22} Protocol"
+def _terminal_columns() -> int | None:
+    """Only use the output handle. A redirected stream keeps the stable text layout."""
+    try:
+        if sys.stdout.isatty():
+            columns = os.get_terminal_size(sys.stdout.fileno()).columns
+            return columns if columns > 0 else None
+    except (AttributeError, OSError, ValueError):
+        pass
+    return None
+
+
+def _columns(text: str) -> int:
+    if text.isascii():
+        return len(text)
+    return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in text
+               if not unicodedata.combining(c))
+
+
+def _cells(rows: Sequence[Row], syntax: Vendor) -> list[list[str]]:
+    cisco = syntax == "cisco"
+    heading = ["Interface", "IP-Address" if cisco else "IP Address/Mask",
+               "Status" if cisco else "Physical", "Protocol"]
     show_vpn = any(row.vpn is not None for row in rows)
     if show_vpn:
-        header += "      VPN (VRP)" if c else "      VPN"
-    lines = [header]
+        heading.append("VPN (VRP)" if cisco else "VPN")
+    result = [heading]
     for row in rows:
         address = row.address
-        if c:
+        if cisco:
             address = address.split("/")[0]
         elif "/" not in address and address.lower() != "unassigned":
             address += "/?"
-        status = row.protocol
+        values = [row.name, address, row.physical, row.protocol]
         if show_vpn:
-            status = f"{status:<13} {row.vpn if row.vpn is not None else '?'}"
-        lines.append(f"{row.name:<28} {address:<22} {row.physical:<22} {status}")
-    return "\n".join(lines)
+            values.append(row.vpn if row.vpn is not None else "?")
+        result.append(values)
+    return result
+
+
+def _fixed(fields: list[str]) -> str:
+    """Preserve byte-for-byte spacing for scripts, raw simulations and filters."""
+    widths = (28, 22, 22, 13)
+    return " ".join([*(v.ljust(widths[i]) for i, v in enumerate(fields[:-1])), fields[-1]])
+
+
+def brief(rows: Sequence[Row], syntax: Vendor) -> str:
+    return "\n".join(_fixed(fields) for fields in _cells(rows, syntax))
+
+
+def _fit(cells: list[list[str]], limit: int) -> list[str]:
+    """Prefer a single row, then labeled fields. Never clip a name, address or state."""
+    widths = [max(_columns(row[i]) for row in cells) for i in range(len(cells[0]))]
+    for gap in (2, 1):
+        if sum(widths) + gap * (len(widths) - 1) < limit:
+            return [(" " * gap).join(
+                v + " " * (widths[i] - _columns(v)) if i < len(widths) - 1 else v
+                for i, v in enumerate(fields)) for fields in cells]
+    heading, *rows = cells
+    if not rows:
+        return heading
+    result = []
+    for fields in rows:
+        if result:
+            result.append("")
+        for label, value in zip(heading, fields, strict=True):
+            line = f"{label}  {value}"
+            if _columns(line) < limit:
+                result.append(line)
+            else:
+                result.extend((label, value))
+    return result
+
+
+def display_brief(rows: Sequence[Row], syntax: Vendor,
+                  selection: tuple[str, str] | None = None, zh: bool = True) -> str:
+    """Match whole records before adapting their layout to the current console."""
+    cells = _cells(rows, syntax)
+    lines = [_fixed(row) for row in cells]
+    prefix = []
+    if selection:
+        indices = matching_indices(lines[1:], selection)
+        lines = [lines[0], *(lines[i + 1] for i in indices)]
+        cells = [cells[0], *(cells[i + 1] for i in indices)]
+        label = "本地筛选" if zh else "local filter"
+        prefix = [f"[{label} · {selection[0]} · {len(indices)}/{len(rows)}]"]
+    columns = _terminal_columns()
+    if columns is not None and any(_columns(line) >= columns for line in lines):
+        lines = _fit(cells, columns)
+    return "\n".join([*prefix, *lines])
 
 
 def matching_indices(lines: Sequence[str], selection: tuple[str, str]) -> list[int]:
     """Both text and JSON match the operator's rendered rows, excluding the heading."""
     action, needle = selection
     return [i for i, line in enumerate(lines) if (needle in " ".join(line.split())) == (action == "include")]
-
-
-def select_brief(table: str, selection: tuple[str, str], zh: bool) -> str:
-    """Apply a literal match to the fully checked, operator-facing rows. Keep the header."""
-    header, *rows = table.split("\n")
-    kept = [rows[i] for i in matching_indices(rows, selection)]
-    label = "本地筛选" if zh else "local filter"
-    return "\n".join([f"[{label} · {selection[0]} · {len(kept)}/{len(rows)}]", header, *kept])
 
 
 def interface_view(filtered: str, vendor: Vendor, syntax: Vendor) -> str | None:
@@ -363,6 +429,11 @@ def configuration(state: State, driver: Driver) -> str:
     return clean("\n".join(lines))
 
 
+def simulated_rows(state: State) -> list[Row]:
+    return [Row(k, p.address or "unassigned", "up" if p.enabled else "admin down", "unknown")
+            for k, p in state.ports.items()]
+
+
 def simulated(key: str, state: State, profile: Profile, syntax: Vendor) -> str:
     if key == "version":
         return f"SIM · {state.hostname} · {profile.vendor} · {profile.model} · {profile.os_version}"
@@ -376,8 +447,7 @@ def simulated(key: str, state: State, profile: Profile, syntax: Vendor) -> str:
             lines.append(f"{vid:<5} {name or '-':<20} {', '.join(ports)}")
         return "\n".join(lines)
     if key == "brief":
-        return brief([Row(k, p.address or "unassigned", "up" if p.enabled else "admin down",
-                          "unknown") for k, p in state.ports.items()], syntax)
+        return brief(simulated_rows(state), syntax)
     if key == "ports":
         lines = []
         for k, p in state.ports.items():

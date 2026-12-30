@@ -12,7 +12,7 @@ from .drivers import Driver
 from .ensp_windows import client_pid
 from .errors import Error, clean
 from .model import Vendor
-from .output import brief, review_inventory, select_brief
+from .output import brief, display_brief, review_inventory
 from .parser import QUERIES, parse_console_query, split_brief_filter
 from .query_report import LiveReport
 from .ssh import checked_output, identify
@@ -153,8 +153,10 @@ def _run(sock: socket.socket, model: str, queries, zh: bool, report: LiveReport 
             output = brief(inventory.rows, syntax)
             if clean(output) != output:
                 raise Error("E4002", "eNSP · interface fields")
-            if selection and report is None:
-                output = select_brief(output, selection, zh)
+            if report is None:
+                output = display_brief(inventory.rows, syntax, selection, zh)
+                if clean(output) != output:
+                    raise Error("E4002", "eNSP · interface fields")
         if report is not None:
             report.add(syntax, key, inventory.rows if key == "brief" else (), selection)
             continue

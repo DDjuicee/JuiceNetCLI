@@ -68,7 +68,9 @@ jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "sh ip int br" --json --
 
 ## 在本地筛选接口
 
-输入 `sh ip int br | inc down` 查看 down 行，或 `dis ip int br | exclude unassigned` 隐藏没有地址的行。只给节点发送原有 IP 接口摘要查询。整张表校验通过后，程序按已显示的接口行做区分大小写的字面查找，保留表头和选中行数。Cisco 栏目省略掩码，用掩码筛选时请使用华为输入。命令行写法见[筛选说明](../README.md#按接口名或状态筛选)。
+查询时会按当前终端宽度排列接口列。显示不下的行按接口逐项列出，长字段不省略。改变窗口大小后再查即可重新排版。
+
+输入 `sh ip int br | inc down` 查看 down 行，或 `dis ip int br | exclude unassigned` 隐藏没有地址的行。只给节点发送原有 IP 接口摘要查询。整张表校验通过后，程序在换行前按整条接口记录做区分大小写的字面查找，保留字段名和选中行数。Cisco 栏目省略掩码，用掩码筛选时请使用华为输入。命令行写法见[筛选说明](../README.md#按接口名或状态筛选)。
 
 标准输入按行处理，命令有误时报告行号并停止。除这一项本地筛选外，不支持其他管道、配置命令、特权操作或任意命令透传。外部真实设备请使用 [OpenSSH 只读入口](../README.md)，操作 Cisco 设备时用 `--target cisco` 即可默认输入华为命令。
 

@@ -13,7 +13,7 @@ from .drivers import Driver
 from .errors import Error, clean
 from .executor import Device, check_pending, check_rollback, execute, rollback, verify
 from .model import SYNTAX, Context, Intent, Plan, State
-from .output import brief, interface_view, select_brief, simulated
+from .output import display_brief, interface_view, simulated, simulated_rows
 from .parser import offers, parse
 from .planner import commands, dependent_routes, diff, plan_change
 from .query_report import LiveReport
@@ -124,8 +124,9 @@ class Session:
         key = command.partition(" ")[2]
         if not key:
             return header + "\n" + preview.changes(self.preview_base, self.preview, self.lang)
-        return f"[{header}] {self.driver.query(key)}\n" + simulated(
-            key, self.preview, self.profile, self.ctx.syntax)
+        output = (display_brief(simulated_rows(self.preview), self.ctx.syntax) if key == "brief" else
+                  simulated(key, self.preview, self.profile, self.ctx.syntax))
+        return f"[{header}] {self.driver.query(key)}\n" + output
 
     def prompt(self) -> str:
         if self.offline:
@@ -336,7 +337,10 @@ class Session:
                 self.raw = output = filtered_interface(native, interface)
             else:
                 self.raw = native
-                output = simulated(key, state, self.profile, self.ctx.syntax)
+                if key == "brief":
+                    output = display_brief(simulated_rows(state), self.ctx.syntax, selection, self.lang == "zh")
+                else:
+                    output = simulated(key, state, self.profile, self.ctx.syntax)
             label = "SIM · native" if key == "config" else "SIM"
         else:
             try:
@@ -356,8 +360,8 @@ class Session:
                     raise Error("E4002", self.device.inventory_warning,
                                 hints=(self.tr("请检查接口摘要的列和完整性",
                                                "Check the interface summary for missing fields"),))
-                if self.device.brief_rows:
-                    output = brief(self.device.brief_rows, self.ctx.syntax)
+                if self.device.brief_rows and self.live_report is None:
+                    output = display_brief(self.device.brief_rows, self.ctx.syntax, selection, self.lang == "zh")
                     label = self.tr("已解析行，缺失字段为 ?，:raw 查看原文", "parsed rows, ? unknown, :raw for original")
                 if self.device.inventory_warning:
                     label += " · " + self.device.inventory_warning
@@ -373,8 +377,6 @@ class Session:
             label += self.tr(" · 单接口片段", " · one interface, partial")
         if self.device.simulation and self.preview is not None:
             label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
-        if selection:
-            output = select_brief(output, selection, self.lang == "zh")
         return f"[{label}] {cmd}\n{output}"
 
     def undo_last(self, *, preview: bool) -> str:

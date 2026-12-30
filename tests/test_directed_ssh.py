@@ -486,6 +486,23 @@ class DirectedSSHTests(unittest.TestCase):
         for value in ("198.51.100", "EXAMPLE-VPN", "Vlanif", "S5700"):
             self.assertNotIn(value, json.dumps(result))
 
+    def test_small_terminal_adjusts_the_visible_inventory_but_never_raw_or_json(self):
+        for target, syntax, command in (("huawei", "cisco", "sh ip int br"), ("cisco", "huawei", "dis ip int br")):
+            transport = DirectedTransport(target)
+            session = Session(Remote(transport, target=target), syntax)
+            self.addCleanup(session.journal.close)
+            with self.subTest(target=target), patch("juicenetcli.output._terminal_columns", return_value=80):
+                result = session.run(command + " | inc down")
+                self.assertIn("1/2", result)
+                self.assertIn("Protocol", result)
+                self.assertLess(max(map(len, result.splitlines()[1:])), 80)
+                self.assertEqual(session.run(":raw").strip(), sample(target, "brief").strip())
+                self.assertEqual(transport.commands, [QUERIES[target]["version"], QUERIES[target]["brief"]])
+            with patch("juicenetcli.output._terminal_columns", side_effect=AssertionError("JSON is independent")):
+                calls, report = self.inventory_json(target, command + " | inc down")
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(len(report["results"][0]["interfaces"]), 1)
+
     def test_verify_only_shows_counts_without_device_fields_or_connection_details(self):
         for target, command, language in (("huawei", "sh ip int br", "zh"), ("cisco", "dis ip int br", "en")):
             with self.subTest(target=target):

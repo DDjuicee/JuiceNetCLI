@@ -133,6 +133,27 @@ class LiveConsoleTests(unittest.TestCase):
         reference.write_text(json.dumps(data), encoding="utf8")
         return ("--json", "--expect-file", str(reference))
 
+    def test_terminal_adapts_each_prompt_without_affecting_counts_or_wire_commands(self):
+        peer = Peer(initial=PROMPT)
+        with patch("juicenetcli.output._terminal_columns", side_effect=[80, 160]):
+            text = self.cli("sh ip int br", "dis ip int br | inc down", peer=peer)
+        headers = [line for line in text.splitlines() if line.startswith("Interface ")]
+        self.assertEqual(len(headers), 2)
+        self.assertLess(len(headers[0]), 80)
+        self.assertGreater(len(headers[1]), 80)
+        self.assertIn("1/2", text)
+        self.assertEqual(peer.sent, [VERSION, BRIEF, BRIEF])
+
+    def test_structured_or_summary_output_does_not_consult_terminal_size(self):
+        with patch("juicenetcli.output._terminal_columns", side_effect=AssertionError("no terminal access")):
+            for flag in ("--json", "--verify-only"):
+                out = self.cli("sh ip int br | inc down", extra=(flag, *self.expected_file()[1:]))
+                if flag == "--json":
+                    doc = json.loads(out)
+                    self.assertEqual(len(doc["results"][0]["interfaces"]), 1)
+                else:
+                    self.assertIn("1/2", out)
+
     def test_verify_only_checks_full_live_tables_without_publishing_values(self):
         peer = Peer(initial=PROMPT)
         options = ("--verify-only", *self.expected_file()[1:])

@@ -6,7 +6,7 @@ from . import __version__
 from .drivers import Driver
 from .errors import clean
 from .model import Vendor
-from .output import brief, vrp_status_counts
+from .output import brief, display_brief, vrp_status_counts
 from .parser import QUERIES, parse_console_query
 from .replay import VerifiedConsole
 from .suite import load_ensp, print_ensp_error
@@ -28,6 +28,9 @@ def _values(data: VerifiedConsole, syntax: Vendor, key: str, zh: bool) -> str | 
                for cell in (row.name, row.address, row.physical, row.protocol, row.vpn or "")):
             return None
         text = brief(data.rows, syntax)
+        if clean(text) != text:
+            return None
+        text = display_brief(data.rows, syntax)
     return text if clean(text) == text else None
 
 

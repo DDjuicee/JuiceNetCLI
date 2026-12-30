@@ -17,6 +17,7 @@ from .model import SYNTAX, Context, Intent, Plan, State
 from .output import (
     display_brief,
     display_overview,
+    display_routes,
     display_vlans,
     interface_view,
     simulated,
@@ -28,6 +29,7 @@ from .output import (
 from .parser import interface_key, offers, parse
 from .planner import commands, dependent_routes, diff, plan_change
 from .query_report import LiveReport
+from .route_status import configured_routes, lookup
 from .views import navigate
 
 MANAGEMENT = (
@@ -305,6 +307,8 @@ class Session:
                 return self._vlan_detail(op.value)
             if op.resource == "vlans" and op.prop == "brief":
                 return self._vlan_overview(selection)
+            if op.resource == "routes" and op.prop == "lookup":
+                return self._lookup_route(op.value)
             if op.prop == "selected":
                 return self._selected_query(op.resource)
             return self.query(op.resource, selection, interface=op.target)
@@ -382,6 +386,22 @@ class Session:
             exc.d.configuration_state, exc.d.rollback_state = "changed", "pending"
             raise
         return info(plan, self.driver) + "\n" + self.tr("SIM · 已回读验证", "SIM · verified by readback")
+
+    def _lookup_route(self, address: str) -> str:
+        self.raw = ""
+        self.event("query.routes")
+        if self.device.simulation:
+            routes = configured_routes(self.device.snapshot().routes)
+            label = self.tr("SIM · 仅已配置的静态路由", "SIM · configured static routes only")
+            if self.preview is not None:
+                label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
+        else:
+            routes = self.device.route_table()
+            label = self.tr("IPv4 · 表内最长前缀 · 未验证转发", "IPv4 · longest listed prefix · forwarding unverified")
+        result = lookup(routes, address)
+        self.raw = "\n".join(row.raw for row in result)
+        view = display_routes(result, self.ctx.syntax, self.profile.vendor, self.lang == "zh")
+        return f"[{label} · {len(result)}] {self.driver.query('routes')}\n{view}"
 
     def _vlan_overview(self, selection: tuple[str, str] | None) -> str:
         self.raw = ""

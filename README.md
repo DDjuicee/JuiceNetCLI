@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.67.0 · Python 3.11+
+DDjuice · JuiceNet · 0.68.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.67.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.67.0/JuiceNetCLI-v0.67.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.68.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.68.0/JuiceNetCLI-v0.68.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -36,7 +36,7 @@ SSH 依次询问主机、账号、端口和 `known_hosts` 文件。请预先核�
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。`jncli start` 直接进入离线菜单。启动菜单的输入或输出重定向时也只提供离线工具。
 
-**当前范围**　0.67.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.68.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -66,30 +66,30 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.67.0)下载 `juicenetcli-0.67.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.68.0)下载 `juicenetcli-0.68.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.67.0
-.\.venv-0.67.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.67.0-py3-none-any.whl
-.\.venv-0.67.0\Scripts\jncli.exe --version
-.\.venv-0.67.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.67.0\Scripts\jncli.exe open
+python -m venv .venv-0.68.0
+.\.venv-0.68.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.68.0-py3-none-any.whl
+.\.venv-0.68.0\Scripts\jncli.exe --version
+.\.venv-0.68.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.68.0\Scripts\jncli.exe open
 # 只使用离线工具时，上一行改用下面的命令
-# .\.venv-0.67.0\Scripts\jncli.exe start
+# .\.venv-0.68.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.67.0
-.venv-0.67.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.67.0-py3-none-any.whl
-.venv-0.67.0/bin/jncli --version
-.venv-0.67.0/bin/jncli doctor --require-metadata
-.venv-0.67.0/bin/jncli open
+python3 -m venv .venv-0.68.0
+.venv-0.68.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.68.0-py3-none-any.whl
+.venv-0.68.0/bin/jncli --version
+.venv-0.68.0/bin/jncli doctor --require-metadata
+.venv-0.68.0/bin/jncli open
 # 只使用离线工具时，上一行改用下面的命令
-# .venv-0.67.0/bin/jncli start
+# .venv-0.68.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `open` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -664,6 +664,19 @@ sh ip int br | inc down
 `+` 表示新出现，`-` 表示本次未见，`~` 表示同名端口字段变化。对比先于本地筛选，两次查询的行顺序可以不同。名称只忽略大小写。PHY 和 Protocol 显示状态变化，IP 地址和 VPN 不显示前后值。最多显示 20 项明细。模拟器比较的是两次查询到的本地快照。
 
 `:changes` 不轮询设备。`:changes clear` 清除本会话的对比记录。SSH 遇到不完整的表、无有效表头、摘要读取失败或断线时需重新收集两次。跨会话核对请使用[独立清单](#实时核对独立清单)。
+
+### 查到某个 IPv4 地址的路由
+
+```sh
+jncli connect vrp.example.net -u operator --target huawei -c "sh ip ro 198.51.100.7"
+jncli connect ios.example.net -u operator --target cisco -c "dis ip rou 198.51.100.7"
+```
+
+沿用 [Cisco 目的地址查询](https://www.cisco.com/c/en/us/td/docs/routers/sdwan/command/iosxe/qualified-cli-command-reference-guide/m-troubleshooting-commands.pdf#page=163) 和[华为目的地址查询](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_security/en/content/security/02_edesk_multi-interface_internet_connect_failed/edesk_multi-interface_internet_connect_failed_edesk003.html)的输入。对端只收到原有的 `display ip routing-table` 或 `show ip route`。JuiceNetCLI 读取整表，在本地查找覆盖该地址的最长前缀。比如有默认路由、`198.51.100.0/24` 和 `198.51.100.128/25` 时，查询 `198.51.100.7` 选中 /24，查询 `198.51.100.130` 选中 /25。
+
+命中同一前缀的路径会一起显示，`:raw` 只显示它们的原始数据行。读数沿用[华为 Public 表](https://info.support.huawei.com/info-finder/encyclopedia/en/Router.html)中的优先级和开销，或 [Cisco 表](https://www.cisco.com/c/en/us/support/docs/ip/routing-information-protocol-rip/16448-default.pdf#page=9)中的管理距离和度量，未知字段显示 `?`。括号内保留原协议名，方括号内保留原厂标记。原生整表命令仍可单独使用。
+
+这只说明**当前回显列出了哪些路径**。IOS 等回显可能缺失一条完整记录而无法被发现。程序不会探测地址，也不验证下一跳、转发或负载分担。解析未支持、声明的统计矛盾或表内没有匹配时会停止。这一查询不支持 JSON、本机 eNSP 或管道筛选。模拟器只在已配置静态路由中查找，不会补推直连网络。
 
 ### 按成员筛选 VLAN 摘要
 

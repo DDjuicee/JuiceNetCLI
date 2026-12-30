@@ -197,6 +197,8 @@ def grammar(vendor: str) -> list[Rule]:
             rules.append(Rule(priv if c else views, phrase + (" status" if c else " brief"), "query.status"))
         elif key == "vlans" and not c:
             rules.append(Rule(views, phrase, "query.vlans", "id", optional=True))
+        elif key == "routes":
+            rules.append(Rule(views, phrase, "query.routes", "IPv4", optional=True))
         else:
             rules.append(Rule(views, phrase, "query." + key))
         if key == "vlans" and c:
@@ -458,6 +460,8 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
         return Intent("query", "vlans", prop="brief")
     if key == "query.vlans" and value:
         return Intent("query", "vlans", prop="id", value=_id(value))
+    if key == "query.routes" and value:
+        return Intent("query", "routes", prop="lookup", value=str(IPv4Address(value)))
     if key == "query.this":
         if not interface_key(ctx.target):
             raise ValueError("interface <type><number>")

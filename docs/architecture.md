@@ -37,6 +37,8 @@ Plan 绑定 before、risk、level 和目标作用域。步骤顺序就是依赖�
 
 ## 目标厂商与操作者语法
 
+`route_status` 分别识别 IOS 全局路由表及 VRP Public 表。校验声明的分组或总数、前缀、下一跳及重复路径。`lookup` 对列出的网络取最长匹配，返回同一前缀的全部已列路径，无优先级换算。
+
 单接口 IP 查询归入 `brief`，附带本地 `interface` 选择条件。文本、JSON、核对摘要和原始行都按接口类型及完整编号检查唯一性。实时 eNSP 使用单独的受限入口，离线回放仍只接受原有完整查询。
 
 `query.vlan_brief` 与单 VLAN 复用 `read_vlans`，按 VLAN 归组后交由 `_display_table` 在排版前做字面筛选。模拟输出复用原有快照中的成员关系，独立显示 Trunk 标记。

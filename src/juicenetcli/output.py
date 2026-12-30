@@ -13,6 +13,7 @@ from .errors import Error, clean
 from .model import Context, Profile, State, Vendor, vlan_text
 from .parser import interface_key, parse
 from .port_status import PortStatus
+from .route_status import Route
 from .vlan_status import Vlan
 
 
@@ -378,6 +379,24 @@ def display_overview(records: Sequence[PortStatus], syntax: Vendor, selection: t
             values.append(record.ifindex or "?")
         cells.append(values)
     return _display_table(cells, selection, zh)
+
+
+def display_routes(records: Sequence[Route], syntax: Vendor, vendor: Vendor, zh: bool) -> str:
+    cisco = syntax == "cisco"
+    source = "IOS AD/Metric" if vendor == "cisco" else "VRP Pre/Cost"
+    cells = [["Prefix" if cisco else "Destination/Mask", "Source" if cisco else "Proto", source,
+              "NextHop", "Interface"]]
+    translations = ({"Static": "S", "OSPF": "O", "RIP": "R"} if cisco else
+                    {"C": "Direct", "S": "Static", "L": "Local", "O": "OSPF", "R": "RIP", "B": "BGP"})
+    for route in records:
+        code = route.protocol
+        if vendor != syntax and code in translations:
+            code = f"{translations[code]} ({code})"
+        if route.flags != "-":
+            code += f" [{route.flags}]"
+        pair = "?/?" if route.preference is None else f"{route.preference}/{route.metric}"
+        cells.append([str(route.network), code, pair, route.hop, route.port])
+    return _display_table(cells, None, zh)
 
 
 def display_vlans(records: Sequence[Vlan], syntax: Vendor, selection: tuple[str, str] | None, zh: bool) -> str:

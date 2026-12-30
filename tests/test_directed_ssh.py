@@ -1862,6 +1862,74 @@ class DirectedSSHTests(unittest.TestCase):
             self.assertNotIn(name[:-1] + "2", s.run(":raw"))
             self.assertEqual(s.device.snapshot(), state)
 
+    def test_route_lookup_only_sends_an_allowlisted_read_and_limits_both_views(self):
+        vrp = ("Routing Tables: Public\nDestinations : 3 Routes : 3\n"
+               "Destination/Mask Proto Pre Cost Flags NextHop Interface\n"
+               "0.0.0.0/0 Static 60 0 RD 192.0.2.1 GE1/0/3\n"
+               "198.51.100.0/24 Static 63 8 RD 192.0.2.2 GE1/0/4\n"
+               "198.51.100.128/25 OSPF 10 7 D 192.0.2.3 GE1/0/5")
+        ios = ("Gateway of last resort is 192.0.2.1 to network 0.0.0.0\n"
+               "S* 0.0.0.0/0 [1/0] via 192.0.2.1\n"
+               "S 198.51.100.0/24 [3/8] via 192.0.2.2, Gi1/4\n"
+               "O 198.51.100.128/25 [110/7] via 192.0.2.3, 00:03:00, Gi1/5")
+        for target, query, table, label, source in (
+            ("huawei", "sh ip ro 198.51.100.128", vrp, "Prefix", "VRP Pre"),
+            ("cisco", "dis ip rou 198.51.100.128", ios, "Destination/Mask", "IOS AD"),
+        ):
+            wire, out, err = self.cli(target, query + "\n:raw\n", replies={2: table})
+            self.assertEqual(wire, [QUERIES[target]["version"], QUERIES[target]["routes"]])
+            self.assertEqual(out.count("198.51.100.128/25"), 2)
+            self.assertEqual(out.count("192.0.2.3"), 2)
+            self.assertIn(label, out)
+            self.assertIn(source, out)
+            self.assertNotIn("192.0.2.2", out + err)
+            self.assertNotIn("0.0.0.0/0", out + err)
+            wire, out, err = self.batch(target, query, replies={2: table + "\nprivate-value"}, status=1)
+            self.assertFalse(out)
+            self.assertIn("E4002", err)
+            self.assertNotIn("private-value", err)
+            wire, out, err = self.batch(target, QUERIES["cisco" if target == "huawei" else "huawei"]["routes"],
+                                        replies={2: table})
+            self.assertIn(table, out)
+            self.assertEqual(len(wire), 2)
+
+    def test_route_lookup_rejects_invalid_input_before_opening_ssh(self):
+        for target, prefix in (("huawei", "sh ip ro "), ("cisco", "dis ip rou ")):
+            for bad in ("192.0.2", "010.2.3.4", "10.0.0.256", "10.0.0.1; save", "10.0.0.1 | inc up",
+                        "example.invalid", "2001:db8::1", "-1", "1\nexit"):
+                wire, out, err = self.batch(target, prefix + bad, status=1)
+                self.assertFalse(wire or out)
+                self.assertIn("-c 1", err)
+            wire, out, err = self.batch(target, prefix + "192.0.2.1", options=("--json",), status=1)
+            self.assertFalse(wire)
+            self.assertEqual(json.loads(out)["results"], [])
+
+    def test_route_lookup_forgets_raw_after_failure_and_never_mutates_the_simulator(self):
+        table = "Gateway of last resort is not set\nC 192.0.2.0/24 is directly connected, Gi0/7"
+        transport = DirectedTransport("cisco")
+        session = Session(Remote(transport, target="cisco"), "huawei")
+        self.addCleanup(session.journal.close)
+        with patch.object(transport, "query", side_effect=[table, table]):
+            session.run("sys")
+            session.run("display ip routing-table 192.0.2.5")
+            self.assertIn("Gi0/7", session.run(":raw"))
+            with self.assertRaisesRegex(Error, "E4002"):
+                session.run("display ip routing-table 198.51.100.1")
+            self.assertEqual(session.run(":raw"), "∅")
+        sim = Simulator("huawei")
+        state = sim.snapshot()
+        state.routes = {("0.0.0.0/0", "192.0.2.1"), ("203.0.113.0/24", "192.0.2.2")}
+        s = Session(sim, "cisco")
+        self.addCleanup(s.journal.close)
+        with patch.object(sim, "snapshot", return_value=state):
+            s.run("en")
+            s.run("conf t")
+            out = s.run("do sh ip ro 203.0.113.47")
+            self.assertIn("SIM", out)
+            self.assertIn("192.0.2.2", out)
+            self.assertNotIn("192.0.2.1", s.run(":raw"))
+            self.assertEqual(len(state.routes), 2)
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

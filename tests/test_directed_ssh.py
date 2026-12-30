@@ -1190,6 +1190,102 @@ class DirectedSSHTests(unittest.TestCase):
         ssh.assert_not_called()
         journal.assert_not_called()
 
+    def test_alias_navigation_and_help_use_only_the_most_recent_checked_ip_table(self):
+        for target, syntax, go, brief, entries, back in (
+            ("huawei", "cisco", ("en", "conf t"), "do sh ip int br | inc NOTHING",
+             (("Gi0/0/1", "GE0/0/1"), ("Vlan10", "Vlanif10"), ("Gig0/0/1", "GE0/0/1")), "exit"),
+            ("cisco", "huawei", ("sys",), "dis ip int br",
+             (("GE0/1", "GigabitEthernet0/1"), ("Vlanif10", "Vlan10"), ("Gi0/1", "GigabitEthernet0/1")), "quit"),
+        ):
+            with self.subTest(target=target):
+                t = DirectedTransport(target)
+                s = Session(Remote(t, target=target), syntax)
+                self.addCleanup(s.journal.close)
+                for command in go:
+                    s.run(command)
+                with self.assertRaisesRegex(Error, "E3003") as caught:
+                    s.run("int " + entries[0][0])
+                self.assertIn(("do show" if syntax == "cisco" else "display") + " ip interface brief",
+                              caught.exception.d.suggestions)
+                self.assertEqual(t.commands, [QUERIES[target]["version"]])
+                s.run(brief)
+                before = t.commands.copy()
+                for requested, actual in entries:
+                    self.assertIn(actual, s.complete("int " + requested))
+                    self.assertIn(actual, s.run("int " + requested + "?"))
+                    self.assertEqual(s.ctx.view, "global")
+                    out = s.run("int " + requested)
+                    self.assertIn(actual, out)
+                    self.assertEqual((s.ctx.view, s.ctx.target), ("interface", actual))
+                    self.assertIn("Interface       " + actual, s.run(":device info"))
+                    s.run(back)
+                    self.assertNotIn("Interface       ", s.run(":device info"))
+                for wrong in ("GE0/01", "GE0/0/10", "GE0/1.2", "10GE0/1", "GE0/0/1:1", "Lo10"):
+                    with self.assertRaisesRegex(Error, "E3003"):
+                        s.run("int " + wrong)
+                self.assertEqual(t.commands, before)
+                self.assertFalse(s.profile.writable)
+                self.assertIsNone(s.pending)
+
+    def test_headerless_ssh_rows_keep_exact_names_without_creating_aliases(self):
+        t = DirectedTransport("huawei")
+        s = Session(Remote(t, target="huawei"), "cisco")
+        self.addCleanup(s.journal.close)
+        s.run("sh ip int br")
+        self.assertIn("gi0/0/1", s.profile.aliases)
+        for prefix in ("", "introduction\n"):
+            with patch.object(t, "query", return_value=prefix + "GE0/0/1 unassigned up up"):
+                s.run("sh ip int br")
+            self.assertFalse(s.profile.aliases)
+        s.run("en")
+        s.run("conf t")
+        with self.assertRaisesRegex(Error, "E3003"):
+            s.run("int Gi0/0/1")
+        s.run("int GE0/0/1")
+        self.assertEqual(s.ctx.target, "GE0/0/1")
+
+    def test_incomplete_or_conflicting_rows_revoke_aliases_and_the_local_interface_view(self):
+        for bad in ("GE0/0/9 private-value", "GigabitEthernet0/0/1 unassigned up up --"):
+            t = DirectedTransport("huawei")
+            s = Session(Remote(t, target="huawei"), "cisco")
+            self.addCleanup(s.journal.close)
+            for line in ("sh ip int br", "en", "conf t", "int GE0/0/1"):
+                s.run(line)
+            with patch.object(t, "query", return_value=sample("huawei", "brief") + "\n" + bad):
+                self.assertIn("UNKNOWN", s.run("do sh ip int br"))
+            self.assertEqual(s.ctx.view, "global")
+            self.assertNotIn("GE0/0/1", s.complete("int "))
+            self.assertIn("GE0/0/1", s.device.snapshot().ports)
+            self.assertFalse(s.profile.aliases)
+            for name in ("GE0/0/1", "Gi0/0/1"):
+                with self.assertRaisesRegex(Error, "E3003"):
+                    s.run("int " + name)
+            s.run("do sh ip int br")
+            self.assertIn("GE0/0/1", s.run("int Gi0/0/1"))
+
+    def test_stale_aliases_are_removed_on_partial_read_failed_read_and_disconnect(self):
+        t = DirectedTransport("cisco")
+        s = Session(Remote(t, target="cisco"), "huawei")
+        self.addCleanup(s.journal.close)
+        s.run("dis ip int br")
+        self.assertIn("GigabitEthernet0/1", s.complete("dis int GE"))
+        new = sample("cisco", "brief").replace("GigabitEthernet0/1", "Loopback2")
+        with patch.object(t, "query", return_value=new):
+            s.run("dis ip int br")
+        self.assertNotIn("ge0/1", s.profile.aliases)
+        self.assertIn("Loopback2", s.complete("dis int Lo"))
+        t.fail = "E5002"
+        with self.assertRaisesRegex(Error, "E5002"):
+            s.run("dis ip int br")
+        self.assertFalse(s.profile.aliases)
+        t.fail = None
+        s.run("dis ip int br")
+        t.fail = "E2001"
+        with self.assertRaisesRegex(Error, "E2001"):
+            s.run("dis int")
+        self.assertFalse(s.profile.aliases)
+        self.assertTrue(s.offline)
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

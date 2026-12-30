@@ -11,8 +11,8 @@ from .capture import VRP_BANNER, CaptureError, check_terminal, normalize, pager_
 from .drivers import Driver
 from .errors import Error, clean
 from .model import Context, Intent, Port, Profile, State, Support, Vendor
-from .output import Row, review_inventory
-from .parser import QUERIES, interface_key, parse, vlan_set
+from .output import Row, has_brief_header, review_inventory
+from .parser import QUERIES, interface_aliases, interface_key, parse, vlan_set
 from .port_status import PortStatus, read_overview, read_status
 
 if TYPE_CHECKING:
@@ -474,6 +474,7 @@ class Remote:
         self.state = State(self.transport.host)
         self.brief_rows = []
         self.inventory_warning = "inventory UNKNOWN"
+        self.profile.aliases.clear()
         self.profile.model = self.profile.os_version = "unknown"
         self.profile.vrp_software_version = None
         self.profile.features = dict.fromkeys(self.profile.features, Support.UNKNOWN)
@@ -494,6 +495,7 @@ class Remote:
         # Invalidate old evidence before refreshing it, including when the query fails.
         self.profile.features[key] = Support.UNKNOWN
         if key == "brief":
+            self.profile.aliases.clear()
             self.state.ports.clear()
             self.brief_rows = []
             self.inventory_warning = "E4002 · inventory UNKNOWN"
@@ -529,6 +531,10 @@ class Remote:
             if not self.brief_rows or skipped:
                 return text
             self.inventory_warning = ""
+            if require_header or has_brief_header(text, self.profile.vendor):
+                # The inventory has already rejected all duplicate names and equivalent aliases.
+                self.profile.aliases.update((alias, name) for name in self.state.ports
+                                            for alias in interface_aliases(name))
         elif key == "config":
             text = filtered_interface(text, interface) if interface else filtered_config(text)
             if not interface and (hostname := unique_hostname(text, self.profile.vendor)):

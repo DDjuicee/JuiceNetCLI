@@ -182,6 +182,15 @@ def _check_page_layout(raw: str, vendor: Vendor, breaks: list[int]) -> None:
         start = end
 
 
+def has_brief_header(raw: str, vendor: Vendor) -> bool:
+    """Check the single-table layout before deriving any SSH aliases from a loose read."""
+    try:
+        _check_page_layout(raw, vendor, [])
+    except CaptureError:
+        return False
+    return True
+
+
 def inventory_key(name: str) -> tuple[str, str] | str:
     """Reject aliases within one table. Cross-table checks still use original spellings."""
     folded = name.casefold()

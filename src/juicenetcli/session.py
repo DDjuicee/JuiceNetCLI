@@ -146,10 +146,12 @@ class Session:
         p = self.profile
         software = (f"  /  VRP software {p.vrp_software_version}" if p.vrp_software_version
                     and p.os_version != f"VRP Version {p.vrp_software_version}" else "")
+        selected = f"Interface       {self.ctx.target}\n" if self.ctx.view == "interface" else ""
         return (f"JuiceNetCLI Session · {self.mode}\n"
                 f"Target Device   {self.device.snapshot().hostname}  /  {p.model}\n"
                 f"Target OS       {p.vendor.title()}  /  {p.os_version}{software}\n"
                 f"Input Syntax    {SYNTAX[self.ctx.syntax]}  /  {self.ctx.view}\n"
+                f"{selected}"
                 f"Transport       {'Memory' if self.device.simulation else 'SSH'}  /  {self.device.view}\n"
                 f"Write access    {p.writable and not self.dry_run and not self.blocked}  /  {p.mechanism}" +
                 ("\n" + self.device.inventory_warning if getattr(self.device, "inventory_warning", "") else ""))
@@ -174,6 +176,13 @@ class Session:
             exc.d.suggestions += (":discard",)
             raise
 
+    def _interface_state(self) -> State:
+        """Retain partial rows for diagnosis, never offer them for navigation."""
+        state = self.effective()
+        if not self.device.simulation and self.device.inventory_warning:
+            return State(state.hostname)
+        return state
+
     def complete(self, prefix: str) -> list[str]:
         if self.closed:
             return [s for s in (":sessions", ":use", ":exit") if s.startswith(prefix.lstrip())]
@@ -190,7 +199,7 @@ class Session:
                 else:
                     opts.append(":apply " + self.code)
             return [s for s in opts if s.startswith(prefix.lstrip())]
-        return offers(self.ctx, prefix, self.profile, list(self.effective().ports))
+        return offers(self.ctx, prefix, self.profile, list(self._interface_state().ports))
 
     def run(self, line: str) -> str:
         if not line.strip():
@@ -260,11 +269,15 @@ class Session:
 
     def dispatch(self, op: Intent) -> str:
         if op.action in ("enter", "leave"):
-            next_ctx = navigate(self.ctx, op, self.profile, self.effective())
+            next_ctx = navigate(self.ctx, op, self.profile, self._interface_state())
             if next_ctx is None:
                 self.closed = True
             else:
                 self.ctx = next_ctx
+                if (not self.device.simulation and op.resource == "interface"
+                        and op.target.casefold() != next_ctx.target.casefold()):
+                    label = self.tr("SSH 本地只读视图", "SSH local read-only view")
+                    return f"[{label}] {next_ctx.target}"
             return ""
         if op.action == "query":
             selection = op.extensions[0] if op.extensions else None
@@ -401,7 +414,7 @@ class Session:
                 self.raw = clean(text)
             finally:
                 if (key == "brief" and self.ctx.view == "interface" and
-                        self.ctx.target not in self.device.snapshot().ports):
+                        self.ctx.target not in self._interface_state().ports):
                     self.ctx = Context(self.ctx.syntax, "global")
             output, label = self.raw, self.tr("原生输出，未转换", "native output, untranslated")
             if key == "brief":

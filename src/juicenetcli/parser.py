@@ -363,6 +363,23 @@ def parse(line: str, ctx: Context) -> Intent:
     return replace(op, source=line, span=span)
 
 
+_INTERFACE_TYPES = {
+    "gigabitethernet": ("gigabitethernet", "gi", "gig", "ge"),
+    "vlan": ("vlan", "vlanif"),
+    "loopback": ("loopback", "lo"),
+}
+_TYPE_NAMES = {alias: family for family, names in _INTERFACE_TYPES.items() for alias in names}
+
+
+def interface_aliases(name: str) -> tuple[str, ...]:
+    """Local lookup spellings for one observed name. Never change any part of the number."""
+    if not (key := interface_key(name)):
+        return ()
+    family, number = key
+    return tuple(alias + number for alias in _INTERFACE_TYPES.get(family, ())
+                 if alias + number != name.casefold())
+
+
 def interface_key(name: str) -> tuple[str, str] | None:
     """Normalize a small set of type names. Never renumber slots, ports or subinterfaces."""
     match = re.fullmatch(r"([0-9]{0,3}[A-Za-z][-A-Za-z]*)[ \t]*([0-9]+(?:[/.:][0-9]+)*)", name)
@@ -370,9 +387,7 @@ def interface_key(name: str) -> tuple[str, str] | None:
         return None
     family, number = match.groups()
     family = family.lower()
-    types = {"gi": "gigabitethernet", "gig": "gigabitethernet", "ge": "gigabitethernet",
-             "vlanif": "vlan", "lo": "loopback"}
-    return types.get(family, family), number
+    return _TYPE_NAMES.get(family, family), number
 
 
 def _intent(ctx: Context, rule: Rule, value: str) -> Intent:

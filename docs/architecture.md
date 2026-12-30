@@ -37,6 +37,8 @@ Plan 绑定 before、risk、level 和目标作用域。步骤顺序就是依赖�
 
 ## 目标厂商与操作者语法
 
+`Remote.read` 读取 IP 表时先撤销别名。表头校验和清单检查通过后，`interface_aliases` 由完整编号生成有限别名。`Session._interface_state` 将有警告的表保留给诊断，补全和虚拟导航只看可用清单。
+
 `inventory_key` 在接口摘要与独立清单内分别查重，复用 `interface_key` 的类型和编号规则。未识别的名称仍按忽略大小写的原名查重。`compare_interfaces` 继续严格比较两边实际名称，不会用别名消除采集差异。
 
 `console_offers` 与实时解析共用最短缩写规则。`windows_line` 复用于模拟器、SSH 和 eNSP。eNSP 的历史与固定查询对应，重定向输入不启用逐键读取。行尾帮助和退出在交互查询生成器本地处理。

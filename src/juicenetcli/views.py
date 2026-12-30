@@ -16,6 +16,9 @@ def navigate(ctx: Context, op: Intent, profile: Profile, state: State) -> Contex
         actual = profile.resolve(op.target, state)
         if actual is None:
             unknown = not state.ports or profile.evidence != "simulation"
+            if profile.evidence != "simulation" and not state.ports:
+                hint = "do show ip interface brief" if c else "display ip interface brief"
+                raise Error("E3003", op.target, hints=(hint,))
             raise Error("E3003" if unknown else "E3002", op.target,
                         level="" if unknown else "L5", hints=tuple(state.ports) or (":device info",))
         return Context(ctx.syntax, "interface", actual)

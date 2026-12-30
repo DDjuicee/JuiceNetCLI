@@ -257,7 +257,7 @@ class Session:
                 self.ctx = next_ctx
             return ""
         if op.action == "query":
-            return self.query(op.resource, op.extensions[0] if op.extensions else None)
+            return self.query(op.resource, op.extensions[0] if op.extensions else None, interface=op.target)
         if not self.device.simulation:
             self.ssh_preview = self.raw = ""
             self.event("preview." + op.resource)
@@ -320,7 +320,7 @@ class Session:
             raise
         return info(plan, self.driver) + "\n" + self.tr("SIM · 已回读验证", "SIM · verified by readback")
 
-    def query(self, key: str, selection: tuple[str, str] | None = None) -> str:
+    def query(self, key: str, selection: tuple[str, str] | None = None, *, interface: str = "") -> str:
         cmd = self.driver.query(key)
         self.raw = ""
         if key == "config":
@@ -328,15 +328,23 @@ class Session:
         self.event("query." + key)
         if self.device.simulation:
             state = self.device.snapshot()
-            self.raw = simulated(key, state, self.profile, self.profile.vendor)
-            output = simulated(key, state, self.profile, self.ctx.syntax)
+            native = simulated(key, state, self.profile, self.profile.vendor)
+            if interface:
+                from .ssh import filtered_interface
+                self.raw = output = filtered_interface(native, interface)
+            else:
+                self.raw = native
+                output = simulated(key, state, self.profile, self.ctx.syntax)
             label = "SIM · native" if key == "config" else "SIM"
             if self.preview is not None:
                 label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
         else:
             try:
                 checked = selection is not None or self.live_report is not None
-                text = self.device.read(key, require_header=True) if checked else self.device.read(key)
+                if interface:
+                    text = self.device.read(key, interface=interface)
+                else:
+                    text = self.device.read(key, require_header=True) if checked else self.device.read(key)
                 self.raw = clean(text)
             finally:
                 if (key == "brief" and self.ctx.view == "interface" and
@@ -356,6 +364,8 @@ class Session:
             if self.live_report is not None:
                 self.live_report.add(self.ctx.syntax, key, self.device.brief_rows, selection)
                 return ""
+        if interface:
+            label += self.tr(" · 单接口片段", " · one interface, partial")
         if selection:
             output = select_brief(output, selection, self.lang == "zh")
         return f"[{label}] {cmd}\n{output}"

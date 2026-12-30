@@ -1,5 +1,10 @@
 # JuiceNetCLI 变更记录
 
+## 0.50.0 · 按设备接口名查看当前配置片段
+
+- 用 `show running-config interface Gi0/0/1` 查看华为端口，或用 `display current-configuration interface GE0/1` 查看 Cisco 端口。SSH 只执行已支持的整份当前配置查询，再在本地筛选白名单字段。
+- 只合并明确的接口类型别名。保留槽位、端口及子接口编号，拒绝缺失、重名、嵌套或边界不清的结果。`:raw` 也限于同一个接口片段。
+
 ## 0.49.0 · 用同一份 JSON 读取两种设备的版本和接口状态
 
 - 为 `connect --target` 和 `ensp-connect` 的 `-c` 查询增加 `--json`。支持版本、IP 接口摘要和本地接口筛选，中文及英文终端的字段一致。

@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.49.0 兼容性矩阵
+# JuiceNetCLI 0.50.0 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -6,6 +6,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | show version | display version | query version | L1 / 读 | 核对设备版本标识 | 通过 | 未测 | SSH 依赖回显格式 |
 | show running-config | display current-configuration | query config | L1 / 敏感读 | Cisco 特权视图，核对原生回显 | 通过 | 未测 | SSH 仅保留白名单字段 |
+| show running-config interface Gi0/0/1 | display current-configuration interface GE0/0/1 | query config | L1 / 敏感读 | 唯一声明、原始端口编号 | 通过 | 未测 | 全量读后在本地选择接口 |
 | show vlan | display vlan | query vlans | L1 / 读 | 核对端口归属 | 通过 | 未测 | SSH 原生输出 |
 | show interfaces | display interface | query ports | L1 / 读 | 核对端口层级及配置 | 通过 | 未测 | 无实时物理链路仿真 |
 | show ip interface brief | display ip interface brief | query brief | L1 / 读 | 验证接口、地址和状态列 | 通过 | 未测 | 允许华为 VPN 尾列。残缺行触发清单 UNKNOWN，:raw 查看脱敏原文 |
@@ -33,6 +34,8 @@
 | 不存在的接口 | 不存在的接口 | inventory lookup | L5 / 禁止 | 完整清单确认不存在 | 拒绝通过 | 未测 | 不完整清单返回 UNKNOWN |
 
 ## 证据和限制
+
+- 在 SSH 和内置模拟器可用 `sh run int`、`dis cur int` 加实际接口名。只匹配明确的类型别名和完整编号，拒绝猜测槽位。只显示已识别的配置字段。无真实 SSH 设备验收，不用于本机 eNSP 控制台和实时 JSON。
 
 - `--json` 可配合 `connect --target … -c` 与 `ensp-connect … -c` 的版本和 IP 接口摘要查询。标记 `schema_version=1`，不输出配置。SSH 缺少独立 VRP 软件数字时该字段为 `null`。
 

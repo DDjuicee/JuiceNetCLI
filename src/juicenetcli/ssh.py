@@ -12,7 +12,7 @@ from .drivers import Driver
 from .errors import Error, clean
 from .model import Context, Intent, Port, Profile, State, Support, Vendor
 from .output import Row, review_inventory
-from .parser import QUERIES, parse, vlan_set
+from .parser import QUERIES, interface_key, parse, vlan_set
 from .query_report import LiveReport
 
 ALLOWED = frozenset(q for group in QUERIES.values() for q in group.values())
@@ -301,6 +301,34 @@ def filtered_config(text: str) -> str:
     return "[filtered / 仅显示白名单字段]\n" + "\n".join(config_lines(text))
 
 
+def filtered_interface(text: str, requested: str) -> str:
+    """Select one verified stanza. Preserve the original line boundaries after filtering."""
+    key = interface_key(requested)
+    positions: list[int] = []
+    projection = config_lines(text, source_lines=positions)
+    visible = dict(zip(positions, projection, strict=True))
+    matches = [n for n, line in visible.items() if line.lstrip().lower().startswith("interface ")
+               and interface_key(line.split()[1]) == key]
+    if key is None or len(matches) != 1 or visible[matches[0]][0].isspace():
+        raise Error("E4002", "interface · missing or ambiguous")
+    start = matches[0]
+    selected = [visible[start]]
+    # Unknown commands can introduce another view. Only accept projected fields at
+    # the direct indentation level of this interface, never their nested children.
+    for n, raw in enumerate(_outside_banners(text), 1):
+        if n <= start or not raw.strip():
+            continue
+        command = canonical_config_line(raw).lower()
+        if (command in ("!", "#", "quit", "exit", "return", "end") or _GLOBAL.match(command)
+                or command.startswith(("interface ", "hostname ", "sysname ", "vlan "))):
+            break
+        if not raw[0].isspace() or (n in visible and len(raw) - len(raw.lstrip()) != 1):
+            raise CaptureError("ambiguous_interface_scope", n)
+        if n in visible:
+            selected.append(visible[n])
+    return "[filtered / 仅显示白名单字段]\n" + "\n".join(selected)
+
+
 def unique_hostname(config: str, vendor: Vendor) -> str | None:
     """Extract a single unambiguous name from the filtered configuration."""
     keyword = "hostname" if vendor == "cisco" else "sysname"
@@ -426,12 +454,12 @@ class Remote:
         # A failed probe must not publish half of a new snapshot to the old session.
         return Remote(self.transport, expected=self._identity, target=self._target)
 
-    def read(self, key: str, *, require_header: bool = False) -> str:
+    def read(self, key: str, *, require_header: bool = False, interface: str = "") -> str:
         # Only the first read of a prevalidated batch can consume its opening probe.
         opening, self._opening_version = self._opening_version, None
         if not self.connected:
             raise Error("E2003")
-        if key not in QUERIES[self.profile.vendor]:
+        if key not in QUERIES[self.profile.vendor] or (interface and key != "config"):
             raise Error("E7002")
         # Invalidate old evidence before refreshing it, including when the query fails.
         self.profile.features[key] = Support.UNKNOWN
@@ -472,8 +500,8 @@ class Remote:
                 return text
             self.inventory_warning = ""
         elif key == "config":
-            text = filtered_config(text)
-            if hostname := unique_hostname(text, self.profile.vendor):
+            text = filtered_interface(text, interface) if interface else filtered_config(text)
+            if not interface and (hostname := unique_hostname(text, self.profile.vendor)):
                 self.state.hostname = hostname
                 self.profile.features["hostname"] = Support.MAYBE
         self.profile.features[key] = Support.YES

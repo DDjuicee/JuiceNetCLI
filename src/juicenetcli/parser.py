@@ -116,6 +116,8 @@ def grammar(vendor: str) -> list[Rule]:
     for key, phrase in QUERIES[vendor].items():
         views = (priv if key == "config" else user + priv) if c else all_views
         rules.append(Rule(views, phrase, "query." + key))
+        if key == "config":
+            rules.append(Rule(views, phrase + " interface", "query.config", "port"))
     if c:
         # Reuse only the known read intents. No general "do <command>" passthrough.
         rules.extend([replace(rule, views=config, phrase="do " + rule.phrase)
@@ -159,6 +161,8 @@ def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> lis
                     "list": ["add", "remove", "except", "all", "none", "<vlans>"]}.get(
                         rule.arg, [f"<{rule.arg}>" if rule.arg else "<cr>"])
             results.update(v for v in opts if v.lower().startswith(tokens[-1]))
+            if rule.key == "query.config" and rule.arg == "port" and not ports and not tokens[-1]:
+                results.add("<type><number>")
             if rule.arg == "port" and tokens[-1]:
                 present = set(ports)
                 results.update(name for alias, name in profile.aliases.items()
@@ -301,12 +305,26 @@ def parse(line: str, ctx: Context) -> Intent:
     return replace(op, source=line, span=span)
 
 
+def interface_key(name: str) -> tuple[str, str] | None:
+    """Normalize a small set of type names. Never renumber slots, ports or subinterfaces."""
+    match = re.fullmatch(r"([0-9]{0,3}[A-Za-z][-A-Za-z]*)[ \t]*([0-9]+(?:[/.:][0-9]+)*)", name)
+    if not match:
+        return None
+    family, number = match.groups()
+    family = family.lower()
+    types = {"gi": "gigabitethernet", "gig": "gigabitethernet", "ge": "gigabitethernet",
+             "vlanif": "vlan", "lo": "loopback"}
+    return types.get(family, family), number
+
+
 def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
     key, arg = rule.key, rule.arg
     c = ctx.syntax == "cisco"
     parts = value.split()
     if key.startswith("query."):
-        return Intent("query", key.split(".")[1])
+        if arg == "port" and not interface_key(value):
+            raise ValueError("interface <type><number>")
+        return Intent("query", key.split(".")[1], target="".join(parts))
     if key in ("enable", "global", "interface"):
         if key == "interface" and not re.fullmatch(r"[0-9]{0,3}[A-Za-z][-A-Za-z]*\s*\d+(?:[/.:]\d+)*", value):
             raise ValueError("interface <type><number>")

@@ -203,6 +203,74 @@ class DirectedSSHTests(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertIn("E2005", err)
 
+    def test_scoped_config_sends_only_the_native_fixed_query_and_uses_the_real_port_name(self):
+        cases = (("huawei", ("en", "sh run int VlAn 10"), "display current-configuration", "Vlanif10"),
+                 ("cisco", ("dis cur int Vlanif10",), "show running-config", "Vlan10"))
+        for target, inputs, native, name in cases:
+            with self.subTest(vendor=target):
+                log, out, err = self.batch(target, *inputs)
+                self.assertEqual(log, [QUERIES[target]["version"], native])
+                self.assertEqual(err, "")
+                self.assertIn(native, out)
+                self.assertIn("interface " + name, out)
+                self.assertIn(" ip address ", out)
+                for hidden in ("EXAMPLE-", "hostname ", "sysname ", "BANNER-ONLY", "Vlan999"):
+                    self.assertNotIn(hidden, out)
+
+    def test_scoped_filtered_config_never_returns_a_second_interface_even_in_raw(self):
+        for target, query, port in (
+                ("huawei", "enable\nshow running-config interface Gi0/0/1", "GE0/0/1"),
+                ("cisco", "display current-configuration interface GigabitEthernet 0/1", "GigabitEthernet0/1")):
+            config = ("banner motd ^C\ninterface " + port + "\n ip address 192.0.2.99 24\n^C\n"
+                      "interface Loopback0\n ip address 192.0.2.2 32\n!\ninterface " + port + "\n"
+                      " description private-value\n shutdown\n!\ninterface Loopback9\n ip address 192.0.2.9 32")
+            log, out, err = self.cli(target, query + "\n:raw\n:exit\n", replies={2: config})
+            self.assertEqual(log, [QUERIES[target]["version"], QUERIES[target]["config"]])
+            self.assertEqual(out.count("interface " + port), 2)
+            self.assertEqual(out.count(" shutdown"), 2)
+            for hidden in ("Loopback", "192.0.2.", "private-value", "description"):
+                self.assertNotIn(hidden, out + err)
+
+    def test_scoped_config_does_not_guess_ports_or_silently_pick_one_of_two_aliases(self):
+        for text in ("interface GigabitEthernet0/1\n shutdown", "interface GE0/0/10\n shutdown",
+                     "interface GE0/0/1.1\n shutdown", "interface GE0/0/1\n shutdown\ninterface gi0/0/1",
+                     "interface GE0/0/1\n shutdown\n#\ninterface GE0/0/1\n undo shutdown",
+                     "interface GE0/0/1\n shutdown\n#\n interface GigabitEthernet0/0/1\n undo shutdown",
+                     "interface GE0/0/1\n description hidden\n  shutdown",
+                     "interface GE0/0/1\n shutdown\nrouter ospf 1\n shutdown",
+                     "interface GE0/0/1\n shutdown\n#\n shutdown"):
+            with self.subTest(config=text):
+                log, out, err = self.batch("huawei", "en", "sh run int gi0/0/1", "sh ver",
+                                           replies={2: text}, status=1)
+                self.assertEqual(log, ["display version", "display current-configuration"])
+                self.assertIn("E4002", err)
+                self.assertEqual(out, "")
+
+    def test_scoped_config_requires_privileged_view_and_one_literal_name_before_connect(self):
+        for commands in [("sh run int Gi0/0/1",), ("en", "sh run int"), ("en", "sh run int Gi"),
+                         ("en", "sh run int Gi0/0/1 extra"), ("en", "sh run int Gi0/0/1;shutdown"),
+                         ("en", "sh run int Gi0/0/1 | inc down"), ("en", "sh run int Gi0/0/-1")]:
+            with self.subTest(commands=commands):
+                log, out, err = self.batch("huawei", *commands, status=1)
+                self.assertEqual((log, out), ([], ""))
+                self.assertIn("E100", err)
+        log, report = self.inventory_json("cisco", "dis cur int Vlanif10", status=1)
+        self.assertEqual(log, [])
+        self.assertFalse(report["ok"])
+
+    def test_scoped_config_error_clears_previous_raw_selection_and_hostname_proof(self):
+        transport = DirectedTransport("huawei")
+        remote = Remote(transport, target="huawei")
+        session = Session(remote, "cisco")
+        session.run("enable")
+        self.assertIn("EXAMPLE-VRP", session.run("sh run"))
+        self.assertIn("Vlanif10", session.run("sh run int Vlan10"))
+        self.assertEqual(remote.profile.support("hostname"), Support.UNKNOWN)
+        self.assertNotIn("EXAMPLE-VRP", session.run(":raw"))
+        with self.assertRaises(Error):
+            session.run("sh run int Vlan100")
+        self.assertEqual(session.run(":raw"), "∅")
+
     def inventory_json(self, target, *commands, options=(), **kwargs):
         log, out, err = self.batch(target, *commands, options=("--json", *options), **kwargs)
         self.assertEqual(err, "")

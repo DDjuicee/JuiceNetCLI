@@ -1,5 +1,11 @@
 # JuiceNetCLI 变更记录
 
+## 0.35.0 · 直接核对带提示符的华为控制台回显
+
+- 新增 `replay --vendor huawei --vrp-console`。分别保留 `display version` 和 `display ip interface brief` 的命令行、回显和末尾用户视图提示符，程序会检查两份文件中的四处提示符是否一致。
+- 错误命令、混入其他提示符、缺少结束提示符或摘要表头时停止，行号仍指向原文件。支持带独立清单的分页摘要。报告不显示提示符、设备名或回显原文。
+- 在 `examples/vrp-console` 提供合成样本。该模式只读本机文件，不连接设备，不读取配置。原有 `replay` 用法不变。
+
 ## 0.34.1 · 修复部分华为交换机型号显示为 unknown
 
 - 离线回放和 SSH 只读识别现在能读取以 `Quidway` 开头的交换机型号行，以及包含 `Terabit Routing Switch` 的机箱运行时间行。型号保留完整后缀，软件版本仍从 VRP 软件标识行读取。

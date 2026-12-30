@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "vendor": "huawei",
+  "model": "S5700-28C-HI",
+  "os_version": "VRP V200R009C01SPC012",
+  "interfaces": [
+    {"name": "Vlanif10", "address": "192.0.2.10/24", "physical": "*down", "protocol": "down", "vpn": null},
+    {"name": "NULL0", "address": "unassigned", "physical": "up", "protocol": "up(s)", "vpn": null}
+  ]
+}

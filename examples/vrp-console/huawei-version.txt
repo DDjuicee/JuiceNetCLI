@@ -1,0 +1,5 @@
+<EXAMPLE-SW>display version
+Huawei Versatile Routing Platform Software
+VRP (R) software, Version 5.130 (S5700 V200R009C01SPC012)
+Quidway S5700-28C-HI Routing Switch uptime is 2 hours
+<EXAMPLE-SW>

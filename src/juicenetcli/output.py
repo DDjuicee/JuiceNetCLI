@@ -122,8 +122,6 @@ def _looks_like_header(cols: list[str]) -> bool:
 
 def _check_page_layout(raw: str, vendor: Vendor, breaks: list[int]) -> None:
     """Require one table, a consistent header and at least one data line per page."""
-    if not breaks:
-        raise CaptureError("missing_page_break", 1)
     lines = raw.split("\n")
     pattern = _IOS_HEADER if vendor == "cisco" else _VRP_HEADER
     header = None
@@ -153,7 +151,8 @@ def _check_page_layout(raw: str, vendor: Vendor, breaks: list[int]) -> None:
         start = end
 
 
-def review_inventory(raw: str, vendor: Vendor, *, page_breaks: list[int] | None = None) -> Inventory:
+def review_inventory(raw: str, vendor: Vendor, *, page_breaks: list[int] | None = None,
+                     require_header: bool = False) -> Inventory:
     """Check individual rows before trusting any counters for the complete table."""
     rows: list[Row] = []
     counts = []
@@ -163,8 +162,10 @@ def review_inventory(raw: str, vendor: Vendor, *, page_breaks: list[int] | None 
     header_seen = False
     invalid_header = False
     inferred_vpn = None
-    if page_breaks is not None:
-        _check_page_layout(raw, vendor, page_breaks)
+    if page_breaks is not None and not page_breaks:
+        raise CaptureError("missing_page_break", 1)
+    if page_breaks is not None or require_header:
+        _check_page_layout(raw, vendor, page_breaks or [])
     for number, line in enumerate(raw.split("\n"), 1):
         cols = line.split()
         if not cols:

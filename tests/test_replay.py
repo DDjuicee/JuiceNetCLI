@@ -10,6 +10,7 @@ from unittest.mock import patch
 from juicenetcli.main import main
 
 SAMPLES = Path(__file__).parents[1] / "examples" / "replay"
+CONSOLE = SAMPLES.parent / "vrp-console"
 VRP_COUNTS = (
     "The number of interface that is UP in Physical is 1\n"
     "The number of interface that is DOWN in Physical is 1\n"
@@ -49,7 +50,7 @@ class ReplayTests(unittest.TestCase):
                 self.assertEqual(out.getvalue(), "")
 
     def check(self, vendor="cisco", *, version=None, brief=None, config=None, expect=None, error=None,
-              paged=False):
+              paged=False, console=False):
         argv = ["jncli", "replay", "--vendor", vendor,
                 "--version-file", str(version or SAMPLES / f"{vendor}-version.txt"),
                 "--brief-file", str(brief or SAMPLES / f"{vendor}-brief.txt")]
@@ -59,6 +60,8 @@ class ReplayTests(unittest.TestCase):
             argv += ["--expect-file", str(expect)]
         if paged:
             argv.append("--paged-brief")
+        if console:
+            argv.append("--vrp-console")
         out, err = io.StringIO(), io.StringIO()
         with (
             patch("sys.argv", argv),
@@ -87,6 +90,120 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(report["interfaces"], 2)
             self.assertTrue(report["hostname_unique"])
             self.assertEqual(report["skipped"], 0)
+
+    def console(self, version=None, brief=None, *, expect=True, paged=False, error=None):
+        paths = {}
+        for name, body in (("version", version), ("brief", brief)):
+            path = CONSOLE / f"huawei-{name}.txt"
+            if body is not None:
+                path = self.path.with_name(f"private-capture-{name}.txt")
+                path.write_bytes(body.encode("utf-8-sig"))
+            paths[name] = path
+        reference = CONSOLE / "huawei-expect.json" if expect else None
+        return self.check("huawei", **paths, console=True, expect=reference, paged=paged, error=error)
+
+    def test_console_checks_matching_commands_prompts_and_an_independent_inventory(self):
+        result = self.console()
+        self.assertEqual(result["interfaces"], 2)
+        self.assertTrue(result["console_prompts_matched"])
+        self.assertTrue(result["status_counts_checked"])
+        self.assertTrue(result["comparison"]["ok"])
+        self.assertNotIn("comparison", self.console(expect=False))
+        old = self.check("huawei", version=CONSOLE / "huawei-version.txt", brief=CONSOLE / "huawei-brief.txt",
+                         error="E4002")
+        self.assertEqual(old["rejected_lines"], [12])
+        self.assertNotIn("console_prompts_matched", old)
+
+    def test_console_allows_ansi_style_bom_crlf_and_horizontal_spacing(self):
+        version = (CONSOLE / "huawei-version.txt").read_text("utf8")
+        brief = (CONSOLE / "huawei-brief.txt").read_text("utf8")
+        version = "\r\n  " + version.replace("display version", "\tDiSPLAY   VERSION ").replace("\n", "\r\n")
+        brief = brief.replace("<EXAMPLE-SW>", "\x1b[32m<EXAMPLE-SW>\x1b[0m  ").replace("\n", "\r")
+        self.assertTrue(self.console(version, brief + " \r")["comparison"]["ok"])
+
+    def test_console_rejects_swapped_sessions_and_incomplete_boundaries(self):
+        brief = (CONSOLE / "huawei-brief.txt").read_text("utf8")
+        version = (CONSOLE / "huawei-version.txt").read_text("utf8")
+        for field, body, reason, line in (
+            ("version", brief, "invalid_console_command", 1),
+            ("brief", version, "invalid_console_command", 1),
+            ("brief", brief.replace("<EXAMPLE-SW>", "<private-value>"), "console_prompt_mismatch", 1),
+            ("brief", brief.replace("<EXAMPLE-SW>", "<example-sw>"), "console_prompt_mismatch", 1),
+            ("version", version.replace("2 hours\n<EXAMPLE-SW>", "2 hours\n<LAB2>"),
+             "console_prompt_mismatch", 5),
+            ("brief", brief.replace("<EXAMPLE-SW>", "[EXAMPLE-SW]"), "invalid_console_command", 1),
+            ("brief", brief.replace("brief\n", "brief | include up\n"), "invalid_console_command", 1),
+            ("brief", brief.rsplit("<", 1)[0], "missing_console_prompt", 12),
+            ("brief", brief.rstrip() + "display version", "unexpected_console_prompt", 12),
+            ("brief", brief.rstrip() + "\nprivate-value", "unexpected_console_prompt", 12),
+            ("version", version.replace("2 hours", "2 hours<LAB2>"), "unexpected_console_prompt", 4),
+            ("version", "<EXAMPLE-SW>display version\n", "missing_console_prompt", 2),
+            ("version", "\n \n", "invalid_console_command", 1),
+            ("version", version.replace("Huawei ", "<EXAMPLE-SW>display version\nHuawei "),
+             "unexpected_console_prompt", 2),
+            ("version", version.replace("VRP (R)", "[LAB2]display version\nVRP (R)"),
+             "unexpected_console_prompt", 3),
+            ("brief", brief.replace("*down:", "<EXAMPLE-SW>\n*down:"), "unexpected_console_prompt", 2),
+        ):
+            with self.subTest(field=field, reason=reason, line=line):
+                report = self.console(**{field: body}, error="E4002")
+                self.assertEqual((report["stage"], report["reason"], report["line"]), (field, reason, line))
+                self.assertNotIn("comparison", report)
+
+    def test_console_requires_a_header_and_keeps_the_unmodified_input_positions(self):
+        brief = (CONSOLE / "huawei-brief.txt").read_text("utf8")
+        no_header = "<EXAMPLE-SW>display ip interface brief\nNULL0 unassigned up up(s)\n<EXAMPLE-SW>"
+        result = self.console(brief=no_header, expect=False, error="E4002")
+        self.assertEqual((result["reason"], result["line"]), ("missing_header", 2))
+        result = self.console(brief="\n" + brief.replace("up(s)", "bad"), error="E4002")
+        self.assertEqual(result["rejected_lines"], [11])
+        result = self.console(brief=brief.replace("Vlanif10", "Vlanif30"), error="E6001")
+        self.assertEqual(result["comparison"]["missing"], 1)
+        self.assertTrue(result["console_prompts_matched"])
+
+    def test_console_does_not_hide_terminal_errors_or_advance_a_pager(self):
+        version = (CONSOLE / "huawei-version.txt").read_text("utf8")
+        brief = (CONSOLE / "huawei-brief.txt").read_text("utf8")
+        for bad, reason, line in (
+            (version.replace("display version", "display version\x08"), "invalid_terminal_data", 1),
+            (version.replace("VRP (R)", "---- More ----\nVRP (R)"), "pagination", 3),
+            (version.replace("VRP (R)", "[output truncated]\nVRP (R)"), "truncated", 3),
+        ):
+            result = self.console(version=bad, error="E4002")
+            self.assertEqual((result["reason"], result["line"]), (reason, line))
+        error = version.replace("VRP (R)", "Error: private-value\nVRP (R)")
+        self.assertEqual(self.console(version=error, error="E5002")["stage"], "version")
+        paged = brief.replace("Vlanif10", "---- More ----\nVlanif10")
+        self.assertEqual(self.console(brief=paged, error="E4002")["reason"], "pagination")
+        self.assertEqual(self.console(brief=paged, expect=False, paged=True, error="E1003")["stage"], "expect")
+        self.assertEqual(self.console(brief=paged, paged=True)["pages"], 2)
+        bad = paged.replace("192.0.2.10/24", "invalid")
+        report = self.console(brief=bad, paged=True, error="E4002")
+        self.assertEqual((report["failed_page"], report["rejected_lines"]), (2, [12]))
+
+    def test_console_rejects_other_vendors_and_configuration_paths_before_io(self):
+        for opts in (["--vendor", "cisco"], ["--vendor", "huawei", "--config-file", "private-capture"]):
+            args = ["jncli", "replay", "--vrp-console", *opts,
+                    "--version-file", "private-capture", "--brief-file", "private-capture"]
+            err = io.StringIO()
+            with (patch("sys.argv", args), patch("juicenetcli.replay.inspect_captures") as inspect,
+                  redirect_stderr(err), self.assertRaises(SystemExit) as caught):
+                main()
+            self.assertEqual(caught.exception.code, 2)
+            inspect.assert_not_called()
+            self.assertIn("--vrp-console requires", err.getvalue())
+            self.assertNotIn("private-capture", err.getvalue())
+
+    def test_console_keeps_pager_boundary_checks_outside_the_prompt_pair(self):
+        brief = (CONSOLE / "huawei-brief.txt").read_text("utf8")
+        for body in ("--More--\n" + brief, brief.rstrip() + "\n--More--"):
+            result = self.console(brief=body, paged=True, error="E4002")
+            self.assertEqual(result["reason"], "empty_page")
+            self.assertNotIn("comparison", result)
+        bad = brief.replace("Vlanif10", "--More--\n<EXAMPLE-SW>display version\nVlanif10")
+        result = self.console(brief=bad, paged=True, error="E4002")
+        self.assertEqual((result["reason"], result["failed_page"], result["line"]),
+                         ("unexpected_console_prompt", 2, 12))
 
     def test_optional_config_and_utf8_bom(self):
         self.path.write_text("GE0/0/1 unassigned up up --\n", encoding="utf-8-sig")

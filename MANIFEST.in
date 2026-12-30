@@ -4,6 +4,7 @@ include examples/replay/cisco-version.txt examples/replay/cisco-brief.txt exampl
 include examples/replay/huawei-version.txt examples/replay/huawei-brief.txt examples/replay/huawei-config.txt
 include examples/replay/cisco-expect.json examples/replay/huawei-expect.json
 include examples/replay/cisco-paged.txt examples/replay/huawei-paged.txt
+include examples/vrp-console/huawei-version.txt examples/vrp-console/huawei-brief.txt examples/vrp-console/huawei-expect.json
 recursive-include docs *.md
 recursive-include tests *.py
 include .github/scripts/release_history.py

@@ -18,6 +18,7 @@ _TRUNCATED = re.compile(
     r"^[%!.<\[\s-]*(?:(?:command\s+)?output\s+(?:(?:has\s+been|is|was)\s+)?)?truncated\b",
     re.IGNORECASE,
 )
+_VRP_PROMPT = re.compile(r"<[A-Za-z0-9][A-Za-z0-9_.-]{0,63}>")
 
 
 class CaptureError(Error):
@@ -58,3 +59,36 @@ def separate_pages(raw: str) -> tuple[str, list[int]]:
             breaks.append(index + 1)
             lines[index] = ""
     return "\n".join(lines), breaks
+
+
+def vrp_console_body(raw: str, command: str, expected_prompt: str | None = None) -> tuple[str, str]:
+    """Validate one saved user-view exchange and blank its edges without moving any data."""
+    text = normalize(raw)
+    check_terminal(text)
+    lines = text.split("\n")
+    start = next((i for i, line in enumerate(lines) if line.strip(" \t")), None)
+    if start is None:
+        raise CaptureError("invalid_console_command", 1)
+    opening = lines[start].strip(" \t")
+    match = _VRP_PROMPT.match(opening)
+    if not match or not opening.isascii() or " ".join(opening[match.end():].lower().split()) != command:
+        raise CaptureError("invalid_console_command", start + 1)
+    prompt = match.group()
+    if expected_prompt is not None and prompt != expected_prompt:
+        raise CaptureError("console_prompt_mismatch", start + 1)
+
+    end = len(lines) - 1
+    while end > start and not lines[end].strip(" \t"):
+        end -= 1
+    for i in range(start + 1, end):
+        if lines[i].lstrip(" \t").startswith(("<", "[")) or _VRP_PROMPT.search(lines[i]):
+            raise CaptureError("unexpected_console_prompt", i + 1)
+    closing = lines[end].strip(" \t")
+    if not _VRP_PROMPT.fullmatch(closing):
+        if end != start and (closing.startswith(("<", "[")) or _VRP_PROMPT.search(closing)):
+            raise CaptureError("unexpected_console_prompt", end + 1)
+        raise CaptureError("missing_console_prompt", end + 2)
+    if closing != prompt:
+        raise CaptureError("console_prompt_mismatch", end + 1)
+    lines[start] = lines[end] = ""
+    return "\n".join(lines), prompt

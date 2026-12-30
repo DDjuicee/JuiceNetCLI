@@ -119,6 +119,8 @@ def arguments() -> argparse.ArgumentParser:
     replay.add_argument("--expect-file", type=Path, action=_SinglePath, help="Compare against an independent JSON reference")
     replay.add_argument("--paged-brief", action="store_true",
                         help="Check a saved multi-page interface summary (requires --expect-file)")
+    replay.add_argument("--vrp-console", action="store_true",
+                        help="Require matching Huawei user prompts around version and IP brief output")
     sim = sub.add_parser("simulate", help="Stateful in-memory lab")
     sim.add_argument("--vendor", choices=("cisco", "huawei"), action=_SingleOption, required=True)
     sim.add_argument("--trunk", action="store_true", help="Preconfigure trunk port 2 and VLANs 10,20,30,40")
@@ -185,8 +187,10 @@ def main() -> int:
     if args.action == "replay":
         from .replay import inspect_captures
 
+        if args.vrp_console and (args.vendor != "huawei" or args.config_file is not None):
+            parser.error("--vrp-console requires --vendor huawei and cannot use --config-file")
         report = inspect_captures(args.vendor, args.version_file, args.brief_file, args.config_file,
-                                  args.expect_file, paged_brief=args.paged_brief)
+                                  args.expect_file, paged_brief=args.paged_brief, vrp_console=args.vrp_console)
         print(json.dumps(report, sort_keys=True))
         return 0 if report["ok"] else 1
     lang = getattr(args, "lang", "zh")

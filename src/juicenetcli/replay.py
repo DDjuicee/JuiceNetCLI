@@ -3,7 +3,7 @@ from bisect import bisect_left
 from collections.abc import Callable
 from pathlib import Path
 
-from .capture import CaptureError, separate_pages
+from .capture import CaptureError, separate_pages, vrp_console_body
 from .errors import Error
 from .expectations import compare, parse_expected
 from .model import Vendor
@@ -28,7 +28,7 @@ def _read_text(path: Path) -> str:
 
 
 def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | None = None,
-                     expect: Path | None = None, *, paged_brief: bool = False,
+                     expect: Path | None = None, *, paged_brief: bool = False, vrp_console: bool = False,
                      reader: Callable[[Path], str] = _read_text) -> dict:
     """Describe parsing evidence only. No file names, addresses, hostnames or device text."""
     commands = QUERIES[vendor]
@@ -40,11 +40,16 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
     stage = "expect"
     breaks = None
     try:
+        if vrp_console and (vendor != "huawei" or config is not None):
+            raise Error("E1003")
         if paged_brief and expect is None:
             raise Error("E1003")
         expected = parse_expected(reader(expect), vendor, config is not None) if expect else None
         stage = "version"
-        profile = identify(checked_output(commands["version"], reader(version)))
+        version_text = reader(version)
+        if vrp_console:
+            version_text, prompt = vrp_console_body(version_text, commands["version"])
+        profile = identify(checked_output(commands["version"], version_text))
         model_known = profile.model != "unknown"
         version_known = not profile.os_version.endswith(" unknown")
         result.update(vendor=profile.vendor, model_known=model_known, version_known=version_known)
@@ -56,10 +61,13 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
         if paged_brief:
             raw, breaks = separate_pages(raw)
             result["pages"] = len(breaks) + 1
+        if vrp_console:
+            raw, _ = vrp_console_body(raw, commands["brief"], prompt)
+            result["console_prompts_matched"] = True
         text = checked_output(commands["brief"], raw)
-        if paged_brief and text.count("\n") != raw.count("\n"):
+        if (paged_brief or vrp_console) and text.count("\n") != raw.count("\n"):
             raise Error("E4002")
-        inventory = review_inventory(text, vendor, page_breaks=breaks)
+        inventory = review_inventory(text, vendor, page_breaks=breaks, require_header=vrp_console)
         rows, rejected = inventory.rows, inventory.rejected
         result.update(interfaces=len(rows), skipped=len(rejected), rejected_lines=rejected[:20])
         if inventory.count_error:

@@ -2,6 +2,29 @@
 
 只检查文本能否解析时，一份少了最后一行的接口摘要也可能通过。`jncli replay --expect-file` 会把每个解析结果和实验人员独立确认的记录比对。以下示例全部使用合成数据。
 
+## 华为控制台回显
+
+在已获准使用的 eNSP 隔离实验里，先确认节点和用户视图。保持设备状态不变，分别执行下面两次查询。每次从带尖括号的命令行复制到再次出现的独立提示符，保留原有空行、列间距、图例、统计和分页。只保存必要的脱敏文本。
+
+| 本地文件 | 首行示例 | 最后一个非空行 |
+| --- | --- | --- |
+| [huawei-version.txt](../examples/vrp-console/huawei-version.txt) | `<EXAMPLE-SW>display version` | `<EXAMPLE-SW>` |
+| [huawei-brief.txt](../examples/vrp-console/huawei-brief.txt) | `<EXAMPLE-SW>display ip interface brief` | `<EXAMPLE-SW>` |
+
+将两份文件中的相同设备名一致地替换成同一个实验代号，不同设备用不同代号。代号为 1 至 64 个 ASCII 字符，首字符为字母或数字，其余还可用点、连字符和下划线。移除序列号等真实标识。每份文件最大 2 MiB，使用 UTF-8。不要提交原始回显或完整配置。
+
+先在源码根目录核对[合成清单](../examples/vrp-console/huawei-expect.json)和示例，再替换成独立采集的文件路径。
+
+```sh
+jncli replay --vendor huawei --vrp-console --version-file examples/vrp-console/huawei-version.txt --brief-file examples/vrp-console/huawei-brief.txt --expect-file examples/vrp-console/huawei-expect.json
+```
+
+- 首行必须包含完整查询命令，可有空格和制表符。命令大小写不影响识别。四处提示符按原样区分大小写，缺失、混用或多出提示符都会失败。系统视图、命令缩写和管道过滤不在此模式的检查范围内。
+- 摘要必须包含正确的表头。只支持可识别的图例和统计前言。若有多页，请保留分页提示并同时使用 `--paged-brief` 和独立清单。版本文件不能分页。不要删除异常行来通过检查。
+- 两份文件的提示符匹配后，JSON 中出现 `console_prompts_matched: true`。即使匹配，后续解析或清单比对仍可能失败。检查整份报告的 `ok` 和退出码。不同节点可能使用相同的默认提示符，不能靠它证明设备身份。
+- 报告中的 `line` 和 `rejected_lines` 仍按各自原始文件计数，包括开头的空行和命令行。缺少结束提示符时，行号指向最后一个非空行之后应出现提示符的位置。
+- 该选项只用于 `--vendor huawei`，不能同时使用 `--config-file`。只有输出正文时，使用普通 `replay`。工具不会启动 eNSP、回答分页或向设备发命令。
+
 ## 一条命令核对四份摘要
 
 ```sh

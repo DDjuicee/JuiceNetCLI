@@ -50,7 +50,7 @@ def arguments() -> argparse.ArgumentParser:
     root.add_argument("--version", action="version", version="JuiceNetCLI " + __version__)
     root.add_argument("--no-banner", action="store_true")
     sub = root.add_subparsers(dest="action", required=True)
-    menu = sub.add_parser("start", help="Open the offline demo and practice menu")
+    menu = sub.add_parser("start", help="Open offline demos, practice and Huawei eNSP file checks")
     menu.add_argument("--lang", choices=("zh", "en"), default="zh")
     check = sub.add_parser("check", help="Run offline checks for this simulator installation")
     check.add_argument("--lang", choices=("zh", "en"), default="zh")

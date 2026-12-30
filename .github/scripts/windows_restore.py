@@ -20,6 +20,11 @@ def verified(path: Path) -> Path:
 def launch(folder: Path, tag: str) -> None:
     # Feed both shipped lessons to the same menu, just like a redirected answer file.
     answers = ["", "9", "14"]
+    check_ensp = tuple(map(int, tag[1:].split("."))) >= (0, 39, 0)
+    if check_ensp:
+        # Exercise Explorer-style quotes, spaces and UTF-8 via stdin, never as a shell command.
+        samples = folder.resolve() / "examples" / "vrp-console"
+        answers.extend(("15", "1", f'"{samples}"'))
     for choice, target in (("12", "huawei"), ("13", "cisco")):
         example = folder / "examples" / f"practice-trunk-{target}.jncli"
         answers.extend((choice, example.read_text(encoding="utf8").rstrip("\n")))
@@ -40,6 +45,12 @@ def launch(folder: Path, tag: str) -> None:
         raise SystemExit(f"Failed to complete both trunk lessons for {tag}")
     if "2/2 targets passed preflight. No writes." not in result.stdout or "E3004" not in result.stdout:
         raise SystemExit(f"Dual-target preflight walkthrough failed for {tag}")
+    if check_ensp:
+        if ("2 interfaces · 1 page" not in result.stdout or "All four status counts match." not in result.stdout
+                or "interfaces match the independent reference." not in result.stdout
+                or str(samples) in result.stdout or "EXAMPLE-SW" in result.stdout):
+            raise SystemExit(f"Offline Huawei console check failed for {tag}")
+        print(f"Verified menu option 15 with synthetic Huawei files in {folder.name}")
     print(f"Verified menu option 14 in {folder.name}")
     print(f"Verified both trunk lessons in {folder.name}")
     print(f"Verified menu option 9 in {folder.name}")

@@ -102,6 +102,7 @@
 | [v0.35.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.35.0) | 核对华为控制台两次查询的提示符、命令与原始行号 | [7c48a9b](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52701883035) |
 | [v0.36.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.36.0) | 把接口差异定位到页码和原始行，追溯配置投影差异 | [100e043](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52704428362) |
 | [v0.37.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.37.0) | 一条命令核对华为 eNSP 控制台文件与独立清单 | [ab53204](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52706806786) |
+| [v0.38.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.38.0) | 定位独立清单中的字段、项目与 JSON 语法错误 | [4363b43](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52716284020) |
 
 ### v0.27.1　批量故障和检查点复用
 
@@ -112,6 +113,12 @@
 批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
+
+### v0.38.0　核对清单诊断的跨版本行为
+
+[首轮候选](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52715159856) 对 2,000 层未闭合的 JSON 数组预设了固定的解码失败方式。该测试在 6 个环境中失败，发布任务跳过。修正测试后，遇到嵌套限制时检查不附加行列，解码器能定位到文件尾时检查第 1 行第 2001 列。两种情况下都必须返回 E1003。
+
+[最终提交](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52716284020) 的 11 项检查全部通过。Windows 四组各通过 476 项，Ubuntu 四组各通过 468 项并跳过 8 项 Windows 专用检查。另用 9,832 份合成输入对比 v0.37.0 及 v0.38.0 的默认回放报告，结果一致。其中 9,226 份清单无效，详细模式为这些错误提供了固定类别和可确定的位置。
 
 ### v0.37.0　华为离线文件核对与模拟器长测
 

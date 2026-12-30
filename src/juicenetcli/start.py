@@ -1,6 +1,9 @@
 """Offline launcher and walkthrough using the regular session and simulator."""
 import sys
+from collections.abc import Callable
 from io import StringIO
+from pathlib import Path
+from typing import NoReturn
 
 from . import __version__
 from .audit import Journal
@@ -71,6 +74,53 @@ def run_demo(vendor: Vendor, lang: str, journal: Journal, *, simple: bool = Fals
     return 0
 
 
+def _ensp_menu(ask: Callable[[str], str], lang: str, *, scripted: bool, line_offset: int) -> int:
+    """Collect two explicit answers. Never pass a pasted directory to a shell."""
+    from .suite import run_ensp
+
+    zh = lang == "zh"
+    print("准备同一台设备的脱敏文本和独立清单。不会启动 eNSP。" if zh else
+          "Use sanitized files and an independent reference for one device. eNSP will not start.")
+    print("huawei-version.txt  +  huawei-expect.json")
+    print("  1  普通摘要  huawei-brief.txt\n  2  分页摘要  huawei-paged.txt" if zh else
+          "  1  Plain summary  huawei-brief.txt\n  2  Paged summary  huawei-paged.txt")
+    if not scripted:
+        print("直接回车可取消核对。" if zh else "Press Enter to cancel.")
+
+    def invalid(number: int, hint: str) -> NoReturn:
+        if scripted:
+            print(f"脚本第 {number} 行" if zh else f"Script line {number}", file=sys.stderr)
+        raise Error("E1003", hints=(hint,))
+
+    def cancel() -> int:
+        print("已取消核对。" if zh else "Check cancelled.")
+        return 0
+
+    number = line_offset + 1
+    try:
+        layout = ask("选择摘要类型 1 或 2 > " if zh else "Choose summary 1 or 2 > ").strip()
+        if not scripted and layout in ("", "0", ":exit"):
+            return cancel()
+        if layout not in ("1", "2"):
+            invalid(number, "请选择 1 或 2。" if zh else "Choose 1 or 2.")
+        number += 1
+        value = ask("粘贴本机实验文件夹路径 > " if zh else "Paste the local lab folder path > ").strip(" ")
+    except EOFError:
+        if not scripted:
+            return cancel()
+        invalid(number, "缺少实验核对输入。" if zh else "Missing lab check input.")
+
+    if not scripted and value in ("", ":exit"):
+        return cancel()
+    # Explorer's Copy as path adds a pair of quotes, including for paths with spaces.
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        value = value[1:-1]
+    if (not value.strip() or value == ":exit" or '"' in value or "\t" in value
+            or value.replace("\\", "/").startswith("//") or "://" in value):
+        invalid(number, "请指定本机文件夹路径。" if zh else "Specify a local folder path.")
+    return run_ensp(Path(value), paged=layout == "2", lang=lang)
+
+
 def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool = False) -> int:
     consumed = 0
     # A pipe has strict script semantics, but only a regular file has a finite tail.
@@ -101,6 +151,7 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
  12  分步预演    用思科命令替换华为 Trunk 列表
  13  分步预演    用华为命令增删思科 Trunk 成员
  14  预检演示    同一份脚本为何只通过一边，补哪一步能让两边都通过
+ 15  华为 eNSP   核对已保存的版本、接口摘要和独立清单
   0  退出""" if zh else """
   1  Guided demo    Cisco commands on Huawei
   2  Guided demo    Huawei commands on Cisco
@@ -116,9 +167,11 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
  12  Trunk lesson      Replace a Huawei list using Cisco syntax
  13  Trunk lesson      Edit a Cisco list using Huawei syntax
  14  Preflight demo    Fix a script that passes on just one target
+ 15  Huawei eNSP       Check saved version and IP summary files against a reference
   0  Exit"""
     print(f"JuiceNetCLI v{__version__}   /   " + ("本机练习" if zh else "Offline lab"))
-    print("所有选项都使用模拟器，不会连接真实设备。" if zh else "All options use an offline simulator.")
+    print("本机模拟练习与文件核对，不会连接真实设备。" if zh else
+          "Offline simulations and file checks. No device connection.")
     print(title, menu, sep="\n")
     default = "1"
     while True:
@@ -133,11 +186,11 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
             continue
         if choice in ("0", "q", "exit", ":exit"):
             return check_tail(sys.stdin, consumed, lang) if file_input else 0
-        if choice not in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"):
+        if choice not in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"):
             if scripted:
                 print(f"脚本第 {consumed} 行" if zh else f"Script line {consumed}", file=sys.stderr)
                 raise Error("E1003")
-            print("请输入 0 到 14 之间的编号。" if zh else "Choose a number from 0 to 14.")
+            print("请输入 0 到 15 之间的编号。" if zh else "Choose a number from 0 to 15.")
             continue
         selected = True
         if choice in ("7", "8", "12", "13"):
@@ -148,8 +201,10 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
             print(menu)
             default = "0"
             continue
-        if choice in ("6", "9", "10", "11", "14"):
-            if choice == "14":
+        if choice in ("6", "9", "10", "11", "14", "15"):
+            if choice == "15":
+                status = _ensp_menu(ask, lang, scripted=scripted, line_offset=consumed)
+            elif choice == "14":
                 from .preflight import preflight_demo
 
                 status = preflight_demo(lang)

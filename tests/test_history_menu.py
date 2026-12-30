@@ -80,6 +80,13 @@ class HistoryMenuTests(unittest.TestCase):
                 (self.root / self.tag).rename(self.root / candidate)
             self.assertIn("未启动", self.launch("1\n", 1))
 
+    def test_history_selection_checks_an_explicit_external_synthetic_directory(self):
+        samples = ROOT / "examples" / "vrp-console"
+        out = self.launch(f'1\n15\n1\n"{samples}"\n0\n', batch=os.name == "nt")
+        self.assertIn(f"JuiceNetCLI {self.tag}  ·  已核对版本和源码", out)
+        self.assertIn("独立清单一致", out)
+        self.assertNotIn(str(samples), out)
+
     def test_numeric_selection_runs_preflight_without_example_files(self):
         out = self.launch("1\n14\n0\n", batch=os.name == "nt")
         self.assertIn(f"JuiceNetCLI {self.tag}  ·  已核对版本和源码", out)

@@ -2,6 +2,7 @@
 import io
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -348,6 +349,87 @@ class StartTests(unittest.TestCase):
         self.assertNotIn("已恢复到演示前", out)
         self.launch("start", tty=True)
 
+    def test_ensp_menu_reads_only_the_three_selected_files_and_returns_to_the_menu(self):
+        from juicenetcli import replay
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "private-lab 中文 ; & %TEMP% !"
+            shutil.copytree(ROOT / "examples" / "vrp-console", folder)
+            (folder / "huawei-paged.txt").write_text("private-extra", encoding="utf8")
+            before = {p: p.read_bytes() for p in folder.iterdir()}
+            with (patch("juicenetcli.replay._read_text", wraps=replay._read_text) as read,
+                  patch("socket.socket.connect") as connect, patch("subprocess.Popen") as child,
+                  patch.object(Simulator, "execute") as write):
+                output, err = self.launch("start", data=f'15\n1\n"{folder}"\n0\n', tty=True)
+            self.assertEqual(err, "")
+            self.assertIn("15  华为 eNSP", output)
+            self.assertIn("只核对本地文件，未连接设备", output)
+            self.assertIn("2 个接口", output)
+            self.assertIn("独立清单一致", output)
+            self.assertIn("回车选择 0", output)
+            for private in ("private-lab", "private-extra", "EXAMPLE-SW", "192.0.2.", "Vlanif10"):
+                self.assertNotIn(private, output)
+            self.assertCountEqual([c.args[0] for c in read.call_args_list],
+                                  [folder / f"huawei-{n}" for n in ("brief.txt", "version.txt", "expect.json")])
+            self.assertEqual(before, {p: p.read_bytes() for p in folder.iterdir()})
+            for mock in (connect, child, write):
+                mock.assert_not_called()
+
+    def test_ensp_menu_keeps_paged_mode_explicit_and_fails_on_a_bad_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "private-lab"
+            shutil.copytree(ROOT / "examples" / "vrp-console", folder)
+            data = f"15\n2\n{folder}\n0\n"
+            output, _ = self.launch("start", "--lang", "en", data=data, status=1)
+            self.assertIn("huawei-paged.txt", output)
+            self.assertIn("E1005", output)
+            self.assertNotIn("private-lab", output)
+            text = (folder / "huawei-brief.txt").read_text("utf8")
+            (folder / "huawei-paged.txt").write_text(text.replace("Vlanif", "---- More ----\nVlanif"),
+                                                      encoding="utf8")
+            output, _ = self.launch("start", "--lang", "en", data=data)
+            self.assertIn("2 interfaces · 2 pages", output)
+            self.assertIn("No device connection", output)
+            (folder / "huawei-expect.json").write_text('{"private-key":', encoding="utf8")
+            output, _ = self.launch("start", data=data, status=1)
+            self.assertIn("E1003", output)
+            self.assertIn("第 1 行", output)
+            self.assertNotIn("private-key", output)
+            self.assertNotIn("独立清单一致", output)
+
+    def test_ensp_menu_rejects_incomplete_and_ambiguous_input_before_reading(self):
+        for data, line in (("15\n", 2), ("15\n\n", 2), ("15\n0\n", 2), ("15\n3\n", 2),
+                           ("15\n1\n", 3), ("15\n1\n\n", 3), ('15\n1\n""\n', 3),
+                           ('15\n1\n"private-lab\n', 3), ("15\n2\nprivate-lab\u2028\n", 3),
+                           ("15\n1\n//private-lab/share\n", 3), ("15\n1\n\\\\private-lab\\share\n", 3),
+                           ("# note\n15\n2\nprivate-lab\tfile\n", 4)):
+            with self.subTest(line=line), patch("juicenetcli.suite.inspect_ensp") as inspect:
+                output, err = self.launch("start", data=data, status=1)
+                inspect.assert_not_called()
+                self.assertIn(f"脚本第 {line} 行", err)
+                self.assertIn("E1003", err)
+                self.assertNotIn("private-lab", output + err)
+                self.assertNotIn("独立清单一致", output)
+
+    def test_ensp_menu_interactive_cancellation_never_defaults_to_the_current_directory(self):
+        for data in ("15\n0\n0\n", "15\n\n0\n", "15\n1\n\n0\n", "15\n2\n:exit\n0\n", "15\n1\n"):
+            with self.subTest(data=data), patch("juicenetcli.suite.inspect_ensp") as inspect:
+                output, err = self.launch("start", data=data, tty=True)
+                self.assertIn("已取消核对", output)
+                self.assertNotIn("独立清单一致", output)
+                self.assertEqual(err, "")
+                inspect.assert_not_called()
+
+    def test_ensp_menu_keeps_file_line_numbers_for_later_answers_and_trailing_scripts(self):
+        folder = ROOT / "examples" / "vrp-console"
+        for tail, number, code in (("0\nprivate-tail", 5, "E1002"), ("private-tail", 4, "E1003")):
+            with patch("juicenetcli.main._regular_file", return_value=True):
+                output, err = self.launch("start", "--lang", "en", data=f"15\n1\n{folder}\n{tail}\n", status=1)
+            self.assertIn("independent reference", output)
+            self.assertIn(f"Script line {number}", err)
+            self.assertIn(code, err)
+            self.assertNotIn("private-tail", output + err)
+
     def test_preflight_walkthrough_matches_both_examples_without_files_or_writes(self):
         from juicenetcli.preflight import _lesson_inputs
 
@@ -551,7 +633,7 @@ class StartTests(unittest.TestCase):
             self.assertFalse((root / "audit").exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows launcher")
-    def test_both_trunk_examples_in_one_windows_menu_before_packaging(self):
+    def test_ensp_and_both_trunk_examples_in_one_windows_menu_before_packaging(self):
         probe = runpy.run_path(str(ROOT / ".github" / "scripts" / "windows_restore.py"))
         probe["launch"](ROOT, f"v{__version__}")
 

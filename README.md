@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.61.0 · Python 3.11+
+DDjuice · JuiceNet · 0.62.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.61.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.61.0/JuiceNetCLI-v0.61.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.62.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.62.0/JuiceNetCLI-v0.62.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -36,7 +36,7 @@ SSH 依次询问主机、账号、端口和 `known_hosts` 文件。请预先核�
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。`jncli start` 直接进入离线菜单。启动菜单的输入或输出重定向时也只提供离线工具。
 
-**当前范围**　0.61.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.62.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -66,30 +66,30 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.61.0)下载 `juicenetcli-0.61.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.62.0)下载 `juicenetcli-0.62.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.61.0
-.\.venv-0.61.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.61.0-py3-none-any.whl
-.\.venv-0.61.0\Scripts\jncli.exe --version
-.\.venv-0.61.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.61.0\Scripts\jncli.exe open
+python -m venv .venv-0.62.0
+.\.venv-0.62.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.62.0-py3-none-any.whl
+.\.venv-0.62.0\Scripts\jncli.exe --version
+.\.venv-0.62.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.62.0\Scripts\jncli.exe open
 # 只使用离线工具时，上一行改用下面的命令
-# .\.venv-0.61.0\Scripts\jncli.exe start
+# .\.venv-0.62.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.61.0
-.venv-0.61.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.61.0-py3-none-any.whl
-.venv-0.61.0/bin/jncli --version
-.venv-0.61.0/bin/jncli doctor --require-metadata
-.venv-0.61.0/bin/jncli open
+python3 -m venv .venv-0.62.0
+.venv-0.62.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.62.0-py3-none-any.whl
+.venv-0.62.0/bin/jncli --version
+.venv-0.62.0/bin/jncli doctor --require-metadata
+.venv-0.62.0/bin/jncli open
 # 只使用离线工具时，上一行改用下面的命令
-# .venv-0.61.0/bin/jncli start
+# .venv-0.62.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `open` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -667,6 +667,26 @@ jncli connect ios.example.net --target cisco -u operator -c "dis int br | inc do
 | 返回上层 | `exit` | `quit` |
 
 视图切换、补全和 `:device info` 都在本地进行，不会改动设备。用 `do sh ip int br` 或 `dis ip int br` 可在配置视图重新读取清单。程序只为带有效表头且通过检查的摘要建立别名，不会替换槽位编号。筛选不影响完整的候选集合。若表不可靠或当前端口消失，会返回本地全局配置视图。IP 摘要可能不包含二层端口，仍可按已知编号直接查询单个接口的状态或配置。
+
+### 查看已经选中的接口
+
+在接口视图中，可用 `:interface status` 查看该端口的链路与协议状态，用 `:interface config` 查看该端口的配置。用华为语法时也可以输入 `display this` 或 `dis th`。输入 `:device info` 可核实当前接口名。
+
+例如，用华为语法连接 Cisco 后，在终端逐行输入下列命令。将编号改为设备上实际存在的端口。
+
+```text
+dis ip int br
+system-view
+interface GE0/1
+display this
+:raw
+:interface status
+quit
+```
+
+请先确认权限。配置查询会从 SSH 设备读取整份当前配置，状态查询会读取全部接口详情。程序在本地选取一个接口，`:raw` 也只保留这次选中的配置字段或状态行。模拟器显示本地快照。单独的 `-c` 和本机 eNSP 控制台没有当前接口视图。
+
+[华为接口视图示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_security/en/content/security/15_edesk_traffic_restrictions_failed/edesk_traffic_restrictions_failed_edesk003.html)演示了 `display this`。JuiceNetCLI 只支持在接口视图使用它。
 
 ### 按端口核对链路状态
 

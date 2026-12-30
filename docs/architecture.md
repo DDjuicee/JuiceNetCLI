@@ -37,6 +37,8 @@ Plan 绑定 before、risk、level 和目标作用域。步骤顺序就是依赖�
 
 ## 目标厂商与操作者语法
 
+华为接口视图把 `display this` 解析成针对已选接口的查询。`Session._selected_query` 与 `:interface` 两个快捷命令共用视图、计划和清单检查，随后复用已有单接口配置或状态路径。不会把 `display this` 原样发送给远端。
+
 `Remote.read` 读取 IP 表时先撤销别名。表头校验和清单检查通过后，`interface_aliases` 由完整编号生成有限别名。`Session._interface_state` 将有警告的表保留给诊断，补全和虚拟导航只看可用清单。
 
 `inventory_key` 在接口摘要与独立清单内分别查重，复用 `interface_key` 的类型和编号规则。未识别的名称仍按忽略大小写的原名查重。`compare_interfaces` 继续严格比较两边实际名称，不会用别名消除采集差异。

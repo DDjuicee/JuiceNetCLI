@@ -158,6 +158,7 @@ def grammar(vendor: str) -> list[Rule]:
         rules += [
             Rule(glob, "vlan batch", "batch", "vlans", "vlan"),
             Rule(glob, "undo vlan batch", "delete", "vlans", "vlan"),
+            Rule(port, "display this", "query.this"),
             Rule(port, "port trunk allow-pass vlan", "add", "vlans", "allowed"),
             Rule(port, "undo port trunk allow-pass vlan", "remove", "vlans", "allowed"),
         ]
@@ -396,6 +397,10 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
     parts = value.split()
     if key == "query.status":
         return Intent("query", "ports", prop="status")
+    if key == "query.this":
+        if not interface_key(ctx.target):
+            raise ValueError("interface <type><number>")
+        return Intent("query", "config", prop="selected", target=ctx.target)
     if key.startswith("query."):
         if arg == "port" and value and not interface_key(value):
             raise ValueError("interface <type><number>")

@@ -1286,6 +1286,131 @@ class DirectedSSHTests(unittest.TestCase):
         self.assertFalse(s.profile.aliases)
         self.assertTrue(s.offline)
 
+    def test_huawei_display_this_only_reads_the_selected_cisco_interface(self):
+        data = "dis ip int br\nsys\nint GE0/1\ndis th\n:raw\n:exit\n"
+        raw = ("hostname PrivateName\ninterface Gi0/1\n description private-note\n"
+               " switchport mode access\n switchport access vlan 73\n no shutdown\n!\n"
+               "interface Gi0/11\n switchport access vlan 222\n!\n")
+        calls, out, err = self.cli("cisco", data, replies={3: raw})
+        self.assertEqual(calls, ["show version", "show ip interface brief", "show running-config"])
+        self.assertFalse(err)
+        self.assertIn("port default vlan 73", out)
+        self.assertIn("undo shutdown", out)
+        self.assertEqual(out.count("switchport access vlan 73"), 1)
+        for secret in ("PrivateName", "private-note", "Gi0/11", "vlan 222"):
+            self.assertNotIn(secret, out)
+
+    def test_interface_shortcuts_use_current_view_and_independent_scoped_reads(self):
+        for target, syntax, steps, expected, alt, port, native, reason in (
+            ("huawei", "cisco", ("sh ip int br", "en", "conf t", "int Gi0/0/1"),
+             "GE0/0/1", "GE0/0/11", VRP_PORTS.replace("0/0/7", "0/0/1"), "undo shutdown", "no shutdown"),
+            ("cisco", "huawei", ("dis ip int br", "sys", "int GE0/1"),
+             "GigabitEthernet0/1", "GigabitEthernet0/11", IOS_PORTS.replace("0/7", "0/1"), "no shutdown", "undo shutdown"),
+        ):
+            with self.subTest(target=target):
+                t = DirectedTransport(target)
+                s = Session(Remote(t, target=target), syntax)
+                self.addCleanup(s.journal.close)
+                self.assertNotIn(":interface config", s.complete(":interface"))
+                for line in steps:
+                    s.run(line)
+                self.assertEqual(sorted(s.complete(":inter")), [":interface config", ":interface status"])
+                block = f"interface {expected}\n {native}\n!\ninterface {alt}\n shutdown"
+                with patch.object(t, "query", return_value=block) as call:
+                    self.assertIn(reason, s.run(":interface config"))
+                    call.assert_called_once_with(QUERIES[target]["config"])
+                self.assertNotIn(alt, s.run(":raw"))
+                self.assertIn(native, s.run(":raw"))
+                with patch.object(t, "query", return_value=port) as call:
+                    self.assertIn("0/1", s.run(":interface status"))
+                    call.assert_called_once_with(QUERIES[target]["ports"])
+                self.assertNotIn("Description", s.run(":raw"))
+                self.assertEqual(s.ctx.target, expected)
+                self.assertIsNone(s.pending)
+                self.assertFalse(s.device.profile.writable)
+                self.assertEqual(s.run(":plan"), "∅")
+
+    def test_selected_queries_reject_ambiguous_or_missing_scope_without_raw_fallback(self):
+        t = DirectedTransport("cisco")
+        s = Session(Remote(t, target="cisco"), "huawei")
+        self.addCleanup(s.journal.close)
+        for line in ("dis ip int br", "sys", "int GE0/1"):
+            s.run(line)
+        self.assertIn("this", s.complete("dis t"))
+        for line in ("dis this", ":interface config", ":interface status"):
+            with (patch.object(t, "query", return_value="interface Gi0/11\n shutdown"),
+                  self.assertRaisesRegex(Error, "E4002")):
+                s.run(line)
+            self.assertEqual(s.run(":raw"), "∅")
+        self.assertEqual(s.ctx.view, "interface")
+        s.run("quit")
+        self.assertNotIn("this", s.complete("dis "))
+        for line in ("dis this", ":interface config", ":interface status", "dis this Gi0/1",
+                     ":interface config other", ":interface status | inc up"):
+            with self.assertRaises(Error):
+                s.run(line)
+        self.assertEqual(t.commands, ["show version", "show ip interface brief"])
+
+    def test_selected_query_cannot_reuse_a_disconnected_or_outdated_interface(self):
+        t = DirectedTransport("cisco")
+        s = Session(Remote(t, target="cisco"), "huawei")
+        self.addCleanup(s.journal.close)
+        for line in ("dis ip int br", "sys", "int GE0/1"):
+            s.run(line)
+        s.device.read("brief")
+        t.fail = "E5002"
+        with self.assertRaisesRegex(Error, "E5002"):
+            s.run("dis this")
+        self.assertEqual(s.run(":raw"), "∅")
+        self.assertEqual(t.commands[-1], "show running-config")
+        t.fail = "E2001"
+        with self.assertRaisesRegex(Error, "E2001"):
+            s.run(":interface status")
+        self.assertTrue(s.offline)
+        before = t.commands.copy()
+        for command in (":interface config", ":interface status", "dis this"):
+            with self.assertRaisesRegex(Error, "E2003"):
+                s.run(command)
+        self.assertEqual(t.commands, before)
+        self.assertNotIn(":interface config", s.complete(":interface "))
+
+    def test_selected_query_needs_the_same_interface_in_the_latest_inventory(self):
+        t = DirectedTransport("cisco")
+        s = Session(Remote(t, target="cisco"), "huawei")
+        self.addCleanup(s.journal.close)
+        for line in ("dis ip int br", "sys", "int GE0/1"):
+            s.run(line)
+        with patch.object(t, "query", return_value=sample("cisco", "brief").replace("0/1", "0/2")):
+            s.device.read("brief")
+        before = t.commands.copy()
+        for command in ("display this", ":interface status", ":interface config"):
+            with self.assertRaisesRegex(Error, "E3003"):
+                s.run(command)
+            self.assertEqual(s.run(":raw"), "∅")
+        self.assertEqual(t.commands, before)
+
+    def test_selected_query_in_a_stateless_batch_cannot_request_full_config(self):
+        for line in ("display this", ":interface config", ":interface status"):
+            calls, out, err = self.batch("cisco", "dis ver", line, status=1)
+            self.assertEqual(calls, [])
+            self.assertNotIn("show running-config", out + err)
+
+    def test_current_interface_shortcuts_do_not_bypass_local_confirmation(self):
+        s = Session(Simulator("cisco"), "huawei", manual=True)
+        self.addCleanup(s.journal.close)
+        for command in ("sys", "int Gi0/1"):
+            s.run(command)
+        self.assertIn("interface", s.run("dis this"))
+        self.assertIn("0/1", s.run(":interface status"))
+        s.run("description local-test")
+        self.assertIsNotNone(s.pending)
+        before = s.device.snapshot()
+        for line in ("dis this", ":interface status", ":interface config"):
+            with self.assertRaisesRegex(Error, "E7003"):
+                s.run(line)
+            self.assertIsNotNone(s.pending)
+        self.assertEqual(before, s.device.snapshot())
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

@@ -96,9 +96,12 @@ class Session:
         return self.preview if self.preview is not None else self.device.snapshot()
 
     def management_commands(self) -> tuple[str, ...]:
+        commands = MANAGEMENT
+        if self.ctx.view == "interface" and not self.pending:
+            commands += (":interface config", ":interface status")
         if not self.device.simulation:
-            return MANAGEMENT
-        commands = MANAGEMENT + (":route-impact",)
+            return commands
+        commands += (":route-impact",)
         if not self.dry_run and self.profile.writable:
             commands += checkpoint.COMMANDS
         return commands + preview.COMMANDS if self.dry_run else commands
@@ -283,6 +286,8 @@ class Session:
             selection = op.extensions[0] if op.extensions else None
             if op.resource == "ports" and op.prop == "status":
                 return self._port_overview(selection)
+            if op.prop == "selected":
+                return self._selected_query(op.resource)
             return self.query(op.resource, selection, interface=op.target)
         if not self.device.simulation:
             self.ssh_preview = self.raw = ""
@@ -382,6 +387,21 @@ class Session:
             output = status.display(self.ctx.syntax)
             label = self.tr("单接口状态 · 仅状态行", "one interface · status lines only")
         return f"[{label}] {self.driver.query('ports')}\n{output}"
+
+    def _selected_query(self, key: str) -> str:
+        """Resolve the current local interface before reading. Never fall back to an unscoped query."""
+        if self.offline:
+            raise Error("E2003")
+        if self.pending:
+            self.check_approval()
+            raise Error("E7003", hints=(":plan", ":discard"))
+        if self.ctx.view != "interface":
+            raise Error("E1002", hints=("interface <id>",))
+        target = self.ctx.target
+        if not interface_key(target) or target not in self._interface_state().ports:
+            self.raw = ""
+            raise Error("E3003", "interface")
+        return self.query(key, interface=target)
 
     def query(self, key: str, selection: tuple[str, str] | None = None, *, interface: str = "") -> str:
         cmd = self.driver.query(key)
@@ -506,6 +526,8 @@ class Session:
                             ":rollback undoes only the last verified change. Inspect with :rollback preview"))
         if line == ":device info":
             return self.summary()
+        if line in (":interface config", ":interface status"):
+            return self._selected_query("config" if line == ":interface config" else "ports")
         if line == ":capabilities":
             return self.profile.evidence + "\n" + "\n".join(
                 f"{k:<20} {v}" for k, v in sorted(self.profile.features.items()))

@@ -133,6 +133,13 @@ class LiveConsoleTests(unittest.TestCase):
         reference.write_text(json.dumps(data), encoding="utf8")
         return ("--json", "--expect-file", str(reference))
 
+    def test_specific_port_status_queries_remain_outside_the_live_console(self):
+        for query in ("sh int Gi0/0/7", "display interface GigabitEthernet 0/0/7"):
+            with self.subTest(query=query):
+                out = self.cli("sh ver", query, status=1, open_peer=False)
+                self.assertIn("E1003", out)
+                self.assertNotIn("GigabitEthernet0", out)
+
     def test_terminal_adapts_each_prompt_without_affecting_counts_or_wire_commands(self):
         peer = Peer(initial=PROMPT)
         with patch("juicenetcli.output._terminal_columns", side_effect=[80, 160]):

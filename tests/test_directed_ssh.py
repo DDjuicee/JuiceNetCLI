@@ -16,6 +16,7 @@ from juicenetcli.main import main
 from juicenetcli.model import Support
 from juicenetcli.parser import QUERIES
 from juicenetcli.session import Session
+from juicenetcli.simulator import Simulator
 from juicenetcli.ssh import Remote
 
 FIXTURES = Path(__file__).parents[1] / "examples" / "replay"
@@ -23,6 +24,29 @@ FIXTURES = Path(__file__).parents[1] / "examples" / "replay"
 
 def sample(vendor, key):
     return (FIXTURES / f"{vendor}-{key}.txt").read_text("utf8")
+
+
+VRP_PORTS = """GigabitEthernet 0/0/7 current state : UP (ifindex: 14)
+Line protocol current state : DOWN
+Description: operator-private-a
+  CPU-determined text 192.0.2.88
+GigabitEthernet0/0/70 current state : DOWN
+Line protocol current state : DOWN
+Description: operator-private-b
+Vlanif20 current state : UP
+Line protocol current state : UP (spoofing)
+  IP address 203.0.113.77
+10GE1/0/5 current state : Administratively DOWN
+Line protocol current state : DOWN"""
+
+IOS_PORTS = """GigabitEthernet0/7 is down, line protocol is down (notconnect)
+  Hardware is synthetic, address is 0000.0000.1234
+  Description: operator-private-a
+GigabitEthernet0/70 is up, line protocol is up (connected)
+  Description: operator-private-b
+Vlan20 is administratively down, line protocol is down
+  Internet address is 192.0.2.44/24
+Loopback55 is up, line protocol is up (spoofing)"""
 
 
 class DirectedTransport:
@@ -202,6 +226,150 @@ class DirectedSSHTests(unittest.TestCase):
         self.assertEqual(log, ["show version"])
         self.assertEqual(out, "")
         self.assertIn("E2005", err)
+
+    def test_scoped_port_status_uses_no_arbitrary_text_or_interface_name_on_the_wire(self):
+        cases = [
+            ("huawei", "show interfaces Gi0/0/7", VRP_PORTS, "GigabitEthernet0/0/7 is up, line protocol is down"),
+            ("huawei", "sh int gig 0/0/7", VRP_PORTS, "GigabitEthernet0/0/7 is up, line protocol is down"),
+            ("huawei", "sh int Vlan20", VRP_PORTS, "Vlanif20 is up, line protocol is up (spoofing)"),
+            ("huawei", "sh int 10GE1/0/5", VRP_PORTS, "10GE1/0/5 is administratively down, line protocol is down"),
+            ("cisco", "display interface GE 0/7", IOS_PORTS, "GigabitEthernet0/7 current state : DOWN"),
+            ("cisco", "dis int Vlanif20", IOS_PORTS, "Vlan20 current state : Administratively DOWN"),
+            ("cisco", "dis int Lo55", IOS_PORTS, "Loopback55 current state : UP"),
+        ]
+        for target, command, response, status in cases:
+            with self.subTest(target=target, command=command):
+                log, out, err = self.batch(target, command, replies={2: response})
+                self.assertEqual(log, [QUERIES[target]["version"], QUERIES[target]["ports"]])
+                self.assertFalse(err)
+                self.assertIn(status, out)
+                self.assertIn("单接口状态", out)
+                if target == "cisco":
+                    self.assertIn("Line protocol current state", out)
+                for secret in ("private", "192.0.2.", "203.0.113.", "0000.0000", "/70 ", "Description"):
+                    self.assertNotIn(secret, out + err)
+
+    def test_scoped_port_status_retains_only_native_status_lines_in_raw(self):
+        for target, syntax, command, response, expected in (
+            ("huawei", "cisco", "sh int Gi0/0/7", VRP_PORTS, "\n".join(VRP_PORTS.splitlines()[:2])),
+            ("cisco", "huawei", "dis int GE0/7", IOS_PORTS, IOS_PORTS.splitlines()[0]),
+        ):
+            with self.subTest(target=target):
+                transport = DirectedTransport(target)
+                session = Session(Remote(transport, target=target), syntax, lang="en")
+                self.addCleanup(session.journal.close)
+                with patch.object(transport, "query", return_value=response) as wire:
+                    result = session.run(command)
+                self.assertIn("one interface", result)
+                self.assertIn("ifindex: 14" if target == "huawei" else "notconnect", result)
+                self.assertEqual(session.run(":raw"), expected)
+                self.assertFalse(session.device.snapshot().ports)
+                self.assertEqual(session.profile.support("ports"), Support.YES)
+                wire.assert_called_once_with(QUERIES[target]["ports"])
+                session.run(":syntax native")
+                with patch.object(transport, "query", return_value=response):
+                    native = session.run(QUERIES[target]["ports"] + " " + command.split()[-1])
+                self.assertIn(expected, native)
+                self.assertNotIn("private", native)
+                self.assertNotIn("/70 ", native)
+
+    def test_scoped_port_status_rejects_ambiguous_or_incomplete_headers_and_clears_previous_raw(self):
+        first, second = VRP_PORTS.splitlines()[:2]
+        ios = IOS_PORTS.splitlines()[0]
+        cases = [
+            ("huawei", "sh int Gi0/7", VRP_PORTS),
+            ("huawei", "sh int Gi0/0/7.2", VRP_PORTS),
+            ("huawei", "sh int Gi0/0/7", VRP_PORTS + "\nGE0/0/7 current state : UP\n" + second),
+            ("huawei", "sh int Gi0/0/7", first),
+            ("huawei", "sh int Gi0/0/7", first + "\nDescription: private\n" + second),
+            ("huawei", "sh int Gi0/0/7", first + "\n" + second + "\n" + second),
+            ("huawei", "sh int Gi0/0/7", first + "\nLine protocol current state : UNKNOWN"),
+            ("huawei", "sh int Gi0/0/7", " " + first + "\n" + second),
+            ("huawei", "sh int Gi0/0/7", first + "\n" + second + "\n" + ios),
+            ("huawei", "sh int Gi0/0/7", "Description: " + first + "\n" + second),
+            ("huawei", "sh int Gi0/0/7", VRP_PORTS + "\nGE0/0/7 current state : ?"),
+            ("cisco", "dis int GE0/7", IOS_PORTS + "\nGi0/7 is up, line protocol is up"),
+            ("cisco", "dis int GE0/7", "  " + ios),
+            ("cisco", "dis int GE0/7", "GigabitEthernet0/7 is down"),
+            ("cisco", "dis int GE0/7", "GigabitEthernet0/7 is administratively down, line protocol is up"),
+            ("cisco", "dis int GE0/7", ios + " private-value"),
+            ("cisco", "dis int GE0/7", ios.replace("notconnect", "private-value")),
+            ("cisco", "dis int GE0/7", IOS_PORTS + "\nGi0/7 is incomplete"),
+            ("cisco", "dis int GE0/7", ios + "\n--More--"),
+        ]
+        for n, (target, command, response) in enumerate(cases):
+            with self.subTest(target=target, command=command, ordinal=n):
+                log, out, err = self.batch(target, command, replies={2: response}, status=1)
+                self.assertEqual(log, [QUERIES[target]["version"], QUERIES[target]["ports"]])
+                self.assertFalse(out)
+                self.assertIn("E4002", err)
+                self.assertNotIn("private-value", err)
+        transport = DirectedTransport("huawei")
+        session = Session(Remote(transport, target="huawei"), "cisco")
+        self.addCleanup(session.journal.close)
+        with patch.object(transport, "query", side_effect=[VRP_PORTS, first]):
+            session.run("sh int Gi0/0/7")
+            self.assertIn("ifindex", session.run(":raw"))
+            with self.assertRaisesRegex(Error, "E4002"):
+                session.run("sh int Gi0/0/7")
+            self.assertEqual(session.run(":raw"), "∅")
+            self.assertEqual(session.profile.support("ports"), Support.UNKNOWN)
+
+    def test_scoped_port_status_invalid_identifiers_reject_the_whole_batch_before_ssh(self):
+        for target, version, phrase in (("huawei", "sh ver", "sh int"), ("cisco", "dis ver", "dis int")):
+            for value in ("status", "brief", "GE", "0/7", "Gi0/7,Gi0/8", "GE0/0/", "GE0/1/2; save",
+                          "GE0/7 | inc up", "GE00/7 range", "-oTest", "Gi0/7\nexit", "Gi０/7"):
+                with self.subTest(target=target, value=value):
+                    log, out, err = self.batch(target, version, phrase + " " + value, status=1)
+                    self.assertFalse(log or out)
+                    self.assertIn("-c 2", err)
+            for options in (("--json",), ("--verify-only", "--expect-file", str(self.reference_path(target)))):
+                log, out, err = self.batch(target, phrase + " GE0/7", options=options, status=1)
+                self.assertFalse(log)
+                self.assertIn("E1003", err + out)
+
+    def test_scoped_port_status_help_and_local_views_do_not_read_without_an_explicit_query(self):
+        transport = DirectedTransport("huawei")
+        session = Session(Remote(transport, target="huawei"), "cisco")
+        self.addCleanup(session.journal.close)
+        self.assertIn("<cr>", session.complete("sh int "))
+        self.assertIn("<type><number>", session.complete("sh int "))
+        self.assertEqual(transport.commands, ["display version"])
+        session.run("sh ip int br")
+        self.assertIn("GE0/0/1", session.complete("sh int "))
+        session.run("en")
+        session.run("conf t")
+        last = session.ctx
+        self.assertIn("GE0/0/1", session.complete("do sh int "))
+        with patch.object(transport, "query", return_value=VRP_PORTS) as wire:
+            text = session.run("do sh int Gig0/0/7")
+            self.assertIn("line protocol is down", text)
+            self.assertEqual(session.ctx, last)
+            wire.assert_called_once_with("display interface")
+        self.assertEqual(transport.commands, ["display version", "display ip interface brief"])
+
+    def test_port_status_keeps_simulation_scoped_without_inventing_link_status(self):
+        for target, syntax, query, actual in (
+            ("huawei", "cisco", "sh int Gi0/0/1", "GigabitEthernet0/0/1"),
+            ("cisco", "huawei", "dis int GE0/1", "GigabitEthernet0/1"),
+        ):
+            with self.subTest(target=target):
+                session = Session(Simulator(target), syntax)
+                self.addCleanup(session.journal.close)
+                before = session.device.snapshot()
+                text = session.run(query)
+                raw = session.run(":raw")
+                for value in (text, raw):
+                    self.assertIn(actual, value)
+                    self.assertIn("enabled", value)
+                    self.assertNotIn(actual[:-1] + "2", value)
+                    self.assertNotIn("protocol", value.lower())
+                self.assertIn("SIM", text)
+                with self.assertRaisesRegex(Error, "E4002"):
+                    session.run(query + "9")
+                self.assertEqual(session.run(":raw"), "∅")
+                self.assertEqual(session.device.snapshot(), before)
+                self.assertFalse(session.device.trace)
 
     def test_scoped_config_sends_only_the_native_fixed_query_and_uses_the_real_port_name(self):
         cases = (("huawei", ("en", "sh run int VlAn 10"), "display current-configuration", "Vlanif10"),

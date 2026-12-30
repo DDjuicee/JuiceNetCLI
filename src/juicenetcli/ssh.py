@@ -13,6 +13,7 @@ from .errors import Error, clean
 from .model import Context, Intent, Port, Profile, State, Support, Vendor
 from .output import Row, review_inventory
 from .parser import QUERIES, interface_key, parse, vlan_set
+from .port_status import PortStatus, read_status
 
 if TYPE_CHECKING:
     from .query_report import LiveReport
@@ -535,6 +536,17 @@ class Remote:
                 self.profile.features["hostname"] = Support.MAYBE
         self.profile.features[key] = Support.YES
         return text
+
+    def port_status(self, name: str) -> PortStatus:
+        """Read the fixed native interface command and release only the selected status."""
+        if not interface_key(name):
+            raise Error("E1003", "interface")
+        text = self.read("ports")
+        try:
+            return read_status(text, self.profile.vendor, name)
+        except Error:
+            self.profile.features["ports"] = Support.UNKNOWN
+            raise
 
     def preview(self, op: Intent) -> str:
         # No synthetic baseline, no generic passthrough, no execution route.

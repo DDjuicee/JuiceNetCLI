@@ -70,6 +70,7 @@ class Rule:
     key: str
     arg: str = ""
     feature: str = ""
+    optional: bool = False
 
 
 def grammar(vendor: str) -> list[Rule]:
@@ -115,7 +116,10 @@ def grammar(vendor: str) -> list[Rule]:
         ]
     for key, phrase in QUERIES[vendor].items():
         views = (priv if key == "config" else user + priv) if c else all_views
-        rules.append(Rule(views, phrase, "query." + key))
+        if key == "ports":
+            rules.append(Rule(views, phrase, "query.ports", "port", optional=True))
+        else:
+            rules.append(Rule(views, phrase, "query." + key))
         if key == "config":
             rules.append(Rule(views, phrase + " interface", "query.config", "port"))
     if c:
@@ -161,7 +165,9 @@ def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> lis
                     "list": ["add", "remove", "except", "all", "none", "<vlans>"]}.get(
                         rule.arg, [f"<{rule.arg}>" if rule.arg else "<cr>"])
             results.update(v for v in opts if v.lower().startswith(tokens[-1]))
-            if rule.key == "query.config" and rule.arg == "port" and not ports and not tokens[-1]:
+            if rule.optional and not tokens[-1]:
+                results.add("<cr>")
+            if rule.key.startswith("query.") and rule.arg == "port" and not ports and not tokens[-1]:
                 results.add("<type><number>")
             if rule.arg == "port" and tokens[-1]:
                 present = set(ports)
@@ -293,7 +299,7 @@ def parse(line: str, ctx: Context) -> Intent:
     span = (args[0].start(), args[-1].end()) if args else tokens[i-1].span()
     if not rule.arg and args:
         raise Error("E1001", span=span, hints=(rule.phrase,))
-    if rule.arg and not args:
+    if rule.arg and not args and not rule.optional:
         raise Error("E1003", f"<{rule.arg}>", span=(len(line), len(line)), hints=(rule.phrase + " ?",))
     try:
         op = _intent(ctx, rule, line[span[0]:span[1]] if args else "")
@@ -322,7 +328,7 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
     c = ctx.syntax == "cisco"
     parts = value.split()
     if key.startswith("query."):
-        if arg == "port" and not interface_key(value):
+        if arg == "port" and value and not interface_key(value):
             raise ValueError("interface <type><number>")
         return Intent("query", key.split(".")[1], target="".join(parts))
     if key in ("enable", "global", "interface"):

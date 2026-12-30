@@ -14,7 +14,7 @@ from .errors import Error, clean
 from .executor import Device, check_pending, check_rollback, execute, rollback, verify
 from .model import SYNTAX, Context, Intent, Plan, State
 from .output import display_brief, interface_view, simulated, simulated_rows
-from .parser import offers, parse
+from .parser import interface_key, offers, parse
 from .planner import commands, dependent_routes, diff, plan_change
 from .query_report import LiveReport
 from .views import navigate
@@ -323,12 +323,35 @@ class Session:
             raise
         return info(plan, self.driver) + "\n" + self.tr("SIM · 已回读验证", "SIM · verified by readback")
 
+    def _port_status(self, name: str) -> str:
+        if self.device.simulation:
+            state = self.device.snapshot()
+            key = interface_key(name)
+            matches = {port: data for port, data in state.ports.items() if interface_key(port) == key}
+            if key is None or len(matches) != 1:
+                raise Error("E4002", "interface · missing or ambiguous")
+            # Snapshot only. The simulator has administrative state, no observed line protocol.
+            state.ports = matches
+            self.raw = simulated("ports", state, self.profile, self.profile.vendor)
+            output = self.raw
+            label = self.tr("SIM · 单接口状态 · 模拟管理状态", "SIM · one interface · simulated admin state")
+            if self.preview is not None:
+                label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
+        else:
+            status = self.device.port_status(name)
+            self.raw = status.raw
+            output = status.display(self.ctx.syntax)
+            label = self.tr("单接口状态 · 仅状态行", "one interface · status lines only")
+        return f"[{label}] {self.driver.query('ports')}\n{output}"
+
     def query(self, key: str, selection: tuple[str, str] | None = None, *, interface: str = "") -> str:
         cmd = self.driver.query(key)
         self.raw = ""
         if key == "config":
             self.ssh_preview = ""
         self.event("query." + key)
+        if key == "ports" and interface:
+            return self._port_status(interface)
         if self.device.simulation:
             state = self.device.snapshot()
             native = simulated(key, state, self.profile, self.profile.vendor)

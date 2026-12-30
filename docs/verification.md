@@ -96,6 +96,7 @@
 | [v0.33.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.0) | 一份脚本同时在两个模拟器上预检 | [f9b9f26](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52554982492) |
 | [v0.33.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.1) | 双目标检查保留路径的大小写 | [fbef639](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52556128458) |
 | [v0.33.2](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.2) | 菜单 14 演示一份脚本在两种模拟器上的预检与修正 | [4ed224e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52557157679) |
+| [v0.33.3](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.33.3) | 阻止重复的目标或输入语法覆盖原选择 | [abd9ca9](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52558067356) |
 
 ### v0.27.1　批量故障和检查点复用
 

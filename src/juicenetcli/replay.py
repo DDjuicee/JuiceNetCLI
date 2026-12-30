@@ -7,7 +7,7 @@ from .capture import CaptureError, separate_pages
 from .errors import Error
 from .expectations import compare, parse_expected
 from .model import Vendor
-from .output import inspect_inventory
+from .output import review_inventory
 from .parser import QUERIES
 from .ssh import checked_output, config_lines, identify, unique_hostname
 
@@ -59,8 +59,13 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
         text = checked_output(commands["brief"], raw)
         if paged_brief and text.count("\n") != raw.count("\n"):
             raise Error("E4002")
-        rows, rejected = inspect_inventory(text, vendor, page_breaks=breaks)
+        inventory = review_inventory(text, vendor, page_breaks=breaks)
+        rows, rejected = inventory.rows, inventory.rejected
         result.update(interfaces=len(rows), skipped=len(rejected), rejected_lines=rejected[:20])
+        if inventory.count_error:
+            raise inventory.count_error
+        if inventory.status_counts_checked:
+            result["status_counts_checked"] = True
         if not rows or rejected:
             raise Error("E4002")
 

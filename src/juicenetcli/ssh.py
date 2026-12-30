@@ -11,7 +11,7 @@ from .capture import CaptureError, check_terminal, normalize, pager_prompt
 from .drivers import Driver
 from .errors import Error, clean
 from .model import Intent, Port, Profile, State, Support, Vendor
-from .output import Row, parse_inventory
+from .output import Row, review_inventory
 from .parser import QUERIES, vlan_set
 
 ALLOWED = frozenset(q for group in QUERIES.values() for q in group.values())
@@ -397,8 +397,12 @@ class Remote:
                 self._expire()
             raise
         if key == "brief":
-            self.brief_rows, skipped = parse_inventory(text, self.profile.vendor)
+            inventory = review_inventory(text, self.profile.vendor)
+            self.brief_rows, skipped = inventory.rows, len(inventory.rejected)
             self.state.ports = {row.name: Port(0) for row in self.brief_rows}
+            if problem := inventory.count_error:
+                self.inventory_warning += f" · {problem.reason} / line {problem.line}"
+                return text
             if skipped:
                 self.inventory_warning += f" · skipped {skipped}"
             if not self.brief_rows or skipped:

@@ -199,6 +199,29 @@ class SSHTests(unittest.TestCase):
         self.assertEqual(remote.profile.support("brief"), Support.UNKNOWN)
         self.assertEqual(list(remote.snapshot().ports), ["GE0/0/2"])
 
+    def test_vrp_counts_mark_partial_inventory_unknown_and_fail_script_queries(self):
+        device = Remote(LabTransport())
+        session = Session(device, "cisco")
+        self.addCleanup(session.journal.close)
+        raw = ("The number of interface that is UP in Physical is 1\n"
+               "The number of interface that is DOWN in Physical is 0\n"
+               "The number of interface that is UP in Protocol is 0\n"
+               "The number of interface that is DOWN in Protocol is 1\n"
+               "Interface IP Address/Mask Physical Protocol\nNULL0 unassigned up up(s)")
+        with patch.object(device.transport, "query", return_value=raw):
+            output = session.run("show ip interface brief")
+            self.assertIn("E4002", output)
+            self.assertIn("status_count_mismatch", output)
+            self.assertIn("NULL0", output)
+            self.assertEqual(device.profile.support("brief"), Support.UNKNOWN)
+            session.strict_queries = True
+            with self.assertRaisesRegex(Error, "E4002"):
+                session.run("show ip interface brief")
+        with patch.object(device.transport, "query", return_value=raw.replace("up(s)", "down")):
+            session.run("show ip interface brief")
+        self.assertEqual(device.profile.support("brief"), Support.YES)
+        self.assertFalse(device.inventory_warning)
+
     def test_partial_brief_never_silently_looks_complete(self):
         t = LabTransport()
         d = Remote(t)

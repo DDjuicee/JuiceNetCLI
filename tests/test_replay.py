@@ -10,6 +10,12 @@ from unittest.mock import patch
 from juicenetcli.main import main
 
 SAMPLES = Path(__file__).parents[1] / "examples" / "replay"
+VRP_COUNTS = (
+    "The number of interface that is UP in Physical is 1\n"
+    "The number of interface that is DOWN in Physical is 1\n"
+    "The number of interface that is UP in Protocol is 1\n"
+    "The number of interface that is DOWN in Protocol is 1\n"
+)
 
 
 class ReplayTests(unittest.TestCase):
@@ -326,6 +332,88 @@ class ReplayTests(unittest.TestCase):
         self.path.write_text("IP brief summary\n*down: administratively down\n(s): spoofing\n" + body,
                              encoding="utf8")
         self.assertEqual(self.check("huawei", brief=self.path)["interfaces"], 2)
+
+    def test_vrp_status_counts_check_every_column_including_marked_states(self):
+        table = (SAMPLES / "huawei-brief.txt").read_text("utf8")
+        legend = "*down: administratively down\n(s): spoofing\n"
+        counts = VRP_COUNTS.replace("Physical", "PHYSICAL").replace(" is ", "\tis  ")
+        self.path.write_text(legend + counts + "\n" + table, encoding="utf-8-sig")
+        result = self.check("huawei", brief=self.path)
+        self.assertIs(result["status_counts_checked"], True)
+        self.assertEqual((result["interfaces"], result["skipped"]), (2, 0))
+        self.assertNotIn("status_counts_checked", self.check("huawei"))
+        self.assertNotIn("status_counts_checked", self.check())
+
+    def test_vrp_status_counts_detect_lost_rows_and_equal_size_status_changes(self):
+        header, first, last = (SAMPLES / "huawei-brief.txt").read_text("utf8").splitlines()
+        for rows, line in (
+            ([first], 1), ([last], 2), ([first, last.replace("up(s)", "down")], 3),
+            ([first, last, "GE0/0/9 unassigned down down --"], 2),
+        ):
+            with self.subTest(line=line, count=len(rows)):
+                self.path.write_text(VRP_COUNTS + "\n".join([header, *rows]), encoding="utf8")
+                result = self.check("huawei", brief=self.path, error="E4002")
+                self.assertEqual((result["reason"], result["line"]), ("status_count_mismatch", line))
+                self.assertEqual((result["interfaces"], result["skipped"]), (len(rows), 0))
+                self.assertNotIn("comparison", result)
+
+    def test_vrp_count_block_requires_four_unique_numbers_and_a_header(self):
+        table = (SAMPLES / "huawei-brief.txt").read_text("utf8")
+        first, rest = VRP_COUNTS.split("\n", 1)
+        for prefix, body, reason, line in (
+            (rest, table, "incomplete_status_counts", 1),
+            (VRP_COUNTS + first + "\n", table, "duplicate_status_count", 5),
+            (first[:-1] + "private-value\n" + rest, table, "invalid_status_count", 1),
+            (first[:-1] + "9" * 5000 + "\n" + rest, table, "invalid_status_count", 1),
+            (VRP_COUNTS, table.split("\n", 1)[1], "missing_header", 1),
+        ):
+            with self.subTest(reason=reason):
+                self.path.write_text("\n" + prefix + body, encoding="utf8")
+                result = self.check("huawei", brief=self.path, error="E4002")
+                self.assertEqual((result["reason"], result["line"]), (reason, line + 1))
+
+    def test_vrp_counts_do_not_hide_bad_rows_or_replace_the_reference(self):
+        body = (SAMPLES / "huawei-brief.txt").read_text("utf8")
+        opts = {"brief": self.path, "config": SAMPLES / "huawei-config.txt",
+                "expect": SAMPLES / "huawei-expect.json"}
+        self.path.write_text(VRP_COUNTS + body.replace("up(s)", "unknown"), encoding="utf8")
+        result = self.check("huawei", error="E4002", **opts)
+        self.assertEqual(result["rejected_lines"], [7])
+        self.assertNotIn("comparison", result)
+        self.path.write_text(VRP_COUNTS + body.replace("Vlanif10", "Vlanif20"), encoding="utf8")
+        result = self.check("huawei", error="E6001", **opts)
+        self.assertTrue(result["status_counts_checked"])
+        self.assertEqual(result["comparison"]["missing"], 1)
+
+    def test_vrp_counts_track_distinct_distributions_and_every_declared_field(self):
+        table = ("Interface IP Address/Mask Physical Protocol\n"
+                 "NULL0 unassigned up up(s)\nGE0/0/2 unassigned up down\n")
+        counts = VRP_COUNTS.replace("UP in Physical is 1", "UP in Physical is 2").replace(
+            "DOWN in Physical is 1", "DOWN in Physical is 0")
+        self.path.write_text(counts + table, encoding="utf8")
+        self.assertTrue(self.check("huawei", brief=self.path)["status_counts_checked"])
+        for index in range(4):
+            with self.subTest(index=index):
+                lines = counts.splitlines()
+                lines[index] = lines[index][:-1] + "5"
+                self.path.write_text("\n".join([*lines, table]), encoding="utf8")
+                report = self.check("huawei", brief=self.path, error="E4002")
+                self.assertEqual((report["reason"], report["line"]), ("status_count_mismatch", index + 1))
+
+    def test_vrp_first_page_counts_describe_the_whole_capture(self):
+        body = (SAMPLES / "huawei-paged.txt").read_text("utf8")
+        prefix = "*down: administratively down\n(s): spoofing\n" + VRP_COUNTS + "\n"
+        result = self.paged(source=prefix + body)
+        self.assertEqual((result["pages"], result["status_counts_checked"]), (2, True))
+        result = self.paged(source=prefix + body.replace("up(s)", "down"), error="E4002")
+        self.assertEqual((result["failed_page"], result["line"]), (1, 5))
+        self.assertEqual(result["reason"], "status_count_mismatch")
+        for bad in ("unassigned *down down --", "GE0/0/", "private-value", "(s): private-value"):
+            with self.subTest(bad=bad):
+                result = self.paged(source=bad + "\n" + prefix + body, error="E4002")
+                self.assertEqual(result["line"], 1)
+        result = self.paged(source=prefix + body.replace("Vlanif10", "unknown"), error="E4002")
+        self.assertEqual((result["failed_page"], result["rejected_lines"]), (2, [12]))
 
     def test_unrecognized_name_with_an_address_is_not_silently_lost(self):
         self.path.write_text("GE0/0/1 unassigned up up --\n??? 192.0.2.9/24 down down --\n",

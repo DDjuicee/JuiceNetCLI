@@ -25,6 +25,29 @@ jncli replay-suite examples/replay --json
 
 ## 哪些接口摘要需要重新采集
 
+### 华为摘要中的状态计数
+
+复制 `display ip interface brief` 时保留表头前的统计行。部分 VRP 版本会分别给出 Physical 和 Protocol 列中 UP、DOWN 的数量。程序按[华为 AR 示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ar/cn/content/ar/27_edesk_gre_tunnel_cannot_configuration/edesk_gre_tunnel_cannot_configuration_edesk004.html)的英文格式识别。下面是合成片段。
+
+```text
+The number of interface that is UP in Physical is 2
+The number of interface that is DOWN in Physical is 0
+The number of interface that is UP in Protocol is 1
+The number of interface that is DOWN in Protocol is 1
+
+Interface    IP Address/Mask    Physical   Protocol
+NULL0        unassigned         up         up(s)
+GE0/0/2      unassigned         up         down
+```
+
+上例有两个物理状态为 UP 的接口，协议状态为 UP 的只有一个。统计时 `up(s)` 归入 UP，`*down` 归入 DOWN。清单比对仍检查标记原文。表头和四项统计均可识别、各项数量一致时，JSON 包含 `status_counts_checked: true`。无统计行时省略该字段。
+
+如果只复制了上例的第一条接口，`interfaces` 为 1、`skipped` 为 0，但报告会在 `brief` 阶段以 E4002 停止。此时 `reason` 为 `status_count_mismatch`，`line` 指向第一个不符的统计行。统计缺项、重复、数值无效分别对应 `incomplete_status_counts`、`duplicate_status_count`、`invalid_status_count`。先处理表内存在的残行，再检查统计。请重新采集并核对范围，保留原始异常。
+
+一条接口记录被另一条同状态的记录替换时，四项计数可能仍然一致。请继续提供独立的 `--expect-file`。只读 SSH 查询遇到统计问题时，交互模式显示可解析的行并标记清单 UNKNOWN，脚本模式返回错误。
+
+### 表头和数据行
+
 复制时如果丢失了第一列的 `Interface`，例如首行只剩 `IP Address/Mask Protocol Physical VPN`，程序会拒绝这张表及其后续数据。请重新采集含完整表头的输出。完全没有表头的片段无法证明列的原始顺序，只适合在已知列顺序时辅助排查。
 
 表头里的两个状态字段都可能出现 `up` 或 `down`。如果把它们的列顺序颠倒，单看数据行无法发现。检查器会核对 IOS 和 VRP 各自的表头。遇到无法识别的表头时，该行和后续无法可靠定位的记录都在拒绝范围内。不要通过删除异常表头让样本通过。
@@ -48,7 +71,7 @@ jncli replay --vendor huawei --paged-brief --version-file examples/replay/huawei
 
 读取分页摘要后，`pages` 表示实际识别的分隔符数量加一，包含空页。失败时若能定位，`failed_page` 给出首个异常页的编号，`line` 或 `rejected_lines` 给出原始行号，均从 1 开始。若最后一页只剩分隔符，行号会指向分隔符之后应有的第一行。
 
-- 第一页以对应厂商的表头开始。后续页可以省略表头，若重复表头，列名和顺序必须相同。每页至少有一个接口，跨页也不能重复。
+- 第一页必须有对应厂商的表头。华为表头前可保留已识别的状态图例和四项统计，统计按所有页合并核对。后续页可以省略表头，若重复表头，列名和顺序必须相同。每页至少有一个接口，跨页也不能重复。
 - 分隔符须独占一行，例如 `--More--`、`---- More ----` 或 `---- More ( Press 'Q' to break ) ----`。允许颜色标记。最后一行仍停在翻页提示，说明没有收齐，程序会拒绝这份摘要。
 - 多页模式必须提供独立的 `--expect-file`。整页连同分隔符一起丢失时，余下的行可能都合法。只有对照独立记录，才能发现少了哪些接口。`pages` 统计收到的页数，不代表设备原本的总页数。
 - 选项只用于本地 IP 接口摘要。版本和配置片段仍需完整提供。普通回放和 SSH 查询遇到分页时会停止，也不会发送按键继续翻页。

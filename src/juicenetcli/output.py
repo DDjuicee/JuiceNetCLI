@@ -24,6 +24,47 @@ _ADDRESS_FIELD = re.compile(r"unassigned|(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?:/\S+)?"
 _STATUS = re.compile(r"\*?(?:up|down)(?:\([a-z]+\))*", re.IGNORECASE)
 _VRP_HEADER = re.compile(r"Interface\s+IP\s+Address/Mask\s+Physical\s+Protocol(?:\s+(VPN))?", re.IGNORECASE)
 _IOS_HEADER = re.compile(r"Interface\s+IP-Address\s+OK\?\s+Method\s+Status\s+Protocol", re.IGNORECASE)
+_COUNT_PREFIX = re.compile(r"The\s+number\s+of\s+interfaces?\b", re.ASCII | re.IGNORECASE)
+_VRP_COUNT = re.compile(
+    r"The\s+number\s+of\s+interfaces?\s+that\s+(?:is|are)\s+(UP|DOWN)\s+in\s+"
+    r"(Physical|Protocol)\s+is\s+([0-9]{1,9})", re.ASCII | re.IGNORECASE,
+)
+_VRP_LEGEND = re.compile(
+    r"(?:\*down:\s*administratively down|\^down:\s*standby|!down:\s*FIB overload down|"
+    r"\(l\):\s*loopback|\(s\):\s*spoofing|\(d\):\s*Dampening Suppressed|\(E\):\s*E-Trunk down)",
+    re.ASCII | re.IGNORECASE,
+)
+
+
+@dataclass
+class Inventory:
+    rows: list[Row]
+    rejected: list[int]
+    status_counts_checked: bool = False
+    count_error: CaptureError | None = None
+
+
+def _count_error(counts: list[tuple[int, str]], rows: list[Row], header_seen: bool) -> CaptureError | None:
+    """Compare each reported VRP counter with all rows, keeping the original status flags."""
+    declared = {}
+    for number, line in counts:
+        match = _VRP_COUNT.fullmatch(line)
+        if not match:
+            return CaptureError("invalid_status_count", number)
+        status, field, value = match.groups()
+        key = (field.lower(), status.lower())
+        if key in declared:
+            return CaptureError("duplicate_status_count", number)
+        declared[key] = (number, int(value))
+    if len(declared) != 4:
+        return CaptureError("incomplete_status_counts", counts[0][0])
+    if not header_seen:
+        return CaptureError("missing_header", counts[0][0])
+    for (field, status), (number, expected) in declared.items():
+        actual = sum(getattr(row, field).lower().lstrip("*").startswith(status) for row in rows)
+        if actual != expected:
+            return CaptureError("status_count_mismatch", number)
+    return None
 
 
 def _brief_row(cols: list[str], vendor: Vendor, vpn_column: bool | None) -> Row | None:
@@ -95,6 +136,8 @@ def _check_page_layout(raw: str, vendor: Vendor, breaks: list[int]) -> None:
             if not line:
                 continue
             if header is None:
+                if vendor == "huawei" and (_COUNT_PREFIX.match(line) or _VRP_LEGEND.fullmatch(line)):
+                    continue
                 if not pattern.fullmatch(line):
                     raise CaptureError("missing_header", index + 1)
                 header = line.casefold().split()
@@ -110,10 +153,10 @@ def _check_page_layout(raw: str, vendor: Vendor, breaks: list[int]) -> None:
         start = end
 
 
-def inspect_inventory(raw: str, vendor: Vendor, *,
-                      page_breaks: list[int] | None = None) -> tuple[list[Row], list[int]]:
-    """Return recognized rows and one-based line numbers of unreliable data."""
+def review_inventory(raw: str, vendor: Vendor, *, page_breaks: list[int] | None = None) -> Inventory:
+    """Check individual rows before trusting any counters for the complete table."""
     rows: list[Row] = []
+    counts = []
     seen = set()
     rejected = []
     vpn_column = None
@@ -141,6 +184,11 @@ def inspect_inventory(raw: str, vendor: Vendor, *,
         if invalid_header or "[redacted]" in line:
             rejected.append(number)
             continue
+        if vendor == "huawei" and not header_seen and not rows and _COUNT_PREFIX.match(line.strip()):
+            # A fifth declaration necessarily duplicates a field or is malformed.
+            if len(counts) < 5:
+                counts.append((number, line.strip()))
+            continue
         if not _PORT.fullmatch(cols[0]):
             # Allow introductory text before the table, never silently drop a broken continuation.
             if (header_seen or rows or _BROKEN_PORT.fullmatch(cols[0]) or _missing_name(cols)
@@ -159,7 +207,18 @@ def inspect_inventory(raw: str, vendor: Vendor, *,
             inferred_vpn = has_vpn
         seen.add(row.name.casefold())
         rows.append(row)
-    return rows, rejected
+    result = Inventory(rows, rejected)
+    if counts and not rejected:
+        result.count_error = _count_error(counts, rows, header_seen)
+        result.status_counts_checked = result.count_error is None
+    return result
+
+
+def inspect_inventory(raw: str, vendor: Vendor, *,
+                      page_breaks: list[int] | None = None) -> tuple[list[Row], list[int]]:
+    """Return recognized rows and one-based line numbers of unreliable data."""
+    result = review_inventory(raw, vendor, page_breaks=page_breaks)
+    return result.rows, [result.count_error.line] if result.count_error else result.rejected
 
 
 def parse_inventory(raw: str, vendor: Vendor) -> tuple[list[Row], int]:

@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.46.0 · Python 3.11+
+DDjuice · JuiceNet · 0.47.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.46.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.46.0/JuiceNetCLI-v0.46.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.47.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.47.0/JuiceNetCLI-v0.47.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -18,9 +18,11 @@ DDjuice · JuiceNet · 0.46.0 · Python 3.11+
 
 请替换示例中的工程、节点、地址和账号。在[本机 eNSP 实时控制台](docs/ensp-connect.md)也可以输入 `sh ver` 和 `sh ip int br`，程序会向华为节点发送完整查询。设备连接使用只读权限。SSH 需预先核对主机密钥并配好公钥认证。eNSP 本机通道不需要在设备上开启 SSH 或 Telnet。
 
+一次查询后退出时，SSH 和 eNSP 连接命令都可以追加 `-c "sh ip int br"`（Cisco 输入）或 `-c "dis ip int br"`（华为输入）。详见[授权设备的只读 SSH](#从命令行查询后退出)。
+
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。双击 `JuiceNetCLI.cmd` 可打开离线菜单，实际连接请使用上表的命令行入口。
 
-**当前范围**　0.46.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.47.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -50,26 +52,26 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.46.0)下载 `juicenetcli-0.46.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.47.0)下载 `juicenetcli-0.47.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.46.0
-.\.venv-0.46.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.46.0-py3-none-any.whl
-.\.venv-0.46.0\Scripts\jncli.exe --version
-.\.venv-0.46.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.46.0\Scripts\jncli.exe start
+python -m venv .venv-0.47.0
+.\.venv-0.47.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.47.0-py3-none-any.whl
+.\.venv-0.47.0\Scripts\jncli.exe --version
+.\.venv-0.47.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.47.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.46.0
-.venv-0.46.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.46.0-py3-none-any.whl
-.venv-0.46.0/bin/jncli --version
-.venv-0.46.0/bin/jncli doctor --require-metadata
-.venv-0.46.0/bin/jncli start
+python3 -m venv .venv-0.47.0
+.venv-0.47.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.47.0-py3-none-any.whl
+.venv-0.47.0/bin/jncli --version
+.venv-0.47.0/bin/jncli doctor --require-metadata
+.venv-0.47.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `start` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -583,6 +585,21 @@ standby 0 ip 198.51.100.254
 - 恢复带名称的 VLAN 时，程序会先重建，再确认 VLAN 仍为空名且位于正确视图，最后才恢复原名。若途中已有其他修改，程序会保留该修改并停止写入。
 
 ## 5　授权设备的只读 SSH
+
+### 从命令行查询后退出
+
+已获授权、已核对 SSH 主机密钥并备妥公钥认证后，在终端运行。将地址和账号替换为实际值。
+
+```sh
+jncli connect vrp.example.net -u operator --target huawei -c "sh ver" -c "sh ip int br"
+jncli connect ios.example.net -u operator --target cisco -c "dis ver" -c "dis ip int br"
+```
+
+每个 `-c`（或 `--command`）写一条查询，可以重复。`--target` 必填。只查版本时，只执行一次版本命令。如果第一条查询是接口摘要，程序先核对版本，再查接口。程序不显示交互菜单，不读取标准输入。需要脚本中的视图切换或其他本地命令时，请单独用 `--file`。
+
+在 Cisco 语法下查询配置时，写 `-c enable -c "show running-config"`。`enable` 和 `disable` 仅改变本地视图，不能改变设备权限。整批命令必须至少包含一个查询。无效输入会在连接前报告序号。设备拒绝、分页或接口摘要不完整时返回非零退出码，不继续后面的查询。已输出的结果仅代表相应查询。
+
+### 交互会话
 
 仅在已获授权的隔离实验环境中使用。先通过独立可信渠道核对主机指纹并准备 known_hosts。使用 OpenSSH 支持的密钥或 agent 身份，项目不接收或保存密码。
 

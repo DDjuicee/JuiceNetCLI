@@ -164,6 +164,8 @@ def arguments() -> argparse.ArgumentParser:
     ssh.add_argument("host")
     ssh.add_argument("--target", choices=("huawei", "cisco"), action=_SingleOption,
                      help="Pin the target vendor, start in the other syntax and only probe its version")
+    ssh.add_argument("-c", "--command", action="append",
+                     help="Run one query and exit. Repeat for a batch. Requires --target, excludes --file")
     ssh.add_argument("-p", "--port", type=int, default=22)
     ssh.add_argument("-u", "--user")
     ssh.add_argument("--timeout", type=int, default=10)
@@ -238,8 +240,17 @@ def main() -> int:
         if len(args.file) != 1:
             parser.error("--file accepts only one script for this command")
         args.file = args.file[0]
+    commands = args.command if args.action == "connect" else None
+    if commands and not args.target:
+        parser.error("--command requires --target")
+    if commands and args.file:
+        parser.error("--command cannot be combined with --file")
     try:
-        if (args.action in ("simulate", "connect", "start", "practice", "ensp-connect") and not getattr(args, "file", None)
+        if commands:
+            from .ssh import validate_queries
+            validate_queries(commands, args.target if args.syntax == "native" else args.syntax)
+        if (not commands and args.action in ("simulate", "connect", "start", "practice", "ensp-connect")
+                and not getattr(args, "file", None)
                 and hasattr(sys.stdin, "reconfigure") and not is_console(sys.stdin)):
             sys.stdin.reconfigure(encoding="utf-8-sig", errors="strict", newline=None)
         if args.action == "ensp-connect":
@@ -328,7 +339,7 @@ def main() -> int:
             if args.action == "start":
                 return start(lang, log, basic=args.basic_terminal, file_input=_regular_file(sys.stdin))
             stream = stack.enter_context(args.file.open(encoding="utf-8-sig")) if args.file else sys.stdin
-            if not args.no_banner:
+            if not args.no_banner and not commands:
                 print(BRAND + "\n")
             if args.action == "simulate":
                 device = Simulator(args.vendor, args.fault or "", not args.read_only, args.trunk)
@@ -336,7 +347,7 @@ def main() -> int:
                 from .ssh import OpenSSH, Remote
                 transport = OpenSSH(args.host, args.port, args.user, args.timeout, args.known_hosts)
                 try:
-                    device = Remote(transport, target=args.target)
+                    device = Remote(transport, target=args.target, reuse_version_probe=bool(commands))
                 except Error as exc:
                     exc.d.destination = transport.destination
                     exc.d.source_syntax = SYNTAX.get(args.syntax, "native")
@@ -347,8 +358,18 @@ def main() -> int:
                 log.register(transport.destination, device.profile.vendor)
             session = Session(device, args.syntax, dry_run=args.dry_run, manual=getattr(args, "manual", False),
                               lang=lang, journal=log,
-                              strict_queries=args.file is not None or not is_console(stream))
+                              strict_queries=bool(commands) or args.file is not None or not is_console(stream))
             session.errors = args.errors
+            if commands:
+                for number, command in enumerate(commands, 1):
+                    try:
+                        result = session.run(command)
+                    except Error:
+                        print(f"-c {number}", file=sys.stderr)
+                        raise
+                    if result:
+                        print(result, flush=True)
+                return 0
             return shell(session, stream, basic=args.basic_terminal,
                          file_input=_regular_file(stream))
     except Error as exc:

@@ -1,6 +1,7 @@
 """End-to-end CLI through OpenSSH argument construction with synthetic device replies only."""
 import io
 import os
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -24,6 +25,7 @@ def sample(vendor, key):
 
 class DirectedTransport:
     host = "edge.example.invalid"
+    destination = "edge.example.invalid:22"
 
     def __init__(self, vendor):
         self.vendor = vendor
@@ -48,7 +50,7 @@ class DirectedTransport:
 
 
 class DirectedSSHTests(unittest.TestCase):
-    def cli(self, vendor, data, *, extra=(), status=0, banner=None, by_file=False):
+    def cli(self, vendor, data, *, extra=(), status=0, banner=None, by_file=False, replies=None):
         device = DirectedTransport(vendor)
         calls = []
 
@@ -57,6 +59,8 @@ class DirectedSSHTests(unittest.TestCase):
             text = device.query(argv[-1])
             if len(calls) == 1 and banner is not None:
                 text = banner
+            if replies and len(calls) in replies:
+                text = replies[len(calls)]
             return subprocess.CompletedProcess(argv, 0, text.encode("utf8"), b"")
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -93,6 +97,133 @@ class DirectedSSHTests(unittest.TestCase):
                 self.assertIs(options["shell"], False)
                 self.assertIs(options["stdin"], subprocess.DEVNULL)
         return device.commands, out.getvalue(), err.getvalue()
+
+    def batch(self, vendor, *commands, options=(), **kwargs):
+        extra = [*options]
+        for line in commands:
+            extra.extend(("-c", line))
+        return self.cli(vendor, "private-value\n", extra=extra, **kwargs)
+
+    def test_one_shot_uses_the_version_probe_once_and_never_reads_stdin_or_enters_shell(self):
+        with patch("juicenetcli.main.shell") as loop:
+            log, out, err = self.batch("huawei", "sh ver", "sh ip int br", "show vlan", "sh ip ro")
+        self.assertEqual(log, ["display version", "display ip interface brief", "display vlan",
+                               "display ip routing-table"])
+        self.assertEqual(err, "")
+        self.assertIn("VRP (R) software", out)
+        self.assertIn("IP-Address", out)
+        self.assertIn("198.51.100.1", out)
+        for text in ("198.51.100.1/24", "private-value", ":help", ":plan"):
+            self.assertNotIn(text, out)
+        loop.assert_not_called()
+
+    def test_reverse_one_shot_converts_the_table_and_preserves_unknowns(self):
+        log, out, err = self.batch("cisco", "dis ip int br", "disp int", "dis ver", "dis ip rou",
+                                   options=("--lang", "en"))
+        self.assertEqual(log, ["show version", "show ip interface brief", "show interfaces",
+                               "show version", "show ip route"])
+        self.assertIn("IP Address/Mask", out)
+        self.assertIn("192.0.2.1/?", out)
+        self.assertIn("IOS XE", out)
+        self.assertNotIn(":help", out)
+        self.assertEqual(err, "")
+
+    def test_one_shot_does_not_cache_a_second_version_or_reuse_a_probe_after_other_reads(self):
+        for target, version, brief in (("cisco", "show version", "show ip interface brief"),
+                                       ("huawei", "display version", "display ip interface brief")):
+            log, _, _ = self.batch(target, version, version, brief, version, options=("--syntax", "native"))
+            self.assertEqual(log, [version, version, brief, version])
+            other = "huawei" if target == "cisco" else "cisco"
+            log, out, err = self.batch(target, brief, version, brief, options=("--syntax", target),
+                                       replies={3: sample(other, "version")}, status=1)
+            self.assertEqual(log, [version, brief, version])
+            self.assertIn("E2005", err)
+            self.assertIn("-c 2", err)
+            self.assertEqual(out.count("Interface "), 1)
+
+    def test_one_shot_requires_explicit_configuration_query_and_local_enable_for_cisco_input(self):
+        log, out, _ = self.batch("huawei", "en", "sh run", "disable", "sh ver")
+        self.assertEqual(log, ["display version", "display current-configuration", "display version"])
+        self.assertIn("sysname EXAMPLE-VRP", out)
+        self.assertNotIn("BANNER-ONLY", out)
+        log, out, _ = self.batch("cisco", "dis cur")
+        self.assertEqual(log, ["show version", "show running-config"])
+        self.assertIn("hostname EXAMPLE-IOS", out)
+        self.assertNotIn("BANNER-ONLY", out)
+
+    def test_one_shot_validates_the_whole_list_before_connecting_or_opening_a_journal(self):
+        commands = (
+            ("sh ver", "conf t"), ("sh ver", "show running-config"), ("en", "conf t"), ("en",),
+            ("sh ver", "sh ver\nsh ver"), ("sh ver", "display version"), ("sh ver", "sh v"),
+            ("sh ver", "show version | private-value"), ("sh ver", "sh ver; sh ver"),
+            ("sh ver", ":syntax huawei"), ("sh ver", ":exit"), ("sh ver", "show ?"),
+            ("sh ver", "password private-value"), ("sh ver", "show\u00a0version"),
+            ("sh ver", ""), ("sh ver", " " * 1025 + "sh ver"),
+        )
+        for batch in commands:
+            with (self.subTest(case=batch), patch("juicenetcli.ssh.OpenSSH") as ssh,
+                  patch("juicenetcli.main.Journal") as journal):
+                log, out, err = self.batch("huawei", *batch, status=1)
+                self.assertEqual(log, [])
+                self.assertEqual(out, "")
+                self.assertIn("-c " + str(len(batch)), err)
+                self.assertNotIn("private-value", err)
+                ssh.assert_not_called()
+                journal.assert_not_called()
+
+    def test_one_shot_target_and_file_conflicts_are_rejected_before_io(self):
+        for options in ([], ["--target", "cisco", "--file", "absent.txt"],
+                        ["--file", "absent.txt", "--target", "cisco"]):
+            argv = ["jncli", "connect", "edge.example.invalid", "--command", "dis ver", *options]
+            with (self.subTest(options=options), patch("sys.argv", argv),
+                  patch("juicenetcli.ssh.OpenSSH") as ssh, patch("juicenetcli.main.Journal") as journal,
+                  redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as stop):
+                main()
+            self.assertEqual(stop.exception.code, 2)
+            self.assertIn("--file" if options else "--target", err.getvalue())
+            ssh.assert_not_called()
+            journal.assert_not_called()
+
+    def test_one_shot_stops_at_a_rejection_without_partial_table_or_remaining_queries(self):
+        for reply, code in (("Error: Permission denied", "E5002"), ("---- More ----", "E4002"),
+                            ("not an interface table", "E4002")):
+            log, out, err = self.batch("huawei", "sh ver", "sh ip int br", "sh int",
+                                       replies={2: reply}, status=1)
+            self.assertEqual(log, ["display version", "display ip interface brief"])
+            self.assertIn("-c 2", err)
+            self.assertIn(code, err)
+            self.assertNotIn("IP-Address", out)
+            self.assertNotIn("not an interface table", out + err)
+
+    def test_one_shot_probe_failure_stops_before_the_first_requested_read(self):
+        log, out, err = self.batch("cisco", "dis ip int br", banner=sample("huawei", "version"), status=1)
+        self.assertEqual(log, ["show version"])
+        self.assertEqual(out, "")
+        self.assertIn("E2005", err)
+
+    def test_one_shot_default_audit_keeps_events_but_no_command_text_or_replies(self):
+        argv = ["jncli", "connect", "edge.example.invalid", "--target", "huawei",
+                "--command", "sh ver", "-c", "sh ip int br"]
+        transport = DirectedTransport("huawei")
+        with tempfile.TemporaryDirectory() as tmp:
+            with (patch.dict(os.environ, JNCLI_HOME=tmp), patch("sys.argv", argv),
+                  patch("juicenetcli.ssh.OpenSSH", return_value=transport),
+                  patch("juicenetcli.main.shell") as loop, patch("sys.stdin", None),
+                  redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err):
+                self.assertEqual(main(), 0, err.getvalue())
+            loop.assert_not_called()
+            self.assertEqual(transport.commands, ["display version", "display ip interface brief"])
+            self.assertNotIn("Developed by", out.getvalue())
+            self.assertIn("198.51.100.1", out.getvalue())
+            db = sqlite3.connect(Path(tmp) / "audit.sqlite3")
+            try:
+                self.assertEqual(db.execute("SELECT vendor FROM devices").fetchall(), [("huawei",)])
+                events = db.execute("SELECT event FROM events ORDER BY rowid").fetchall()
+                self.assertEqual([x for x, in events if x.startswith("query.")], ["query.version", "query.brief"])
+                for token in ("sh ip int br", "198.51.100.1", "EXAMPLE-VPN", "VRP (R)"):
+                    self.assertNotIn(token, str(db.execute("SELECT * FROM events").fetchall()))
+            finally:
+                db.close()
 
     def test_huawei_target_starts_in_cisco_and_only_receives_requested_vrp_commands(self):
         log, out, err = self.cli("huawei", "show ip interface brief\nshow vlan\nshow interfaces\n"

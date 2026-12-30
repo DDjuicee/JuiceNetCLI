@@ -10,9 +10,9 @@ from typing import Protocol
 from .capture import VRP_BANNER, CaptureError, check_terminal, normalize, pager_prompt
 from .drivers import Driver
 from .errors import Error, clean
-from .model import Intent, Port, Profile, State, Support, Vendor
+from .model import Context, Intent, Port, Profile, State, Support, Vendor
 from .output import Row, review_inventory
-from .parser import QUERIES, vlan_set
+from .parser import QUERIES, parse, vlan_set
 
 ALLOWED = frozenset(q for group in QUERIES.values() for q in group.values())
 CONFIG_QUERIES = frozenset(group["config"] for group in QUERIES.values())
@@ -322,16 +322,41 @@ def _same_device(text: str, original: Identity) -> Profile:
     return current
 
 
+def validate_queries(commands: list[str], syntax: Vendor) -> None:
+    """Check the complete -c sequence locally, before audit setup or an SSH probe."""
+    ctx = Context(syntax)
+    seen_read = False
+    for index, command in enumerate(commands, 1):
+        try:
+            if not re.fullmatch(r"[\t -~]{1,1024}", command):
+                raise Error("E1003")
+            intent = parse(command, ctx)
+            if intent.action == "query" and intent.resource in QUERIES[syntax]:
+                seen_read = True
+            elif syntax == "cisco" and intent.resource in ("enable", "disable"):
+                # These are local user/privileged view changes, never remote operations.
+                ctx = Context(syntax, "priv" if intent.resource == "enable" else "user")
+            else:
+                raise Error("E1003")
+        except Error as exc:
+            # Never echo an unrecognised argument or its close matches.
+            raise Error(exc.d.error_code, f"-c {index} · {syntax} · read-only",
+                        required=exc.d.required_view) from None
+    if not seen_read:
+        raise Error("E1003", f"-c {len(commands)} · missing query")
+
+
 class Remote:
     simulation = False
     view = "SSH exec / read-only"
 
     def __init__(self, transport: Transport, *, expected: Identity | None = None,
-                 target: Vendor | None = None):
+                 target: Vendor | None = None, reuse_version_probe: bool = False):
         self.transport = transport
         self.destination = getattr(transport, "destination", transport.host)
         self.connected = True
         self._target = target
+        self._opening_version: str | None = None
         if target is not None and target not in QUERIES:
             raise Error("E1003", "SSH target")
         if expected is not None:
@@ -350,6 +375,8 @@ class Remote:
             if (self.profile.vendor != target or self.profile.model == "unknown"
                     or self.profile.os_version.endswith(" unknown")):
                 raise Error("E2005")
+            if reuse_version_probe:
+                self._opening_version = text
         else:
             for probe in ("show version", "display version"):
                 try:
@@ -381,6 +408,7 @@ class Remote:
 
     def _expire(self) -> None:
         self.connected = False
+        self._opening_version = None
         self.state = State(self.transport.host)
         self.brief_rows = []
         self.inventory_warning = "inventory UNKNOWN"
@@ -394,6 +422,8 @@ class Remote:
         return Remote(self.transport, expected=self._identity, target=self._target)
 
     def read(self, key: str) -> str:
+        # Only the first read of a prevalidated batch can consume its opening probe.
+        opening, self._opening_version = self._opening_version, None
         if not self.connected:
             raise Error("E2003")
         if key not in QUERIES[self.profile.vendor]:
@@ -408,7 +438,8 @@ class Remote:
             self.profile.features["hostname"] = Support.UNKNOWN
             self.state.hostname = self.transport.host
         try:
-            text = self.transport.query(QUERIES[self.profile.vendor][key])
+            text = (opening if key == "version" and opening is not None
+                    else self.transport.query(QUERIES[self.profile.vendor][key]))
             if key == "version":
                 _same_device(text, self._identity)
         except KeyboardInterrupt:

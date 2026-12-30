@@ -1,5 +1,10 @@
 # JuiceNetCLI 变更记录
 
+## 0.47.0 · 直接从终端执行跨厂商 SSH 查询
+
+- 使用 `jncli connect HOST --target huawei -c "sh ip int br"` 查询华为接口。把目标换成 `cisco` 就能输入 `dis ip int br`。重复 `-c` 可按顺序查询，不进入交互终端。
+- 连接前按输入视图检查整批命令。首条查询是版本时沿用本次连接的版本回显，此后每条查询都读取设备。失败时停止，已完成的结果保留。
+
 ## 0.46.0 · 在 eNSP 实时控制台使用常用短命令
 
 - 输入 `sh ver`、`sh ip int br`、`dis ver` 或 `dis ip int br`，即可查询版本或接口。交互终端输入 `?` 能看到当前语法的例子。

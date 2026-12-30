@@ -12,6 +12,7 @@ from .drivers import Driver
 from .errors import Error, clean
 from .model import Context, Profile, State, Vendor, vlan_text
 from .parser import interface_key, parse
+from .port_status import PortStatus
 
 
 @dataclass(frozen=True)
@@ -339,15 +340,48 @@ def _fit(cells: list[list[str]], limit: int) -> list[str]:
 def display_brief(rows: Sequence[Row], syntax: Vendor,
                   selection: tuple[str, str] | None = None, zh: bool = True) -> str:
     """Match whole records before adapting their layout to the current console."""
-    cells = _cells(rows, syntax)
+    return _display_table(_cells(rows, syntax), selection, zh)
+
+
+def display_overview(records: Sequence[PortStatus], syntax: Vendor, selection: tuple[str, str] | None, zh: bool) -> str:
+    cisco = syntax == "cisco"
+    reason = any(item.reason for item in records)
+    index = any(item.ifindex for item in records)
+    headings = ["Port" if cisco else "Interface", "Status" if cisco else "PHY", "Protocol"]
+    if reason:
+        headings.append("Reason")
+    if index:
+        headings.append("VRP ifindex")
+    cells = [headings]
+    for record in records:
+        physical = "*down" if not cisco and record.link == "administratively down" else record.link
+        values = [record.name, physical, record.protocol]
+        if reason:
+            values.append(record.reason or "?")
+        if index:
+            values.append(record.ifindex or "?")
+        cells.append(values)
+    return _display_table(cells, selection, zh)
+
+
+def simulated_overview(state: State, syntax: Vendor, selection: tuple[str, str] | None, zh: bool) -> tuple[str, str]:
+    headings = (["Port", "Admin", "Status", "Protocol"] if syntax == "cisco" else
+                ["Interface", "Admin", "PHY", "Protocol"])
+    rows = [[name, "enabled" if port.enabled else "shutdown", "?", "?"] for name, port in state.ports.items()]
+    raw = "\n".join(_fixed(row) for row in rows)
+    return raw, _display_table([headings, *rows], selection, zh)
+
+
+def _display_table(cells: list[list[str]], selection: tuple[str, str] | None, zh: bool) -> str:
     lines = [_fixed(row) for row in cells]
     prefix = []
     if selection:
+        total = len(lines) - 1
         indices = matching_indices(lines[1:], selection)
         lines = [lines[0], *(lines[i + 1] for i in indices)]
         cells = [cells[0], *(cells[i + 1] for i in indices)]
         label = "本地筛选" if zh else "local filter"
-        prefix = [f"[{label} · {selection[0]} · {len(indices)}/{len(rows)}]"]
+        prefix = [f"[{label} · {selection[0]} · {len(indices)}/{total}]"]
     columns = _terminal_columns()
     if columns is not None and any(_columns(line) >= columns for line in lines):
         lines = _fit(cells, columns)

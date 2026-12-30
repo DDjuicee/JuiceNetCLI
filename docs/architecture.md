@@ -37,6 +37,8 @@ Plan 绑定 before、risk、level 和目标作用域。步骤顺序就是依赖�
 
 ## 目标厂商与操作者语法
 
+`query.status` 解析为端口查询的 `status` 属性。单端口和多端口共用 `port_status._headers`。`read_overview` 对识别出的全部名称检查别名冲突，再由 `output.display_overview` 组表、筛选和排版。
+
 `query.ports` 接受一个可选的接口参数。`Remote.port_status` 调用原来的固定详情命令，`port_status.read_status` 检查原生状态行结构和唯一性，生成双向显示所需的字段。不会把详情自动登记为完整 IP 清单。模拟器使用快照中的管理状态。
 
 `output.brief` 为重定向和筛选保留固定空格布局。`display_brief` 在相同的字段上先筛选，再从标准输出句柄读取本次终端列数。必要时缩短列间距或按接口逐项显示。原生 `:raw` 及机器可读报告不经过终端排版。

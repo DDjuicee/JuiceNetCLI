@@ -118,6 +118,7 @@ def grammar(vendor: str) -> list[Rule]:
         views = (priv if key == "config" else user + priv) if c else all_views
         if key == "ports":
             rules.append(Rule(views, phrase, "query.ports", "port", optional=True))
+            rules.append(Rule(priv if c else views, phrase + (" status" if c else " brief"), "query.status"))
         else:
             rules.append(Rule(views, phrase, "query." + key))
         if key == "config":
@@ -137,6 +138,10 @@ FUTURE = {"router", "ospf", "bgp", "aaa", "acl", "access-list", "line", "stp", "
 DANGER = {"reload", "reboot", "format", "erase", "delete", "reset", "install", "upgrade", "boot"}
 
 
+def _filterable(op: Intent) -> bool:
+    return op.action == "query" and (op.resource == "brief" or (op.resource == "ports" and op.prop == "status"))
+
+
 def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> list[str]:
     """Only suggest valid continuations, never dispatch a suggestion."""
     if "|" in prefix:
@@ -145,7 +150,7 @@ def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> lis
             op = parse(base, ctx)
         except Error:
             return []
-        if op.action != "query" or op.resource != "brief":
+        if not _filterable(op):
             return []
         return [keyword for keyword in ("exclude", "include") if keyword.startswith(tail.lstrip().lower())]
     tokens = prefix.lower().split()
@@ -246,8 +251,8 @@ def parse(line: str, ctx: Context) -> Intent:
     if "|" in line:
         base, selection = split_brief_filter(line)
         op = parse(base, ctx)
-        if op.action != "query" or op.resource != "brief" or not selection:
-            raise Error("E1003", "IP interface brief only", span=(line.index("|"), len(line)))
+        if not _filterable(op) or not selection:
+            raise Error("E1003", "IP or port status summary only", span=(line.index("|"), len(line)))
         return replace(op, source=line, extensions=(selection,))
     bad = re.search(r"[\x00-\x08\x0a-\x1f\x7f;|]", line)
     if bad or len(line) > 1024:
@@ -327,6 +332,8 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
     key, arg = rule.key, rule.arg
     c = ctx.syntax == "cisco"
     parts = value.split()
+    if key == "query.status":
+        return Intent("query", "ports", prop="status")
     if key.startswith("query."):
         if arg == "port" and value and not interface_key(value):
             raise ValueError("interface <type><number>")

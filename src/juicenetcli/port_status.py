@@ -8,8 +8,8 @@ from .parser import interface_key
 
 _FLAGS = re.ASCII | re.IGNORECASE
 _START = re.compile(
-    r"(?P<name>[0-9]{0,3}[A-Za-z][-A-Za-z]*[ \t]*[0-9]+(?:[/.:][0-9]+)*)[ \t]+"
-    r"(?P<body>(?:is\b|current[ \t]+state\b).*)", _FLAGS)
+    r"(?P<name>[0-9]{0,3}[A-Za-z][-A-Za-z]*[ \t]*[0-9]+(?:[/.:][0-9]+)*)"
+    r"(?:[ \t]+(?P<body>.*))?", _FLAGS)
 _IOS = re.compile(
     r"is (?P<link>up|down|administratively down), line protocol is (?P<protocol>up|down)"
     r"(?: \((?P<reason>connected|notconnect|disabled|err-disabled|spoofing)\))?", _FLAGS)
@@ -44,13 +44,11 @@ def _field(line: str) -> str:
     return " ".join(line.split())
 
 
-def read_status(text: str, vendor: Vendor, requested: str) -> PortStatus:
-    """Only accept one top-level header for the requested type and exact numeric path."""
-    key = interface_key(requested)
-    if key is None or "[redacted]" in text:
+def _headers(text: str, vendor: Vendor) -> list[PortStatus]:
+    if "[redacted]" in text:
         raise Error("E4002", "interface status")
     rows = text.split("\n")
-    found = None
+    parsed = []
     i = 0
     while i < len(rows):
         raw = rows[i].rstrip()
@@ -62,12 +60,18 @@ def read_status(text: str, vendor: Vendor, requested: str) -> PortStatus:
             if _field(raw).lower().startswith("line protocol current state"):
                 raise Error("E4002", "orphan interface protocol")
             continue
+        body = _field(header["body"] or "")
+        prefix = body.lower()
+        if not prefix.startswith(("is ", "current state")):
+            # A final header can end just after the name or in either status keyword.
+            if not raw[0].isspace() and ("is".startswith(prefix) or "current state".startswith(prefix)):
+                raise Error("E4002", "truncated interface header")
+            continue
         if raw[0].isspace():
             raise Error("E4002", "interface header indentation")
         name = "".join(header["name"].split())
         if not raw.isascii():
             raise Error("E4002", "interface state character")
-        body = _field(header["body"])
         if vendor == "cisco":
             link = protocol = _IOS.fullmatch(body)
             index = ""
@@ -85,11 +89,25 @@ def read_status(text: str, vendor: Vendor, requested: str) -> PortStatus:
         line = protocol["protocol"].lower()
         if state != "up" and line == "up":
             raise Error("E4002", "conflicting interface state")
-        if interface_key(name) != key:
-            continue
-        if found is not None:
-            raise Error("E4002", "ambiguous interface")
-        found = PortStatus(name, state, line, (protocol["reason"] or "").lower(), index, raw, vendor)
-    if found is None:
-        raise Error("E4002", "missing interface")
-    return found
+        parsed.append(PortStatus(name, state, line, (protocol["reason"] or "").lower(), index, raw, vendor))
+    if not parsed:
+        raise Error("E4002", "no interface status")
+    return parsed
+
+
+def read_status(text: str, vendor: Vendor, requested: str) -> PortStatus:
+    """Only accept one top-level header for the requested type and exact numeric path."""
+    key = interface_key(requested)
+    matches = [item for item in _headers(text, vendor) if interface_key(item.name) == key]
+    if key is None or len(matches) != 1:
+        raise Error("E4002", "interface · missing or ambiguous")
+    return matches[0]
+
+
+def read_overview(text: str, vendor: Vendor) -> list[PortStatus]:
+    """Check all recognized headers before any local filtering. No inventory completeness claim."""
+    records = _headers(text, vendor)
+    names = {interface_key(record.name) for record in records}
+    if None in names or len(names) != len(records):
+        raise Error("E4002", "ambiguous interface")
+    return records

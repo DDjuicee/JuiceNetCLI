@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.57.0 兼容性矩阵
+# JuiceNetCLI 0.58.0 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -9,6 +9,7 @@
 | show running-config interface Gi0/0/1 | display current-configuration interface GE0/0/1 | query config | L1 / 敏感读 | 唯一声明、原始端口编号 | 通过 | 未测 | 全量读后在本地选择接口 |
 | show vlan | display vlan | query vlans | L1 / 读 | 核对端口归属 | 通过 | 未测 | SSH 原生输出 |
 | show interfaces | display interface | query ports | L1 / 读 | 核对端口层级及配置 | 通过 | 未测 | 无实时物理链路仿真 |
+| show interfaces status | display interface brief | query ports，状态摘录 | 部分 / 读 | Cisco 需本地特权视图 | 管理状态通过 | 未测 | SSH 按可识别状态行筛选 |
 | show interfaces Gi0/0/7 | display interface GE0/0/7 | query ports，单一接口 | 部分 / 读 | 按目标设备编号匹配唯一接口 | 管理状态通过 | 未测 | SSH 仅转换已识别的状态行 |
 | show ip interface brief | display ip interface brief | query brief | L1 / 读 | 验证接口、地址和状态列 | 通过 | 未测 | 允许华为 VPN 尾列。残缺行触发清单 UNKNOWN，:raw 查看脱敏原文 |
 | do show … | display … | 配置视图查询 | L1 / 读 | Cisco 全局、接口、VLAN 视图下复用上面六类查询，保留当前视图 | 通过 | 未测 | 仅 Cisco 输入，不透传 do 后面的命令 |
@@ -35,6 +36,8 @@
 | 不存在的接口 | 不存在的接口 | inventory lookup | L5 / 禁止 | 完整清单确认不存在 | 拒绝通过 | 未测 | 不完整清单返回 UNKNOWN |
 
 ## 证据和限制
+
+- `show interfaces status` 与 `display interface brief` 是查看链路状态摘录的入口。仅覆盖已识别的 IOS 和 VRP 接口状态行，不保证端口清单完整，不推断带宽、双工或 VLAN。
 
 - 单接口状态仅接受已覆盖的 IOS 单行和 VRP 连续两行状态头。支持 up、down、administratively down、部分原因标记和可选的 VRP ifindex。未覆盖所有平台和字段。SSH 只经合成回显验证。
 

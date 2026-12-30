@@ -133,6 +133,12 @@ class LiveConsoleTests(unittest.TestCase):
         reference.write_text(json.dumps(data), encoding="utf8")
         return ("--json", "--expect-file", str(reference))
 
+    def test_port_overviews_are_not_ip_summaries_on_the_local_console(self):
+        for command in ("show interfaces status", "dis int br", "display interface brief | inc down"):
+            text = self.cli("sh ver", command, open_peer=False, status=1)
+            self.assertIn("E1003", text)
+            self.assertNotIn("Protocol", text)
+
     def test_specific_port_status_queries_remain_outside_the_live_console(self):
         for query in ("sh int Gi0/0/7", "display interface GigabitEthernet 0/0/7"):
             with self.subTest(query=query):

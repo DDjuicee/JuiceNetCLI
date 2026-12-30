@@ -1,5 +1,11 @@
 # JuiceNetCLI 变更记录
 
+## 0.58.0 · 双向查看和筛选多端口链路状态
+
+- 在 SSH 会话中用 `enable`、`sh int stat` 查华为，或用 `dis int br` 查 Cisco。支持本地 `| inc` 和 `| exc`。列出识别到的链路状态、协议状态、可用的原因和 VRP ifindex。
+- 继续只读已有的接口详情。在筛选前检查状态行、重复接口和分页。`:raw` 仅显示筛选前识别出的状态行。
+- 模拟器单列管理状态。未提供的物理和协议状态显示 `?`。不扩大 eNSP 实时、JSON 或清单核对范围。
+
 ## 0.57.0 · 用熟悉的命令查看单个接口的链路状态
 
 - SSH 支持 `show interfaces Gi0/0/7` 与 `display interface GE0/7`。按输入语法分别显示物理状态和线路协议状态，保留可识别的原因标记和 VRP ifindex。

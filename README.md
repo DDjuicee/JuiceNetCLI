@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.57.0 · Python 3.11+
+DDjuice · JuiceNet · 0.58.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.57.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.57.0/JuiceNetCLI-v0.57.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.58.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.58.0/JuiceNetCLI-v0.58.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -36,7 +36,7 @@ SSH 依次询问主机、账号、端口和 `known_hosts` 文件。请预先核�
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。`jncli start` 直接进入离线菜单。启动菜单的输入或输出重定向时也只提供离线工具。
 
-**当前范围**　0.57.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.58.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -66,30 +66,30 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.57.0)下载 `juicenetcli-0.57.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.58.0)下载 `juicenetcli-0.58.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.57.0
-.\.venv-0.57.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.57.0-py3-none-any.whl
-.\.venv-0.57.0\Scripts\jncli.exe --version
-.\.venv-0.57.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.57.0\Scripts\jncli.exe open
+python -m venv .venv-0.58.0
+.\.venv-0.58.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.58.0-py3-none-any.whl
+.\.venv-0.58.0\Scripts\jncli.exe --version
+.\.venv-0.58.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.58.0\Scripts\jncli.exe open
 # 只使用离线工具时，上一行改用下面的命令
-# .\.venv-0.57.0\Scripts\jncli.exe start
+# .\.venv-0.58.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.57.0
-.venv-0.57.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.57.0-py3-none-any.whl
-.venv-0.57.0/bin/jncli --version
-.venv-0.57.0/bin/jncli doctor --require-metadata
-.venv-0.57.0/bin/jncli open
+python3 -m venv .venv-0.58.0
+.venv-0.58.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.58.0-py3-none-any.whl
+.venv-0.58.0/bin/jncli --version
+.venv-0.58.0/bin/jncli doctor --require-metadata
+.venv-0.58.0/bin/jncli open
 # 只使用离线工具时，上一行改用下面的命令
-# .venv-0.57.0/bin/jncli start
+# .venv-0.58.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `open` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -632,9 +632,24 @@ display ip interface brief | exclude down
 
 用 `-c` 时给整个查询加引号，例如 `-c "sh ip int br | inc down"`。这样管道符才会交给 JuiceNetCLI 处理。
 
-筛选仅作用于 IP 接口摘要，适用于 SSH、本机 eNSP 实时控制台和内置模拟器。先按输入语法显示列，再匹配接口行。`include` 保留包含文字的行，`exclude` 保留其余行。`inc` 和 `exc` 为简写。大小写敏感，连续空白按一个空格处理。表头始终保留，`0/3` 表示 3 行中没有符合条件的行。
+IP 接口摘要的筛选适用于 SSH、本机 eNSP 实时控制台和内置模拟器。SSH 和模拟器另支持链路状态总览筛选。先按输入语法显示列，再匹配接口行。`include` 保留包含文字的行，`exclude` 保留其余行。`inc` 和 `exc` 为简写。大小写敏感，连续空白按一个空格处理。表头始终保留，`0/3` 表示 3 行中没有符合条件的行。
 
 [Cisco 命令参考](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/fundamentals/command/Cisco_IOS_Configuration_Fundamentals_Command_Reference/show_through_show_fm_summary.html)中的原生筛选支持正则表达式。JuiceNetCLI 仅在本地匹配字面文本。例如 `up(s)` 和 `192.0.2.` 中的括号和点都按原字符匹配。不能串接多个管道。SSH 的 `:raw` 仍可查看完整的脱敏回显。筛选不会改变设备上的命令或会话中的端口清单。
+
+### 一次查看多个端口的链路状态
+
+排查暂时不通的端口，可先筛出含 `down` 的行，再按完整编号查单个接口。在 SSH 会话里操作华为时，先输入 `enable` 进入本地 Cisco 特权视图，然后输入 `sh int stat | inc down`。操作 Cisco 时直接输入 `dis int br | inc down`。
+
+```powershell
+jncli connect vrp.example.net --target huawei -u operator -c enable -c "sh int stat | inc down"
+jncli connect ios.example.net --target cisco -u operator -c "dis int br | inc down"
+```
+
+完整命令分别为 `show interfaces status` 和 `display interface brief`。去掉管道可查看所有识别到的行。`Status` 或 `PHY` 显示链路状态，`Protocol` 单列协议状态。华为格式的 `*down` 表示管理关闭。回显提供原因或 VRP ifindex 时另列，缺失项显示 `?`。
+
+请确认账户获准读取所有接口详情。SSH 仍只执行固定的 `display interface` 或 `show interfaces`。`:raw` 可看筛选前识别出的原生状态行。状态摘录的数量只统计可识别的接口，不能用来证明资产清单完整。模拟器只有本地 `Admin` 状态。本机 eNSP 实时控制台、JSON 和清单核对继续使用 `sh ip int br` 或 `dis ip int br`。
+
+原生命令参考 [Cisco show interfaces status](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9400/software/release/17-16/command_reference/b_1716_9400_cr/interface_and_hardware_commands.html) 和[华为 display interface brief](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ce/en/content/ce/04_edesk_dc_failed_to_set_up_a_stack/edesk_dc_failed_to_set_up_a_stack_edesk004.html)。JuiceNetCLI 不补写未知的 VLAN、速率或双工数据。
 
 ### 按端口核对链路状态
 

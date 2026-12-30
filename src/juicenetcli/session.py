@@ -13,7 +13,14 @@ from .drivers import Driver
 from .errors import Error, clean
 from .executor import Device, check_pending, check_rollback, execute, rollback, verify
 from .model import SYNTAX, Context, Intent, Plan, State
-from .output import display_brief, interface_view, simulated, simulated_rows
+from .output import (
+    display_brief,
+    display_overview,
+    interface_view,
+    simulated,
+    simulated_overview,
+    simulated_rows,
+)
 from .parser import interface_key, offers, parse
 from .planner import commands, dependent_routes, diff, plan_change
 from .query_report import LiveReport
@@ -260,7 +267,10 @@ class Session:
                 self.ctx = next_ctx
             return ""
         if op.action == "query":
-            return self.query(op.resource, op.extensions[0] if op.extensions else None, interface=op.target)
+            selection = op.extensions[0] if op.extensions else None
+            if op.resource == "ports" and op.prop == "status":
+                return self._port_overview(selection)
+            return self.query(op.resource, selection, interface=op.target)
         if not self.device.simulation:
             self.ssh_preview = self.raw = ""
             self.event("preview." + op.resource)
@@ -322,6 +332,22 @@ class Session:
             exc.d.configuration_state, exc.d.rollback_state = "changed", "pending"
             raise
         return info(plan, self.driver) + "\n" + self.tr("SIM · 已回读验证", "SIM · verified by readback")
+
+    def _port_overview(self, selection: tuple[str, str] | None) -> str:
+        self.raw = ""
+        self.event("query.ports")
+        if self.device.simulation:
+            state = self.device.snapshot()
+            self.raw, view = simulated_overview(state, self.ctx.syntax, selection, self.lang == "zh")
+            label = self.tr("SIM · 模拟管理状态 · 链路未知", "SIM · simulated admin state · link unknown")
+            if self.preview is not None:
+                label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
+        else:
+            records = self.device.port_overview()
+            self.raw = "\n".join(item.raw for item in records)
+            view = display_overview(records, self.ctx.syntax, selection, self.lang == "zh")
+            label = self.tr("状态摘录", "observed states") + f" · {len(records)}"
+        return f"[{label}] {self.driver.query('ports')}\n{view}"
 
     def _port_status(self, name: str) -> str:
         if self.device.simulation:

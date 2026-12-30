@@ -227,6 +227,112 @@ class DirectedSSHTests(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertIn("E2005", err)
 
+    def test_link_overview_uses_only_the_existing_interface_command_in_both_directions(self):
+        cases = (
+            ("huawei", ("en", "sh int status"), VRP_PORTS, ("Port", "Status", "Protocol", "ifindex", "14")),
+            ("cisco", ("dis int br",), IOS_PORTS, ("Interface", "PHY", "Protocol", "Reason", "notconnect")),
+        )
+        for vendor, commands, response, expected in cases:
+            with self.subTest(target=vendor):
+                wire, out, err = self.batch(vendor, *commands, replies={2: response})
+                self.assertEqual(wire, [QUERIES[vendor]["version"], QUERIES[vendor]["ports"]])
+                self.assertFalse(err)
+                self.assertIn("状态摘录 · 4", out)
+                for item in expected:
+                    self.assertIn(item, out)
+                for item in ("192.0.2.", "203.0.113.", "private", "Description", "Hardware", "Speed", "Duplex"):
+                    self.assertNotIn(item, out)
+
+    def test_link_overview_keeps_only_validated_state_headers_in_raw(self):
+        device = DirectedTransport("huawei")
+        session = Session(Remote(device, target="huawei"), "cisco", lang="en")
+        self.addCleanup(session.journal.close)
+        self.assertNotIn("status", session.complete("sh int "))
+        with self.assertRaisesRegex(Error, "E1002"):
+            session.run("sh int status")
+        session.run("enable")
+        self.assertIn("status", session.complete("sh int "))
+        self.assertEqual(session.complete("sh int stat | inc"), ["include"])
+        self.assertFalse(session.complete("sh int | inc"))
+        self.assertEqual(device.commands, ["display version"])
+        with patch.object(device, "query", return_value=VRP_PORTS) as wire:
+            view = session.run("sh int stat | inc 10GE")
+            self.assertIn("1/4", view)
+            self.assertIn("administratively down", view)
+            self.assertIn("10GE1/0/5", view)
+            self.assertNotIn("GigabitEthernet", view)
+            wire.assert_called_once_with("display interface")
+        raw = session.run(":raw")
+        self.assertEqual(raw.splitlines(), [s for s in VRP_PORTS.splitlines() if "current state" in s])
+        self.assertNotIn("private", raw)
+        self.assertFalse(session.device.snapshot().ports)
+        self.assertEqual(session.profile.support("brief"), Support.UNKNOWN)
+
+    def test_link_overview_does_not_use_query_reports_or_launch_arbitrary_variants(self):
+        for target, commands in (("huawei", ("enable", "sh int stat")),
+                                  ("cisco", ("dis int br",))):
+            for extra in (("--json",), ("--verify-only", "--expect-file", str(self.reference_path(target)))):
+                wire, out, err = self.batch(target, *commands, options=extra, status=1)
+                self.assertFalse(wire)
+                self.assertIn("E1003", err + out)
+            for suffix in (" | other 1", " | inc down | exc up", " Gi0/1", " ; show version", " | inc $HOME"):
+                tail = [*commands[:-1], commands[-1] + suffix]
+                wire, out, err = self.batch(target, *tail, status=1)
+                self.assertFalse(wire or out)
+                self.assertIn("-c", err)
+
+    def test_link_overview_filter_is_literal_even_when_it_resembles_a_pattern(self):
+        wire, out, err = self.batch("cisco", "dis int br | inc .*", replies={2: IOS_PORTS})
+        self.assertEqual(wire, ["show version", "show interfaces"])
+        self.assertIn("include · 0/4", out)
+        self.assertNotIn("Loopback", out)
+        self.assertNotIn("GigabitEthernet", out)
+        self.assertFalse(err)
+
+    def test_link_overview_rejects_incomplete_or_ambiguous_tables_even_when_filtered_out(self):
+        for response in (VRP_PORTS + "\nGE0/0/7 current state : UP\nLine protocol current state : UP",
+                         VRP_PORTS + "\nGE0/0/8 current state : DOWN",
+                         VRP_PORTS + "\nGE0/0/8",
+                         VRP_PORTS + "\nGE0/0/8 current sta",
+                         VRP_PORTS + "\nGE0/0/8 current state : UP\nLine protocol",
+                         VRP_PORTS + "\n---- More ----", IOS_PORTS, "no usable state",
+                         VRP_PORTS + "\nLine protocol current state : UP"):
+            with self.subTest(ordinal=len(response)):
+                log, out, err = self.batch("huawei", "enable", "sh int status | inc 10GE", "sh ver",
+                                           replies={2: response}, status=1)
+                self.assertEqual(log, ["display version", "display interface"])
+                self.assertFalse(out)
+                self.assertIn("E4002", err)
+                self.assertNotIn("private", err)
+
+    def test_link_overview_reversed_filter_and_admin_state_keep_protocol_separate(self):
+        log, out, err = self.batch("cisco", "dis int brief | inc down", "dis int brief | exc up",
+                                   replies={2: IOS_PORTS, 3: IOS_PORTS}, options=("--lang", "en"))
+        self.assertEqual(log, ["show version", "show interfaces", "show interfaces"])
+        self.assertFalse(err)
+        self.assertEqual(out.count("2/4"), 2)
+        self.assertEqual(out.count("Vlan20"), 2)
+        self.assertEqual(out.count("*down"), 2)
+        self.assertIn("notconnect", out)
+        self.assertNotIn("Loopback55", out)
+        self.assertNotIn("/70", out)
+
+    def test_link_overview_never_turns_a_simulation_admin_state_into_a_link_observation(self):
+        for vendor, syntax, command in (("huawei", "cisco", "sh int stat"), ("cisco", "huawei", "dis int br")):
+            session = Session(Simulator(vendor), syntax)
+            self.addCleanup(session.journal.close)
+            if syntax == "cisco":
+                session.run("enable")
+            view = session.run(command)
+            self.assertIn("SIM", view)
+            self.assertIn("Admin", view)
+            self.assertIn("Protocol", view)
+            self.assertEqual(view.count("enabled"), 4)
+            self.assertNotIn("connected", view)
+            self.assertGreaterEqual(view.count("?"), 8)
+            self.assertEqual(session.run(command + " | inc absent").count("0/4"), 1)
+            self.assertFalse(session.device.trace)
+
     def test_scoped_port_status_uses_no_arbitrary_text_or_interface_name_on_the_wire(self):
         cases = [
             ("huawei", "show interfaces Gi0/0/7", VRP_PORTS, "GigabitEthernet0/0/7 is up, line protocol is down"),
@@ -317,7 +423,8 @@ class DirectedSSHTests(unittest.TestCase):
 
     def test_scoped_port_status_invalid_identifiers_reject_the_whole_batch_before_ssh(self):
         for target, version, phrase in (("huawei", "sh ver", "sh int"), ("cisco", "dis ver", "dis int")):
-            for value in ("status", "brief", "GE", "0/7", "Gi0/7,Gi0/8", "GE0/0/", "GE0/1/2; save",
+            for value in ("status" if target == "cisco" else "brief", "detail", "GE", "0/7",
+                          "Gi0/7,Gi0/8", "GE0/0/", "GE0/1/2; save",
                           "GE0/7 | inc up", "GE00/7 range", "-oTest", "Gi0/7\nexit", "Gi０/7"):
                 with self.subTest(target=target, value=value):
                     log, out, err = self.batch(target, version, phrase + " " + value, status=1)

@@ -202,6 +202,35 @@ class LiveConsoleTests(unittest.TestCase):
         self.assertIn("brief", out)
         self.assertIn("<cr>", out)
 
+    def test_pinned_comparison_uses_first_full_table_until_removed_and_never_reads_by_itself(self):
+        from juicenetcli.parser import console_offers
+        self.assertEqual(console_offers(":changes p", None), [":changes pin"])
+        self.assertEqual(console_offers(":changes u", None), [":changes unpin"])
+        self.assertEqual(console_offers(":changes pin ", None), [])
+        peer = Peer(initial=PROMPT, fragment=True)
+        out = self.cli(tty=True, peer=peer, stdin=(
+            ":changes pin\nsh ip int Vlan10 br\n:changes pin\n:changes\n:changes pin\n"
+            "dis ip int br | inc EMPTY\nsh ip int br | inc NEVER\n:changes\n:changes unpin\n:changes\n"
+            ":changes pin\n:changes clear\n:changes\n:changes unpin\n:exit\n"))
+        self.assertIn("请先查询", out)
+        self.assertIn("已固定", out)
+        self.assertIn("已有固定基准", out)
+        self.assertIn("固定基准 · 筛选前] 2 → 2", out)
+        self.assertIn("IP 接口摘要 · 筛选前] 2 → 2", out)
+        self.assertEqual(out.count("新增 0 · 消失 0 · 变化 0"), 2)
+        self.assertIn("还需查询 2 次", out)
+        self.assertIn("没有固定基准", out)
+        self.assertNotIn("NULL0", out)
+        self.assertEqual(peer.sent, [VERSION, BRIEF, BRIEF, BRIEF])
+
+    def test_pin_controls_do_not_connect_or_enter_noninteractive_queries(self):
+        out = self.cli(tty=True, stdin=":changes pin\n:changes unpin\n:exit\n", open_peer=False, extra=("--lang", "en"))
+        self.assertIn("Read", out)
+        self.assertIn("No pinned", out)
+        for command in (":changes pin", ":changes unpin"):
+            self.assertIn("E1003", self.cli(command, open_peer=False, status=1))
+            self.assertIn("E1003", self.cli(stdin=command + "\n", open_peer=False, status=1))
+
     def test_specific_port_status_queries_remain_outside_the_live_console(self):
         for query in ("sh int Gi0/0/7", "display interface GigabitEthernet 0/0/7"):
             with self.subTest(query=query):

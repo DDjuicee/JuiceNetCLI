@@ -15,7 +15,14 @@ from .errors import Error, clean
 from .interface_changes import InterfaceChanges
 from .model import Vendor
 from .output import brief, display_brief, review_inventory
-from .parser import QUERIES, console_ip_port, console_offers, parse_console_query, split_brief_filter
+from .parser import (
+    CHANGE_COMMANDS,
+    QUERIES,
+    console_ip_port,
+    console_offers,
+    parse_console_query,
+    split_brief_filter,
+)
 from .query_report import LiveReport
 from .ssh import checked_output, identify
 from .terminal import is_console, windows_line
@@ -219,8 +226,8 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool, changes: I
                         print(f"脚本第 {n} 行" if zh else f"Script line {n}", file=sys.stderr)
                         raise Error("E1002", "eNSP · input after exit")
             return
-        if tty and changes is not None and line.strip().lower() in (":changes", ":changes clear"):
-            print(changes.report(zh, reset=line.strip().lower().endswith(" clear"), syntax=syntax))
+        if tty and changes is not None and line.strip().lower() in CHANGE_COMMANDS:
+            print(changes.command(line.strip().lower(), zh, syntax=syntax))
             continue
         if tty and line.strip() in ("", "?"):
             for vendor in (syntax,) if syntax else ("cisco", "huawei"):
@@ -232,8 +239,10 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool, changes: I
                 else:
                     print("display ip interface <type><number>")
             print("接口摘要本地筛选" if zh else "Local interface filter", " | include down  /  | exclude unassigned")
-            print(":changes 比较最近两次完整摘要 · :changes clear 清除记录" if zh else
-                  ":changes compares the last two full summaries. :changes clear forgets both.")
+            print(":changes 比较完整摘要 · :changes clear 清除对比记录" if zh else
+                  ":changes compares full summaries. :changes clear forgets all comparisons.")
+            print(":changes pin 固定最近一次摘要 · :changes unpin 恢复相邻对比" if zh else
+                  ":changes pin holds the last summary. :changes unpin restores adjacent comparisons.")
             continue
         if tty and line.rstrip().endswith("?"):
             hints = console_offers(line.rstrip()[:-1], syntax)

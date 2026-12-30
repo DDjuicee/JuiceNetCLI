@@ -1,4 +1,4 @@
-"""Two validated IP brief observations per session. No transport or persistent storage."""
+"""Adjacent IP summaries and one optional pinned observation per session. Memory only."""
 from collections.abc import Sequence
 
 from .model import Vendor
@@ -11,10 +11,12 @@ class InterfaceChanges:
     def __init__(self) -> None:
         self._previous: dict[str, Row] = {}
         self._current: dict[str, Row] = {}
+        self._pinned: dict[str, Row] | None = None
 
     def clear(self) -> None:
         self._previous = {}
         self._current = {}
+        self._pinned = None
 
     def observe(self, rows: Sequence[Row]) -> None:
         snapshot = {row.name.casefold(): row for row in rows}
@@ -23,13 +25,32 @@ class InterfaceChanges:
             return
         self._previous, self._current = self._current, snapshot
 
+    def command(self, line: str, zh: bool, *, syntax: Vendor | None = None,
+                in_config: bool = False, simulated: bool = False) -> str:
+        if line == ":changes pin":
+            if self._pinned is not None:
+                return ("已有固定基准。请先用 :changes unpin 解除。" if zh else
+                        "Already pinned. Use :changes unpin first.")
+            if not self._current:
+                return "请先查询完整 IP 接口摘要。" if zh else "Read the full IP interface summary first."
+            self._pinned = self._current
+            count = len(self._pinned)
+            text = f"已固定 {count} 条接口记录作为基准。" if zh else f"Pinned {count} interface records."
+            return ("SIM · " if simulated else "") + text
+        if line == ":changes unpin":
+            if self._pinned is None:
+                return "没有固定基准。" if zh else "No pinned reference."
+            self._pinned = None
+            return "已解除固定，恢复相邻两次对比。" if zh else "Unpinned. Comparing adjacent readings."
+        return self.report(zh, reset=line == ":changes clear", syntax=syntax, in_config=in_config, simulated=simulated)
+
     def report(self, zh: bool, *, reset: bool = False, syntax: Vendor | None = None,
                in_config: bool = False, simulated: bool = False) -> str:
         if reset:
             self.clear()
             return "已清除用于对比的接口记录。" if zh else "Interface observations cleared."
-        before, after = self._previous, self._current
-        if not before:
+        before, after = self._pinned or self._previous, self._current
+        if not before or self._pinned is after:
             hint = "dis ip int br" if syntax == "huawei" else "sh ip int br"
             if syntax == "cisco" and in_config:
                 hint = "do " + hint
@@ -69,6 +90,8 @@ class InterfaceChanges:
         counts = (f"新增 {added} · 消失 {removed} · 变化 {changed}" if zh else
                   f"added {added} · removed {removed} · changed {changed}")
         title = "IP 接口摘要 · 筛选前" if zh else "IP summary · before filtering"
+        if self._pinned is not None:
+            title = "固定基准 · 筛选前" if zh else "Pinned reference · before filtering"
         if simulated:
             title = "SIM · " + title
         total = added + removed + changed

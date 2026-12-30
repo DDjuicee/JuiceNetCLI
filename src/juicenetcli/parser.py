@@ -20,6 +20,7 @@ QUERIES = {
 
 
 _FILTERS = {"inc": "include", "include": "include", "exc": "exclude", "exclude": "exclude"}
+CHANGE_COMMANDS = (":changes", ":changes clear", ":changes pin", ":changes unpin")
 
 
 def split_brief_filter(line: str) -> tuple[str, tuple[str, str] | None]:
@@ -68,7 +69,7 @@ def console_offers(prefix: str, syntax: Vendor | None) -> list[str]:
             return ["brief"]
     offers = set()
     if base.lstrip().startswith(":changes "):
-        return [":changes clear"] if ":changes clear".startswith(base.lstrip()) else []
+        return [cmd for cmd in CHANGE_COMMANDS if cmd.startswith(base.lstrip())]
     if not words:
         offers.update(cmd for cmd in (":exit", ":changes") if cmd.startswith(fragment))
     for vendor in (syntax,) if syntax else ("cisco", "huawei"):

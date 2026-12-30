@@ -2184,6 +2184,66 @@ class DirectedSSHTests(unittest.TestCase):
             self.assertNotIn(":apply", examples)
             self.assertEqual(t.commands, ["display version"])
 
+    def test_pinned_summary_survives_multiple_reads_and_unpin_restores_adjacent_comparisons(self):
+        t = DirectedTransport("huawei")
+        s = Session(Remote(t, target="huawei"), "cisco")
+        self.addCleanup(s.journal.close)
+        before = sample("huawei", "brief")
+        middle = before.replace("198.51.100.1/24", "192.0.2.7/25")
+        latest = middle.replace("EXAMPLE-VPN", "UNSHOWN")
+        with patch.object(t, "query", side_effect=[before, middle, latest, latest]) as wire:
+            self.assertIn(":changes pin", s.complete(":changes p"))
+            self.assertIn(":changes unpin", s.complete(":changes u"))
+            s.run("sh ip int Gi0/0/1 b")
+            self.assertIn("2", s.run(":changes pin"))
+            self.assertIn("还需查询 1 次", s.run(":changes"))
+            s.run("sh ip int br | inc MISSING")
+            self.assertIn("已有固定基准", s.run(":changes pin"))
+            s.run("sh ip int br | inc MISSING")
+            diff = s.run(":changes")
+            self.assertIn("IP 地址变化", diff)
+            self.assertIn("VPN 变化", diff)
+            self.assertIn("固定基准", diff)
+            for value in ("198.51.100.1", "192.0.2.7", "EXAMPLE-VPN", "UNSHOWN"):
+                self.assertNotIn(value, diff)
+            s.run(":changes unpin")
+            adjacent = s.run(":changes")
+            self.assertNotIn("IP 地址变化", adjacent)
+            self.assertIn("VPN 变化", adjacent)
+            self.assertNotIn("固定基准", adjacent)
+            s.run(":changes pin")
+            s.run("sh ip int br")
+            self.assertIn("变化 0", s.run(":changes"))
+            self.assertEqual(wire.call_count, 4)
+
+    def test_invalid_read_or_disconnect_drops_the_pinned_snapshot_and_simulator_stays_local(self):
+        t = DirectedTransport("cisco")
+        s = Session(Remote(t, target="cisco"), "huawei", lang="en")
+        self.addCleanup(s.journal.close)
+        for failure in ("invalid", "disconnect"):
+            s.run("dis ip int br")
+            self.assertIn("Pinned", s.run(":changes pin"))
+            if failure == "invalid":
+                with patch.object(t, "query", return_value="unsupported"):
+                    s.run("dis ip int br")
+                self.assertIn("No pinned", s.run(":changes unpin"))
+                self.assertIn("twice", s.run(":changes"))
+            else:
+                t.fail = "E2006"
+                with self.assertRaisesRegex(Error, "E2006"):
+                    s.run("dis ver")
+                t.fail = None
+                s.run(":reconnect")
+                self.assertIn("No pinned", s.run(":changes unpin"))
+        sim = Session(Simulator("cisco"), "huawei")
+        self.addCleanup(sim.journal.close)
+        sim.run("dis ip int br")
+        self.assertIn("SIM", sim.run(":changes pin"))
+        sim.run("dis ip int br")
+        self.assertIn("SIM", sim.run(":changes"))
+        sim.run(":changes clear")
+        self.assertIn("还需查询 2 次", sim.run(":changes"))
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

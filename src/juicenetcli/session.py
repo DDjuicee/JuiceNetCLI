@@ -26,7 +26,7 @@ from .output import (
     simulated_vlans,
     single_ip_raw,
 )
-from .parser import interface_key, offers, parse
+from .parser import CHANGE_COMMANDS, interface_key, offers, parse
 from .planner import commands, dependent_routes, diff, plan_change
 from .query_report import LiveReport
 from .route_status import configured_routes, lookup
@@ -103,7 +103,7 @@ class Session:
         return self.preview if self.preview is not None else self.device.snapshot()
 
     def management_commands(self) -> tuple[str, ...]:
-        commands = MANAGEMENT + (":changes", ":changes clear")
+        commands = MANAGEMENT + CHANGE_COMMANDS
         if self.ctx.view == "interface" and not self.pending:
             commands += (":interface config", ":interface status")
         if not self.device.simulation:
@@ -687,11 +687,11 @@ class Session:
                             ":rollback undoes only the last verified change. Inspect with :rollback preview"))
         if line == ":device info":
             return self.summary()
-        if line in (":changes", ":changes clear"):
+        if line in CHANGE_COMMANDS:
             if self.offline:
                 raise Error("E2003")
-            return self.changes.report(self.lang == "zh", reset=line.endswith(" clear"), syntax=self.ctx.syntax,
-                                       in_config=self.ctx.view not in ("user", "priv"), simulated=self.device.simulation)
+            return self.changes.command(line, self.lang == "zh", syntax=self.ctx.syntax,
+                                        in_config=self.ctx.view not in ("user", "priv"), simulated=self.device.simulation)
         if line in (":interface config", ":interface status"):
             self.forget_interface_read()
             return self._selected_query("config" if line == ":interface config" else "ports")

@@ -339,6 +339,82 @@ class DirectedSSHTests(unittest.TestCase):
             self.assertNotIn("switchport mode trunk", output)
             self.assertIn(" port link-type trunk", output)
 
+    def test_ssh_vrp_keeps_the_software_number_separate_from_product_and_rom_versions(self):
+        product = sample("huawei", "version").replace("5.0", "5.0130 (S5700 V200R009C01SPC012)")
+        reply = "ROM: Version 12.1\n" + product + "BIOS Version 8.1\n"
+        calls, report = self.inventory_json("huawei", "sh ver", "sh ip int br", banner=reply)
+        self.assertEqual(calls, ["display version", "display ip interface brief"])
+        self.assertEqual(report["device"]["os_version"], "VRP V200R009C01SPC012")
+        self.assertEqual(report["device"]["vrp_software_version"], "5.0130")
+        _, output, _ = self.cli("huawei", ":device info\n:exit\n", banner=reply)
+        self.assertIn("VRP V200R009C01SPC012", output)
+        self.assertIn("5.0130", output)
+        self.assertNotIn("12.1", output)
+        _, simple = self.inventory_json("huawei", "sh ver")
+        self.assertEqual(simple["device"]["vrp_software_version"], "5.0")
+
+    def test_ssh_vrp_preserves_version_only_suffixes_without_inventing_a_number(self):
+        reply = sample("huawei", "version").replace("5.0", "5.0SPC100")
+        _, report = self.inventory_json("huawei", "sh ver", banner=reply)
+        self.assertEqual(report["device"]["os_version"], "VRP Version 5.0SPC100")
+        self.assertIsNone(report["device"]["vrp_software_version"])
+        reply = "Huawei Versatile Routing Platform V200R019C10\nHuawei S5700 uptime is 1 day"
+        _, missing = self.inventory_json("huawei", "sh ver", banner=reply)
+        self.assertIsNone(missing["device"]["vrp_software_version"])
+
+    def test_ssh_vrp_legacy_banner_still_rejects_duplicate_tokens_and_broken_punctuation(self):
+        for text in ("VRP (R) software, Version 5.0SPC100 Version 5.0SPC100",
+                     "VRP (R) software Version 5.0SPC100"):
+            reply = text + "\nHuawei S5700 uptime is 1 day"
+            _, report = self.inventory_json("huawei", "sh ver", banner=reply, status=1)
+            self.assertEqual(report["error"]["code"], "E2005")
+
+    def test_ssh_vrp_refuses_two_software_lines_or_malformed_numbers_behind_the_same_product(self):
+        product = sample("huawei", "version").replace("5.0", "5.130 (S5700 V200R009C01SPC012)")
+        for broken in (product + product, product.replace("5.130", "5..13"), product.replace("5.130", "unknown"),
+                       product + "VRP (R) software, Version 5.131\n"):
+            with self.subTest(version=broken):
+                log, report = self.inventory_json("huawei", "sh ip int br", status=1, banner=broken)
+                self.assertEqual(log, ["display version"])
+                self.assertEqual(report["error"], {"stage": "connect", "command_index": None, "code": "E2005"})
+
+    def test_ssh_vrp_software_change_inside_batch_invalidates_every_previous_result(self):
+        product = sample("huawei", "version").replace("5.0", "5.130 (S5700 V200R009C01SPC012)")
+        for wrong in ("5.131", "5.13", "5.130.0"):
+            log, report = self.inventory_json("huawei", "sh ver", "sh ip int br", "sh ver", "sh ip int br",
+                                              banner=product, replies={3: product.replace("5.130", wrong)}, status=1)
+            self.assertEqual(log, ["display version", "display ip interface brief", "display version"])
+            self.assertEqual(report["error"], {"stage": "query", "command_index": 3, "code": "E2005"})
+            self.assertIsNone(report["device"])
+            self.assertEqual(report["results"], [])
+
+    def test_ssh_vrp_reconnect_pins_original_software_even_after_the_profile_expires(self):
+        baseline = sample("huawei", "version").replace("5.0", "5.130 (S5700 V200R009C01SPC012)")
+        for target in ("huawei", None):
+            transport = DirectedTransport("huawei")
+            transport.version = baseline
+            session = Session(Remote(transport, target=target), "cisco")
+            self.addCleanup(session.journal.close)
+            self.assertEqual(session.profile.vrp_software_version, "5.130")
+            transport.version = baseline.replace("5.130", "5.131")
+            with self.assertRaisesRegex(Error, "E2005"):
+                session.run("sh ver")
+            self.assertTrue(session.offline)
+            self.assertIsNone(session.profile.vrp_software_version)
+            self.assertNotIn("5.130", session.run(":device info"))
+            missing = "Huawei Versatile Routing Platform V200R009C01SPC012\nHuawei S5700 uptime is 1 day"
+            for wrong in (transport.version, missing):
+                transport.version = wrong
+                transport.commands.clear()
+                with self.assertRaisesRegex(Error, "E2005"):
+                    session.run(":reconnect")
+                self.assertEqual(transport.commands, ["display version"])
+                self.assertTrue(session.offline)
+            transport.version = baseline
+            session.run(":reconnect")
+            self.assertFalse(session.offline)
+            self.assertEqual(session.profile.vrp_software_version, "5.130")
+
     def inventory_json(self, target, *commands, options=(), **kwargs):
         log, out, err = self.batch(target, *commands, options=("--json", *options), **kwargs)
         self.assertEqual(err, "")

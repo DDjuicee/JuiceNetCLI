@@ -369,7 +369,9 @@ def main() -> int:
                     raise
                 log.register(transport.destination, device.profile.vendor)
                 if live_report is not None:
-                    live_report.identity(device.profile.vendor, device.profile.model, device.profile.os_version)
+                    profile = device.profile
+                    live_report.identity(profile.vendor, profile.model, profile.os_version,
+                                         profile.vrp_software_version)
             session = Session(device, args.syntax, dry_run=args.dry_run, manual=getattr(args, "manual", False),
                               lang=lang, journal=log, live_report=live_report,
                               strict_queries=bool(commands) or args.file is not None or not is_console(stream))

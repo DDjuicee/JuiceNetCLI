@@ -97,6 +97,7 @@ class Profile:
     mechanism: str = "unknown"
     vlan_ids: frozenset[int] = ALL
     evidence: str = "unknown"
+    vrp_software_version: str | None = None
 
     def support(self, key: str) -> Support:
         return self.features.get(key, Support.UNKNOWN)

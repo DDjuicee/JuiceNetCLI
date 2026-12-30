@@ -7,7 +7,7 @@ from ipaddress import IPv4Interface, IPv6Address
 from pathlib import Path
 from typing import Protocol
 
-from .capture import VRP_BANNER, CaptureError, check_terminal, normalize, pager_prompt
+from .capture import VRP_BANNER, CaptureError, check_terminal, normalize, pager_prompt, ssh_vrp_number
 from .drivers import Driver
 from .errors import Error, clean
 from .model import Context, Intent, Port, Profile, State, Support, Vendor
@@ -336,17 +336,30 @@ def unique_hostname(config: str, vendor: Vendor) -> str | None:
     return names[0] if len(names) == 1 else None
 
 
-Identity = tuple[Vendor, str, str]
+Identity = tuple[Vendor, str, str] | tuple[Vendor, str, str, str | None]
+
+
+def _ssh_profile(text: str) -> Profile:
+    """Keep independent VRP software evidence even when a product release takes priority."""
+    profile = identify(text)
+    if profile.vendor != "huawei":
+        return profile
+    try:
+        profile.vrp_software_version = ssh_vrp_number(text, profile.os_version)
+    except CaptureError as exc:
+        raise Error("E2005") from exc
+    return profile
 
 
 def _same_device(text: str, original: Identity) -> Profile:
     """Compare known metadata in addition to the transport's host-key check."""
     try:
-        current = identify(text)
+        current = _ssh_profile(text)
     except Error as exc:
         raise Error("E2005") from exc
     if (current.model == "unknown" or current.os_version.endswith(" unknown") or
-            (current.vendor, current.model, current.os_version) != original):
+            (current.vendor, current.model, current.os_version) != original[:3] or
+            (len(original) == 4 and current.vrp_software_version != original[3])):
         raise Error("E2005")
     return current
 
@@ -402,7 +415,7 @@ class Remote:
             # A rejected command or an incomplete response must never switch target languages.
             text = transport.query(QUERIES[target]["version"])
             try:
-                self.profile = identify(text)
+                self.profile = _ssh_profile(text)
             except Error as exc:
                 raise Error("E2005") from exc
             if (self.profile.vendor != target or self.profile.model == "unknown"
@@ -413,7 +426,7 @@ class Remote:
         else:
             for probe in ("show version", "display version"):
                 try:
-                    self.profile = identify(transport.query(probe))
+                    self.profile = _ssh_profile(transport.query(probe))
                     break
                 except CaptureError:
                     # A partial response is not evidence that the command syntax was wrong.
@@ -421,7 +434,8 @@ class Remote:
                 except Error as exc:
                     if exc.d.error_code not in ("E3003", "E4002", "E5002") or probe == "display version":
                         raise
-        self._identity: Identity = (self.profile.vendor, self.profile.model, self.profile.os_version)
+        self._identity: Identity = (self.profile.vendor, self.profile.model, self.profile.os_version,
+                                    self.profile.vrp_software_version)
         self.state = State(transport.host)
         self.brief_rows: list[Row] = []
         self.inventory_warning = ""
@@ -446,6 +460,7 @@ class Remote:
         self.brief_rows = []
         self.inventory_warning = "inventory UNKNOWN"
         self.profile.model = self.profile.os_version = "unknown"
+        self.profile.vrp_software_version = None
         self.profile.features = dict.fromkeys(self.profile.features, Support.UNKNOWN)
 
     def reconnect(self) -> Remote:

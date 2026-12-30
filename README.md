@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.51.0 · Python 3.11+
+DDjuice · JuiceNet · 0.52.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.51.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.51.0/JuiceNetCLI-v0.51.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.52.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.52.0/JuiceNetCLI-v0.52.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -22,7 +22,7 @@ DDjuice · JuiceNet · 0.51.0 · Python 3.11+
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。双击 `JuiceNetCLI.cmd` 可打开离线菜单，实际连接请使用上表的命令行入口。
 
-**当前范围**　0.51.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.52.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -52,26 +52,26 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.51.0)下载 `juicenetcli-0.51.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.52.0)下载 `juicenetcli-0.52.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.51.0
-.\.venv-0.51.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.51.0-py3-none-any.whl
-.\.venv-0.51.0\Scripts\jncli.exe --version
-.\.venv-0.51.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.51.0\Scripts\jncli.exe start
+python -m venv .venv-0.52.0
+.\.venv-0.52.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.52.0-py3-none-any.whl
+.\.venv-0.52.0\Scripts\jncli.exe --version
+.\.venv-0.52.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.52.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.51.0
-.venv-0.51.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.51.0-py3-none-any.whl
-.venv-0.51.0/bin/jncli --version
-.venv-0.51.0/bin/jncli doctor --require-metadata
-.venv-0.51.0/bin/jncli start
+python3 -m venv .venv-0.52.0
+.venv-0.52.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.52.0-py3-none-any.whl
+.venv-0.52.0/bin/jncli --version
+.venv-0.52.0/bin/jncli doctor --require-metadata
+.venv-0.52.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `start` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -706,7 +706,9 @@ jncli capabilities --vendor huawei
 
 真实设备不开放写入，即使没有指定 `--dry-run`。能从配置白名单识别唯一现有设备名时可预览改名，其余配置会保守拒绝。未实现在线提权、真实回滚、配置保存、许可证和硬件资源全量发现。配置回显仅保留有限白名单字段。不要把模拟验证状态当作设备选型建议。
 
-**意外断线时**，交互窗口会停在 `SSH OFFLINE`。程序不会自动切到另一个窗口，也不会继续处理设备命令。用 `:device info` 查看原连接地址，确认无误后输入 `:reconnect`。重连沿用原来的登录设置与主机密钥检查，先核对厂商、型号和系统版本，再重新读取接口清单和设备名。重连成功后仍是只读模式，从用户视图开始。不再使用旧结果。若核对失败，请先查明原因。输入 `:disconnect` 可关闭这个会话。
+**核对华为版本时**，可用 `:device info` 查看本次 SSH 连接识别到的产品版本和软件数字，例如 `VRP V200R009C01SPC012` 和 `5.130`。在批量 JSON 中查看 `device.os_version` 和 `device.vrp_software_version`。程序只提取明确的软件标识。旧格式仅有完整的带后缀版本时，软件数字为 `null`。即使产品版本没变，软件数字与初次观察不一致也会触发 E2005。
+
+**意外断线时**，交互窗口会停在 `SSH OFFLINE`。程序不会自动切到另一个窗口，也不会继续处理设备命令。用 `:device info` 查看原连接地址，确认无误后输入 `:reconnect`。重连沿用原来的登录设置与主机密钥检查，先核对厂商、型号、系统版本和已观察到的 VRP 软件数字。指定 `--target` 的连接只复查版本，接口和配置仍按需读取。自动探测模式还会重新读取接口和设备名。重连成功后仍是只读模式，从用户视图开始。不再使用旧结果。若核对失败，请先查明原因。输入 `:disconnect` 可关闭这个会话。
 
 核对时会保留型号和软件版本的完整后缀，例如 `C9200L/ALT` 和 `5.0SPC100`。无法可靠识别或发现不一致时，重连会在读取接口和配置前停止，返回 E2005。断线那条错误保留上次确认的型号和版本，已断开的会话不再沿用这些信息。
 

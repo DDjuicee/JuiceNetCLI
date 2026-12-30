@@ -136,9 +136,11 @@ class Session:
         if self.offline:
             return f"JuiceNetCLI · SSH OFFLINE · {self.device.destination}\n" + self.recovery_hint()
         p = self.profile
+        software = (f"  /  VRP software {p.vrp_software_version}" if p.vrp_software_version
+                    and p.os_version != f"VRP Version {p.vrp_software_version}" else "")
         return (f"JuiceNetCLI Session · {self.mode}\n"
                 f"Target Device   {self.device.snapshot().hostname}  /  {p.model}\n"
-                f"Target OS       {p.vendor.title()}  /  {p.os_version}\n"
+                f"Target OS       {p.vendor.title()}  /  {p.os_version}{software}\n"
                 f"Input Syntax    {SYNTAX[self.ctx.syntax]}  /  {self.ctx.view}\n"
                 f"Transport       {'Memory' if self.device.simulation else 'SSH'}  /  {self.device.view}\n"
                 f"Write access    {p.writable and not self.dry_run and not self.blocked}  /  {p.mechanism}" +

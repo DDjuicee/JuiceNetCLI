@@ -69,8 +69,7 @@ def separate_pages(raw: str) -> tuple[str, list[int]]:
     return "\n".join(lines), breaks
 
 
-def check_vrp_software_version(text: str, expected: str | None) -> str:
-    """Check the software number separately from the preferred product release."""
+def _vrp_software_line(text: str, *, legacy: str | None = None) -> tuple[int, str]:
     anchor = found = None
     for number, line in enumerate(text.split("\n"), 1):
         if anchor is None and VRP_BANNER.fullmatch(line):
@@ -80,12 +79,31 @@ def check_vrp_software_version(text: str, expected: str | None) -> str:
         if found is not None:
             raise CaptureError("duplicate_vrp_software_line", number)
         release = _VRP_RELEASE.fullmatch(line, banner.end())
-        if (not release or not VRP_NUMBER.fullmatch(release[1])
+        if (not release or (not VRP_NUMBER.fullmatch(release[1]) and release[1] != legacy)
                 or re.search(r"\bVersion\b", line[release.end(1):], re.IGNORECASE | re.ASCII)):
             raise CaptureError("invalid_vrp_software_line", number)
         found = number, release[1]
     if found is None:
         raise CaptureError("missing_vrp_software_line", anchor or 1)
+    return found
+
+
+def ssh_vrp_number(text: str, os_version: str) -> str | None:
+    """An optional numeric banner is distinct from a complete software-only release with a suffix."""
+    match = re.fullmatch(r"VRP Version ([0-9]+(?:\.[0-9]+)+[A-Za-z][\w.-]*)", os_version, re.ASCII)
+    legacy = match[1] if match else None
+    try:
+        _, token = _vrp_software_line(text, legacy=legacy)
+    except CaptureError as exc:
+        if exc.reason == "missing_vrp_software_line":
+            return None
+        raise
+    return None if token == legacy else token
+
+
+def check_vrp_software_version(text: str, expected: str | None) -> str:
+    """Check the software number separately from the preferred product release."""
+    found = _vrp_software_line(text)
     if expected is not None and found[1] != expected:
         raise CaptureError("vrp_software_version_mismatch", found[0], code="E6001")
     return found[1]

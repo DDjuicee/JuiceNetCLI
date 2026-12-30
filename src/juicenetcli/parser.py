@@ -62,8 +62,10 @@ def console_offers(prefix: str, syntax: Vendor | None) -> list[str]:
     words = base.split()
     fragment = words.pop() if words and not base[-1].isspace() else ""
     offers = set()
-    if not words and ":exit".startswith(fragment):
-        offers.add(":exit")
+    if base.lstrip().startswith(":changes "):
+        return [":changes clear"] if ":changes clear".startswith(base.lstrip()) else []
+    if not words:
+        offers.update(cmd for cmd in (":exit", ":changes") if cmd.startswith(fragment))
     for vendor in (syntax,) if syntax else ("cisco", "huawei"):
         for key in ("version", "brief"):
             full = QUERIES[vendor][key].split()

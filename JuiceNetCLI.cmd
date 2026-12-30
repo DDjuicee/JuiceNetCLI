@@ -5,7 +5,7 @@ set "PYTHONUTF8=1"
 rem Keep this list in sync with src\juicenetcli. An empty __main__.py exits successfully.
 for %%F in (
     __init__ __main__ alternative audit capture check checkpoint compare
-    doctor drivers ensp_live ensp_query ensp_windows errors executor expectations launch main model output
+    doctor drivers ensp_live ensp_query ensp_windows errors executor expectations interface_changes launch main model output
     parser planner port_status practice preflight preview query_report replay route_check script_review session
     simulator ssh start suite sweep terminal topology trunk_check views
     vlan_check

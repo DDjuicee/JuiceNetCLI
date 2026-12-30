@@ -12,6 +12,7 @@ from .audit import Journal
 from .drivers import Driver
 from .errors import Error, clean
 from .executor import Device, check_pending, check_rollback, execute, rollback, verify
+from .interface_changes import InterfaceChanges
 from .model import SYNTAX, Context, Intent, Plan, State
 from .output import (
     display_brief,
@@ -75,6 +76,7 @@ class Session:
         self.audit_failed = False
         self.recovery_failed = False
         self.ssh_preview = ""
+        self.changes = InterfaceChanges()
         self.event("open")
 
     @property
@@ -96,7 +98,7 @@ class Session:
         return self.preview if self.preview is not None else self.device.snapshot()
 
     def management_commands(self) -> tuple[str, ...]:
-        commands = MANAGEMENT
+        commands = MANAGEMENT + (":changes", ":changes clear")
         if self.ctx.view == "interface" and not self.pending:
             commands += (":interface config", ":interface status")
         if not self.device.simulation:
@@ -268,6 +270,7 @@ class Session:
         finally:
             if self.offline:
                 self.ctx = Context(self.ctx.syntax)
+                self.changes.clear()
                 self.raw = self.ssh_preview = ""
                 self.alternative = None
 
@@ -442,7 +445,9 @@ class Session:
             else:
                 self.raw = native
                 if key == "brief":
-                    output = display_brief(simulated_rows(state), self.ctx.syntax, selection, self.lang == "zh")
+                    rows = simulated_rows(state)
+                    output = display_brief(rows, self.ctx.syntax, selection, self.lang == "zh")
+                    self.changes.observe(rows)
                 else:
                     output = simulated(key, state, self.profile, self.ctx.syntax)
             label = "SIM · native" if key == "config" else "SIM"
@@ -455,6 +460,11 @@ class Session:
                     text = self.device.read(key, require_header=True) if checked else self.device.read(key)
                 self.raw = clean(text)
             finally:
+                if key == "brief" and self.live_report is None:
+                    if self.device.checked_brief:
+                        self.changes.observe(self.device.brief_rows)
+                    else:
+                        self.changes.clear()
                 if (key == "brief" and self.ctx.view == "interface" and
                         self.ctx.target not in self._interface_state().ports):
                     self.ctx = Context(self.ctx.syntax, "global")
@@ -527,6 +537,7 @@ class Session:
         if line in checkpoint.COMMANDS or line.startswith(":restore "):
             return self.point.handle(self, line, ticket)
         if line in (":exit", ":disconnect"):
+            self.changes.clear()
             self.closed = True
             return ""
         if line == ":reconnect":
@@ -537,6 +548,7 @@ class Session:
             self.journal.register(fresh.destination, fresh.profile.vendor)
             self.event("reconnected", result="read-only")
             self.device, self.profile = fresh, fresh.profile
+            self.changes.clear()
             self.ctx = Context(self.ctx.syntax)
             return self.tr("已重新核对设备。仍然只读，请从头选择操作。",
                            "Device checked. Still read-only. Select the next operation.") + "\n" + self.summary()
@@ -548,6 +560,11 @@ class Session:
                             ":rollback undoes only the last verified change. Inspect with :rollback preview"))
         if line == ":device info":
             return self.summary()
+        if line in (":changes", ":changes clear"):
+            if self.offline:
+                raise Error("E2003")
+            return self.changes.report(self.lang == "zh", reset=line.endswith(" clear"), syntax=self.ctx.syntax,
+                                       in_config=self.ctx.view not in ("user", "priv"), simulated=self.device.simulation)
         if line in (":interface config", ":interface status"):
             self._forget_interface_read()
             return self._selected_query("config" if line == ":interface config" else "ports")

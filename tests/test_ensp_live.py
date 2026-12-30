@@ -338,9 +338,10 @@ class LiveConsoleTests(unittest.TestCase):
         from juicenetcli.parser import console_offers
 
         cases = [
-            ("", None, [":exit", "display", "show"]),
-            ("", "cisco", [":exit", "show"]),
-            (" ", "huawei", [":exit", "display"]),
+            ("", None, [":changes", ":exit", "display", "show"]),
+            ("", "cisco", [":changes", ":exit", "show"]),
+            (" ", "huawei", [":changes", ":exit", "display"]),
+            (":ch", None, [":changes"]), (":changes c", None, [":changes clear"]),
             ("   :e", None, [":exit"]), ("S", None, ["show"]),
             ("sh ", "cisco", ["ip", "version"]), ("Dis\tI", "huawei", ["ip"]),
             ("show  ip i", None, ["interface"]), ("sh ip INT ", None, ["brief"]),
@@ -443,6 +444,45 @@ class LiveConsoleTests(unittest.TestCase):
         changed = reply("brief").replace(b"Vlanif10", b"Vlan10")
         out = self.cli("sh ip int br", status=1, peer=Peer(initial=PROMPT, brief=changed), extra=self.expected_file())
         self.assertIn("E6001", out)
+
+    def test_change_report_is_local_and_compares_unfiltered_rows_in_both_syntaxes(self):
+        peer = Peer(initial=PROMPT)
+        first = reply("brief")
+        second = first.replace(b"192.0.2.10/24", b"192.0.2.11/24").replace(b"Vlanif10", b"VLANIF10")
+        replies = iter([first, second, second])
+        send = peer.sendall
+
+        def answer(data):
+            if data == BRIEF:
+                peer.responses[BRIEF] = next(replies)
+            send(data)
+
+        peer.sendall = answer
+        out = self.cli(peer=peer, tty=True, stdin=(
+            ":changes\nsh ip int br | inc NEVER\n:changes\ndis ver\n"
+            "dis ip int br | inc NEVER\n:changes\n:changes\n"
+            "sh ip int br | inc NEVER\n:changes\n:changes clear\n:changes\n:exit\n"))
+        self.assertEqual(peer.sent, [VERSION, BRIEF, VERSION, BRIEF, BRIEF])
+        self.assertEqual(out.count("还需查询 2 次"), 2)
+        self.assertIn("还需查询 1 次", out)
+        self.assertEqual(out.count("IP 地址变化"), 2)
+        self.assertEqual(out.count("新增 0 · 消失 0 · 变化 1"), 2)
+        self.assertIn("新增 0 · 消失 0 · 变化 0", out)
+        self.assertIn("已清除", out)
+        self.assertNotIn("192.0.2.", out)
+
+    def test_change_commands_alone_never_connect_or_enter_batch_syntax(self):
+        for syntax, yes, no in (("cisco", "sh ip int br", "dis ip int br"),
+                                ("huawei", "dis ip int br", "sh ip int br")):
+            tip = self.cli(tty=True, stdin=":changes\n:exit\n", extra=("--syntax", syntax), open_peer=False)
+            self.assertIn(yes, tip)
+            self.assertNotIn(no, tip)
+        out = self.cli(tty=True, stdin=":changes\n:changes clear\n:exit\n", extra=("--lang", "en"), open_peer=False)
+        self.assertIn("summary twice", out)
+        self.assertIn("observations cleared", out)
+        for line in (":changes", ":changes clear"):
+            self.assertIn("E1003", self.cli("sh ver", line, open_peer=False, status=1))
+            self.assertIn("E1003", self.cli(stdin=line + "\n", open_peer=False, status=1))
 
     def test_short_form_help_obeys_the_selected_syntax_without_a_connection(self):
         for vendor, yes, no in (("cisco", "sh ip int br", "dis ip int br"),

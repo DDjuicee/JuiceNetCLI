@@ -1542,6 +1542,91 @@ class DirectedSSHTests(unittest.TestCase):
                     s.run("no shut")
                 self.assertEqual(s.run(":plan"), "∅")
 
+    def test_changes_require_two_complete_tables_and_never_mix_in_partial_ssh_data(self):
+        t = DirectedTransport("huawei")
+        s = Session(Remote(t, target="huawei"), "cisco", lang="en")
+        self.addCleanup(s.journal.close)
+        start = sample("huawei", "brief")
+        revised = (start.replace("GE0/0/1", "GE0/0/9").replace("up(s)", "down").replace("EXAMPLE-VPN", "PRIVATE")
+                   .replace("198.51.100.1/24", "198.51.100.20/24"))
+        s.run("sh ip int br | inc NO_MATCH")
+        s.run(":syntax huawei")
+        with patch.object(t, "query", return_value=revised):
+            s.run("dis ip int br | inc NO_MATCH")
+        raw = s.run(":raw")
+        previous = t.commands.copy()
+        text = s.run(":changes")
+        self.assertIn("added 1 · removed 1 · changed 1", text)
+        self.assertIn("+ GE0/0/9", text)
+        self.assertIn("- GE0/0/1", text)
+        self.assertIn("Protocol up(s) → down", text)
+        self.assertIn("IP address changed", text)
+        self.assertIn("VPN changed", text)
+        for old in ("PRIVATE", "EXAMPLE-VPN", "198.51.100."):
+            self.assertNotIn(old, text)
+        self.assertEqual(raw, s.run(":raw"))
+        self.assertEqual(t.commands, previous)
+        for invalid in ("GE0/0/1 unassigned up up", "noise", start + "\nGE0/0/9 invalid"):
+            with patch.object(t, "query", return_value=invalid):
+                s.run("dis ip int br")
+            self.assertIn("summary twice", s.run(":changes"))
+            s.run("dis ip int br")
+            self.assertIn("once more", s.run(":changes"))
+        t.fail = "E5002"
+        with self.assertRaisesRegex(Error, "E5002"):
+            s.run("dis ip int br")
+        self.assertIn("summary twice", s.run(":changes"))
+
+    def test_changes_remain_session_local_and_cannot_survive_disconnect(self):
+        t = DirectedTransport("cisco")
+        s = Session(Remote(t, target="cisco"), "huawei")
+        other = Session(Remote(DirectedTransport("cisco"), target="cisco"), "huawei")
+        self.addCleanup(s.journal.close)
+        self.addCleanup(other.journal.close)
+        for _ in range(2):
+            s.run("dis ip int br")
+        self.assertIn("变化 0", s.run(":changes"))
+        self.assertIn("还需查询 2 次", other.run(":changes"))
+        self.assertIn(":changes clear", s.complete(":changes "))
+        t.fail = "E2001"
+        with self.assertRaisesRegex(Error, "E2001"):
+            s.run("dis ver")
+        self.assertEqual(s.complete(":changes"), [])
+        with self.assertRaisesRegex(Error, "E2003"):
+            s.run(":changes")
+        t.fail = None
+        s.run(":reconnect")
+        self.assertIn("还需查询 2 次", s.run(":changes"))
+
+    def test_local_changes_are_bounded_and_count_hidden_differences(self):
+        from juicenetcli.interface_changes import InterfaceChanges
+        from juicenetcli.output import Row
+
+        changes = InterfaceChanges()
+        for physical in ("up", "down"):
+            changes.observe([Row(f"Gi0/{n}", "unassigned", physical, "down") for n in range(49)])
+        report = changes.report(False)
+        self.assertIn("changed 49", report)
+        self.assertEqual(report.count("PHY up → down"), 20)
+        self.assertIn("29 more", report)
+        changes.observe([])
+        self.assertIn("twice", changes.report(False))
+
+    def test_simulator_observations_compare_the_actual_snapshot(self):
+        s = Session(Simulator("cisco"), "huawei")
+        self.addCleanup(s.journal.close)
+        s.run("dis ip int br")
+        s.run("dis ip int br | inc NEVER")
+        self.assertIn("4 → 4", s.run(":changes"))
+        self.assertIn("SIM", s.run(":changes"))
+        self.assertIn("变化 0", s.run(":changes"))
+        s.run(":changes clear")
+        self.assertIn("还需查询 2 次", s.run(":changes"))
+        s.run(":syntax cisco")
+        s.run("enable")
+        s.run("conf t")
+        self.assertIn("do sh ip int br", s.run(":changes"))
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

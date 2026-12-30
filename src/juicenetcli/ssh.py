@@ -499,6 +499,10 @@ class Remote:
     def snapshot(self) -> State:
         return self.state.clone()
 
+    @property
+    def checked_brief(self) -> bool:
+        return self.connected and self._checked_header and not self.inventory_warning
+
     def _expire(self) -> None:
         self.connected = False
         self._checked_header = False

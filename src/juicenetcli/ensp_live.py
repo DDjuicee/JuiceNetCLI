@@ -12,6 +12,7 @@ from .capture import check_vrp_software_version, vrp_console_body
 from .drivers import Driver
 from .ensp_windows import client_pid
 from .errors import Error, clean
+from .interface_changes import InterfaceChanges
 from .model import Vendor
 from .output import brief, display_brief, review_inventory
 from .parser import QUERIES, console_offers, parse_console_query, split_brief_filter
@@ -130,7 +131,8 @@ def _identity(sock: socket.socket, prompt: bytes, model: str) -> tuple[str, str,
     return profile.model, profile.os_version, check_vrp_software_version(text, None)
 
 
-def _run(sock: socket.socket, model: str, queries, zh: bool, report: LiveReport | None = None) -> None:
+def _run(sock: socket.socket, model: str, queries, zh: bool, report: LiveReport | None = None,
+         changes: InterfaceChanges | None = None) -> None:
     prompt = _open_prompt(sock)
     identity = None
     for index, (syntax, key, selection) in enumerate(queries, 1):
@@ -158,6 +160,8 @@ def _run(sock: socket.socket, model: str, queries, zh: bool, report: LiveReport 
                 output = display_brief(inventory.rows, syntax, selection, zh)
                 if clean(output) != output:
                     raise Error("E4002", "eNSP · interface fields")
+                if changes is not None:
+                    changes.observe(inventory.rows)
         if report is not None:
             report.add(syntax, key, inventory.rows if key == "brief" else (), selection)
             continue
@@ -184,7 +188,7 @@ def _edit_enabled() -> bool:
         return False
 
 
-def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool):
+def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool, changes: InterfaceChanges | None = None):
     tty = is_console(sys.stdin)
     edit = tty and not file_input and _edit_enabled()
     history: list[str] = []
@@ -213,12 +217,17 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool):
                         print(f"脚本第 {n} 行" if zh else f"Script line {n}", file=sys.stderr)
                         raise Error("E1002", "eNSP · input after exit")
             return
+        if tty and changes is not None and line.strip().lower() in (":changes", ":changes clear"):
+            print(changes.report(zh, reset=line.strip().lower().endswith(" clear"), syntax=syntax))
+            continue
         if tty and line.strip() in ("", "?"):
             for vendor in (syntax,) if syntax else ("cisco", "huawei"):
                 verb = "sh" if vendor == "cisco" else "dis"
                 print(f'{QUERIES[vendor]["version"]} ({verb} ver)')
                 print(f'{QUERIES[vendor]["brief"]} ({verb} ip int br)')
             print("接口摘要本地筛选" if zh else "Local interface filter", " | include down  /  | exclude unassigned")
+            print(":changes 比较最近两次完整摘要 · :changes clear 清除记录" if zh else
+                  ":changes compares the last two full summaries. :changes clear forgets both.")
             continue
         if tty and line.rstrip().endswith("?"):
             hints = console_offers(line.rstrip()[:-1], syntax)
@@ -256,8 +265,9 @@ def run_console(project: Path, node: str, commands: list[str] | None, *,
     if report is not None:
         report.connect("huawei", any(key == "brief" for _, key, _ in queries))
     model, port = console_target(project, node)
+    changes = InterfaceChanges() if not commands and is_console(sys.stdin) else None
     if not commands:
-        stream = _input_queries(syntax, zh, file_input)
+        stream = _input_queries(syntax, zh, file_input, changes)
         first = next(stream, None)
         if first is None:
             if is_console(sys.stdin):
@@ -274,7 +284,7 @@ def run_console(project: Path, node: str, commands: list[str] | None, *,
             host, local = sock.getsockname()
             if host != _HOST or sock.getpeername() != (_HOST, port) or client_pid(port, local) != pid:
                 raise Error("E2006", "eNSP · local peer")
-            _run(sock, model, queries, zh, report)
+            _run(sock, model, queries, zh, report, changes)
     except OSError:
         raise Error("E2006", "eNSP · local console") from None
     return 0

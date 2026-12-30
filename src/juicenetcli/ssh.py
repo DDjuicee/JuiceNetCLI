@@ -145,6 +145,14 @@ def _software_token(value: str) -> str:
     return "unknown"
 
 
+# VRP product banners may name a family. The chassis uptime line carries the full model.
+_VRP_CHASSIS = re.compile(
+    r"^[ \t]*(?:(?:Huawei|Quidway)[ \t]+)?((?=\S*[0-9])\S+)[ \t]+"
+    r"(?:(?:Terabit[ \t]+Routing[ \t]+Switch|(?:(?:Routing|Ethernet)[ \t]+)?(?:Switch|Router))[ \t]+)?"
+    r"uptime\b", re.MULTILINE | re.IGNORECASE,
+)
+
+
 def identify(version: str) -> Profile:
     # Scope release numbers to the software banner. ROM, BIOS and bootloader versions are unrelated.
     cisco = re.findall(r"(?im)^[ \t]*Cisco IOS([ -]XE)? Software\b(.*)$", version)
@@ -162,8 +170,7 @@ def identify(version: str) -> Profile:
         releases = [_software_token(token) for marker, line in cisco if bool(marker) == xe
                     for token in re.findall(r"(?i)\bVersion[ \t]+([^,\s]+)", line)]
     else:
-        models = re.findall(r"(?im)^[ \t]*(?:Huawei +)?(\S*\d\S*) +(?:routing |ethernet )?"
-                            r"(?:switch |router )?uptime", version)
+        models = _VRP_CHASSIS.findall(version)
         banners = re.findall(r"(?im)^[ \t]*(?:Huawei Versatile Routing Platform|VRP \(R\) software)\b.*$", version)
         software = "\n".join(banners)
         products = re.findall(r"(?i)\bV\d{3}R\d{3}[^\s,)]*", software)

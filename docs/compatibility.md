@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.34.0 兼容性矩阵
+# JuiceNetCLI 0.34.1 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -44,6 +44,7 @@
 
 - 可选的[独立清单](replay.md)支持两家厂商的型号、系统版本、接口名单、地址、物理和协议状态、VPN 列与配置投影比对。通过仅说明样本与清单一致。配置投影不计算等价命令，不覆盖白名单之外的配置。
 - 版本号取自软件标识行。IOS XE 标识优先于同一回显中的 IOS 兼容标识，VRP 软件行优先使用产品版本号。遇到同类标识冲突时，不能用该字段通过离线检查。VRP 表头声明掩码和 VPN 列时，缺失这些字段的地址行会失去可信状态。
+- VRP 机箱型号行的合成测试覆盖 `Quidway` 前缀、`Terabit Routing Switch` 和 `Router`。格式参考华为的 [S5700 示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_s/en/content/s/21_edesk_Fan_Failure/edesk_Fan_Failure_edesk002.html)、[S12708 示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_s/en/content/s/21_edesk_Fan_Failure/edesk_Fan_Failure_edesk001.html)和 [AR 示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ar/cn/content/ar/20_edesk_AP_online_failure/edesk_AP_online_failure_edesk003.html)。识别到型号不会自动增加设备能力或权限。
 
 - `replay` 与 SSH 复用版本识别、回显检查、接口摘要和设备名解析。内置 IOS 与 VRP 文本均为合成样本。可识别 `10GE1/0/1`、`100GE1/0/2` 形式的接口名，仍须存在于目标清单中，不推断端口硬件能力。
 - 地址摘要的重复、残缺、被脱敏或无法识别名称的数据行会让清单保持 UNKNOWN。显式脚本查询失败时返回非零状态，交互模式保留可解析的行和警告。

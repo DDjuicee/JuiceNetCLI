@@ -139,6 +139,24 @@ class ReconnectTests(unittest.TestCase):
         self.transport.table["display version"] = VRP
         self.assertIn("SSH READ-ONLY", self.send(":reconnect"))
 
+    def test_quidway_switch_reconnect_rechecks_the_model_suffix_before_any_other_read(self):
+        source = ("VRP (R) software, Version 5.130 (S5700 V200R009C01)\n"
+                  "Quidway S5700-28C-HI Routing Switch uptime is 2 hours")
+        self.transport.table["display version"] = source
+        device = Remote(self.transport)
+        self.assertEqual(device.profile.model, "S5700-28C-HI")
+        self.transport.table["display interface"] = Error("E2001")
+        with self.assertRaisesRegex(Error, "E2001"):
+            device.read("ports")
+        self.transport.log.clear()
+        self.transport.table["display version"] = source.replace("-HI", "-SI")
+        with self.assertRaisesRegex(Error, "E2005"):
+            device.reconnect()
+        self.assertEqual(self.transport.log, ["display version"])
+        self.assertFalse(device.connected)
+        self.transport.table["display version"] = source.replace("2 hours", "3 hours")
+        self.assertEqual(device.reconnect().profile.model, "S5700-28C-HI")
+
     def test_live_version_change_stops_the_session(self):
         self.send("show ip interface brief")
         self.transport.table["display version"] = IOS

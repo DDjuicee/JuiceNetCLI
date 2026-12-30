@@ -99,6 +99,27 @@ class ReplayTests(unittest.TestCase):
         self.path.write_text("unknown device private-value", encoding="utf8")
         self.check(version=self.path, error="E3003")
 
+    def test_vrp_switch_uptime_identifies_the_full_model_not_the_family_or_board(self):
+        banner = ("Huawei Versatile Routing Platform Software\n"
+                  "VRP (R) software, Version 5.130 (S5700 V200R009C01SPC012)\n")
+        model = "Quidway S5700-28C-HI Routing Switch uptime is 2 hours\n"
+        board = ("LAB1 1(Master) : uptime is 1 hour\n"
+                 "Software Version : VRP (R) software, Version 3.1 (V100R001C01)\n")
+        version = self.path.with_name("version.txt")
+        version.write_text(banner + model + board, encoding="utf8")
+        expected = self.expected("huawei")
+        expected.update(model="S5700-28C-HI", os_version="VRP V200R009C01SPC012")
+        result = self.compare(expected, vendor="huawei", version=version)
+        self.assertTrue(result["comparison"]["ok"])
+        expected["model"] = "S5700"
+        diff = self.compare(expected, vendor="huawei", version=version, error="E6001")
+        self.assertEqual(diff["comparison"]["device_fields"], ["model"])
+        for bad in (board, model.replace("-HI", "@HI"), model + model.replace("-HI", "-SI"),
+                    model + "Huawei S5700 uptime is 1 hour", model.replace("uptime", "uptimeLabel")):
+            version.write_text(banner + bad, encoding="utf8")
+            report = self.check("huawei", version=version, error="E3003")
+            self.assertFalse(report["model_known"])
+
     def test_invalid_or_swapped_header_cannot_supply_usable_rows(self):
         for vendor, data in (
             ("cisco", "Interface IP-Address OK? Method Protocol Status\nGi0/1 unassigned YES unset up down"),

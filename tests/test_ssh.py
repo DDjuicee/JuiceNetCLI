@@ -483,6 +483,24 @@ class SSHTests(unittest.TestCase):
         product = vrp.replace("SPC100", " (S5700 V200R019C10SPC500/ALT)")
         self.assertTrue(identify(product).os_version.endswith(" unknown"))
 
+    def test_vrp_switch_model_lines_require_an_independent_software_banner(self):
+        for model, line in (
+            ("S5700-28C-HI", "Quidway S5700-28C-HI Routing Switch"),
+            ("S12708", "  HUAWEI\tS12708  Terabit Routing Switch"),
+            ("S3328TP-EI", "quidway S3328TP-EI routing switch"),
+            ("S5700", "S5700 Ethernet Switch"),
+            ("AR2220", "Huawei AR2220 Router"),
+        ):
+            with self.subTest(model=model):
+                text = line + " uptime is 1 hour"
+                with self.assertRaisesRegex(Error, "E3003"):
+                    identify(text)
+                profile = identify("VRP (R) software, Version 5.130\n" + text)
+                self.assertEqual((profile.vendor, profile.model), ("huawei", model))
+        for line in ("Other S5700 Routing Switch", "Quidway S5700 Strange Switch",
+                     "HUAWEI S12708 Terabit Router", "LOG: Quidway S5700 Routing Switch"):
+            self.assertEqual(identify("VRP (R) software, Version 5.130\n" + line + " uptime").model, "unknown")
+
     def test_release_comes_from_the_identified_software(self):
         rom = "ROM: Version 12.1\n"
         ios = "Cisco IOS Software, LAB Software (LAB-TEST), Version 15.2(7)E, RELEASE SOFTWARE\n"

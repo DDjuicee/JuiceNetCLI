@@ -182,6 +182,12 @@ def _check_page_layout(raw: str, vendor: Vendor, breaks: list[int]) -> None:
         start = end
 
 
+def inventory_key(name: str) -> tuple[str, str] | str:
+    """Reject aliases within one table. Cross-table checks still use original spellings."""
+    folded = name.casefold()
+    return interface_key(folded) or folded
+
+
 def review_inventory(raw: str, vendor: Vendor, *, page_breaks: list[int] | None = None,
                      require_header: bool = False, source_lines: list[int] | None = None) -> Inventory:
     """Check individual rows before trusting any counters for the complete table."""
@@ -228,7 +234,7 @@ def review_inventory(raw: str, vendor: Vendor, *, page_breaks: list[int] | None 
                 rejected.append(number)
             continue
         row = _brief_row(cols, vendor, vpn_column)
-        if row is None or row.name.casefold() in seen:
+        if row is None or (identity := inventory_key(row.name)) in seen:
             rejected.append(number)
             continue
         if vendor == "huawei" and not header_seen:
@@ -237,7 +243,7 @@ def review_inventory(raw: str, vendor: Vendor, *, page_breaks: list[int] | None 
                 rejected.append(number)
                 continue
             inferred_vpn = has_vpn
-        seen.add(row.name.casefold())
+        seen.add(identity)
         rows.append(row)
         if source_lines is not None:
             source_lines.append(number)

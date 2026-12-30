@@ -322,6 +322,18 @@ class ReplayTests(unittest.TestCase):
         report = self.check("cisco", brief=self.path, error="E4002")
         self.assertEqual(report["rejected_lines"], [3, 4])
 
+    def test_same_port_aliases_report_the_second_source_line(self):
+        for vendor, header, tail in (
+            ("cisco", "Interface IP-Address OK? Method Status Protocol", " unassigned YES manual up up"),
+            ("huawei", "Interface IP Address/Mask Physical Protocol", " unassigned up up"),
+        ):
+            with self.subTest(vendor=vendor):
+                self.path.write_text("\n".join([header, "Gi0/1" + tail, "", "GE0/1" + tail]), encoding="utf8")
+                report = self.check(vendor, brief=self.path, error="E4002")
+                self.assertEqual(report["stage"], "brief")
+                self.assertEqual(report["rejected_lines"], [4])
+                self.assertEqual(report["interfaces"], 1)
+
     def test_malformed_duplicate_and_redacted_rows(self):
         self.path.write_text("\nInterface IP Address/Mask Physical Protocol VPN\n"
                              "GE0/0/1 192.0.2.1/24 up up --\n"

@@ -7,7 +7,7 @@ from itertools import zip_longest
 from .capture import VRP_NUMBER, CaptureError
 from .errors import Error
 from .model import Profile, Vendor
-from .output import Row, invalid_row_field
+from .output import Row, invalid_row_field, inventory_key
 from .ssh import config_lines, is_config_line, unique_hostname
 
 FIELDS = ("address", "physical", "protocol", "vpn")
@@ -71,7 +71,7 @@ def _rows(items: object, vendor: Vendor) -> list[Row]:
             if not _text(item[field]) and not (field == "vpn" and item[field] is None):
                 raise ExpectationError("invalid_field", section="interfaces", index=index, field=field)
         row = Row(**item)
-        key = row.name.casefold()
+        key = inventory_key(row.name)
         if key in seen:
             raise ExpectationError("duplicate_interface", section="interfaces", index=index,
                                    field="name", first_index=seen[key])

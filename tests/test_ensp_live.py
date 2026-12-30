@@ -406,6 +406,44 @@ class LiveConsoleTests(unittest.TestCase):
             self.cli(tty=True, stdin="sh ver\nexit\n")
             self.cli("sh ver")
 
+    def test_alias_duplicates_fail_full_table_checks_before_selection(self):
+        for first, second in (("Vlanif10", "Vlan10"), ("GE0/0/1", "GigabitEthernet0/0/1"),
+                              ("Gi0/0/1.3", "GE0/0/1.3"), ("Lo2", "Loopback2")):
+            payload = reply("brief").replace(b"Vlanif10", second.encode()).replace(b"NULL0", first.encode())
+            for opts in ((), ("--json",), ("--verify-only", *self.expected_file()[1:])):
+                with self.subTest(names=(first, second), flag=opts[:1]):
+                    peer = Peer(initial=PROMPT, brief=payload)
+                    out = self.cli("sh ip int br | inc MISSING", status=1, peer=peer, extra=opts)
+                    self.assertEqual(peer.sent, [VERSION, BRIEF])
+                    self.assertIn("E4002", out)
+                    for token in (first, second, "0/2", "192.0.2.10"):
+                        self.assertNotIn(token, out)
+
+    def test_alias_collisions_in_a_reference_fail_before_contact(self):
+        rows = json.loads((SAMPLE / "huawei-expect.json").read_bytes())["interfaces"]
+        for a, b in (("Gi0/1", "ge0/1"), ("Gig0/1", "GigabitEthernet0/1"),
+                     ("Vlanif33", "Vlan33"), ("Loopback7", "Lo7")):
+            items = [dict(rows[0], name=a), dict(rows[1], name=b)]
+            options = self.expected_file(interfaces=items)
+            for mode in ("--json", "--verify-only"):
+                with self.subTest(mode=mode, names=(a, b)):
+                    out = self.cli("dis ip int br", status=1, open_peer=False, extra=(mode, *options[1:]))
+                    self.assertIn("E1003", out)
+                    self.assertNotIn(a, out)
+                    self.assertNotIn(b, out)
+
+    def test_alias_checks_do_not_renumber_or_relax_exact_reference_matching(self):
+        for first, second in (("GE0/1", "Gi0/0/1"), ("GE0/1", "Gi0/1.2"), ("GE0/1", "Gig0/10"),
+                              ("GE0/1", "10GE0/1"), ("GE0/1", "GE0/01"), ("Vlanif1", "Lo1")):
+            with self.subTest(names=(first, second)):
+                payload = reply("brief").replace(b"NULL0", first.encode()).replace(b"Vlanif10", second.encode())
+                data = self.cli("dis ip int br", extra=("--json",), peer=Peer(initial=PROMPT, brief=payload))
+                rows = json.loads(data)["results"][0]["interfaces"]
+                self.assertEqual([r["name"] for r in rows], [first, second])
+        changed = reply("brief").replace(b"Vlanif10", b"Vlan10")
+        out = self.cli("sh ip int br", status=1, peer=Peer(initial=PROMPT, brief=changed), extra=self.expected_file())
+        self.assertIn("E6001", out)
+
     def test_short_form_help_obeys_the_selected_syntax_without_a_connection(self):
         for vendor, yes, no in (("cisco", "sh ip int br", "dis ip int br"),
                                 ("huawei", "dis ip int br", "sh ip int br")):

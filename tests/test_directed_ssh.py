@@ -852,6 +852,23 @@ class DirectedSSHTests(unittest.TestCase):
                 self.assertNotIn("#23", err)
                 self.assertNotIn("Loopback", err)
 
+    def test_duplicate_interface_alias_in_one_full_ssh_table_cannot_hide_behind_a_filter(self):
+        for target, query, original, replacement in (
+            ("huawei", "sh ip int br", "Vlanif10", "GigabitEthernet0/0/1"),
+            ("cisco", "dis ip int br", "Vlan10", "GE0/1"),
+        ):
+            bad = sample(target, "brief").replace(original, replacement)
+            native = QUERIES[target]
+            for mode in ("--verify-only", "--json"):
+                with self.subTest(target=target, mode=mode):
+                    options = (mode, "--expect-file", str(self.reference_path(target)))
+                    log, out, err = self.batch(target, query + " | inc NOTHING", query, status=1,
+                                               options=options, replies={2: bad})
+                    self.assertEqual(log, [native["version"], native["brief"]])
+                    self.assertIn("E4002", out + err)
+                    for token in (replacement, original, "NOTHING", "0/2"):
+                        self.assertNotIn(token, out + err)
+
     def test_verify_only_rejects_an_incomplete_inventory_and_drops_the_filtered_counts(self):
         options = ("--verify-only", "--lang", "en", "--expect-file", str(self.reference_path("huawei")))
         bad = sample("huawei", "brief") + "\nLoopback411 PRIVATE\n"

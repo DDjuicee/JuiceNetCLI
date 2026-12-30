@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from juicenetcli.main import main
+from juicenetcli.replay import inspect_captures
 
 SAMPLES = Path(__file__).parents[1] / "examples" / "replay"
 CONSOLE = SAMPLES.parent / "vrp-console"
@@ -849,13 +850,28 @@ class ReplayTests(unittest.TestCase):
                 self.assertNotIn("comparison", basic)
 
     def test_unlocatable_reference_errors_do_not_guess_source_positions(self):
-        for raw, reason in (('{"private-value": 1, "private-value": 2}', "duplicate_key"),
-                            ("[" * 2000, "invalid_json")):
-            self.path.write_text(raw, encoding="utf8")
-            report = self.check(expect=self.path, explain=True, error="E1003")
-            self.assertEqual(report["reference_error"], {"reason": reason})
+        self.path.write_text('{"private-value": 1, "private-value": 2}', encoding="utf8")
+        report = self.check(expect=self.path, explain=True, error="E1003")
+        self.assertEqual(report["reference_error"], {"reason": "duplicate_key"})
+        with patch("juicenetcli.expectations.json.loads", side_effect=RecursionError):
+            report = inspect_captures("cisco", self.path, self.path, expect=self.path, explain=True)
+        self.assertEqual((report["ok"], report["stage"], report["error_code"]), (False, "expect", "E1003"))
+        self.assertEqual(report["reference_error"], {"reason": "invalid_json"})
         report = self.check(expect=self.path.with_name("absent"), explain=True, error="E1005")
         self.assertNotIn("reference_error", report)
+
+    def test_deep_reference_preserves_the_json_decoders_failure_location_when_available(self):
+        # Some Python builds reach the end of this input. Others hit a nesting limit first.
+        raw = "[" * 2000
+        self.path.write_text(raw, encoding="utf8")
+        with self.assertRaises((json.JSONDecodeError, RecursionError)) as raised:
+            json.loads(raw)
+        expected = {"reason": "invalid_json"}
+        if isinstance(raised.exception, json.JSONDecodeError):
+            expected.update(line=1, column=len(raw) + 1)
+        report = self.check(expect=self.path, explain=True, error="E1003")
+        self.assertEqual(report["stage"], "expect")
+        self.assertEqual(report["reference_error"], expected)
 
     def test_invalid_json_and_duplicate_keys(self):
         good = json.dumps(self.expected())

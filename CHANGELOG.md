@@ -1,5 +1,10 @@
 # JuiceNetCLI 变更记录
 
+## 0.41.0 · 按独立记录逐页核对华为版本回显
+
+- 当 `display version` 实际分页时，在 `huawei-expect.json` 中加入 `version_page_lines`，按顺序填写每页的非空正文行数。保留控制台首尾提示符和原分页行，仍使用 `huawei-version.txt`。菜单 15、`ensp-check` 和 `replay --vrp-console` 均支持。单页文件沿用原流程。
+- 版本页和接口摘要页分别核对。版本页数、行数或分页结构异常时，在读取摘要之前报告问题。用 `jncli ensp-check examples/vrp-version-pages` 试用随包合成样本。只读本地文件，不在设备上翻页。
+
 ## 0.40.1 · 保留华为 IP 摘要中的两种物理 DOWN 标记
 
 - 修复 `^down` 和 `!down` 数据行被拒绝的问题。核对 Physical 的 DOWN 统计时计入这两种状态，比较独立清单时仍保留原始标记。普通和分页摘要使用相同规则。

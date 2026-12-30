@@ -3,7 +3,7 @@ from bisect import bisect_left
 from collections.abc import Callable
 from pathlib import Path
 
-from .capture import CaptureError, separate_pages, vrp_console_body
+from .capture import CaptureError, check_version_pages, separate_pages, vrp_console_body
 from .errors import Error
 from .expectations import ExpectationError, compare, parse_expected
 from .model import Vendor
@@ -60,17 +60,28 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
     }
     stage = "expect"
     breaks = None
+    version_breaks = None
     try:
         if vrp_console and (vendor != "huawei" or config is not None):
             raise Error("E1003")
         if (paged_brief or explain) and expect is None:
             raise Error("E1003")
-        expected = parse_expected(reader(expect), vendor, config is not None) if expect else None
+        expected = (parse_expected(reader(expect), vendor, config is not None, vrp_console=vrp_console)
+                    if expect else None)
         stage = "version"
         version_text = reader(version)
+        version_counts = expected.version_page_lines if expected else None
+        if version_counts is not None:
+            version_text, version_breaks = separate_pages(version_text)
+            result["version_pages"] = len(version_breaks) + 1
         if vrp_console:
             version_text, prompt = vrp_console_body(version_text, commands["version"])
-        profile = identify(checked_output(commands["version"], version_text))
+        checked_version = checked_output(commands["version"], version_text)
+        profile = identify(checked_version)
+        if version_breaks is not None and version_counts is not None:
+            _check_positions(version_text, checked_version)
+            check_version_pages(checked_version, version_breaks, version_counts)
+            result["version_page_lines_checked"] = True
         model_known = profile.model != "unknown"
         version_known = not profile.os_version.endswith(" unknown")
         result.update(vendor=profile.vendor, model_known=model_known, version_known=version_known)
@@ -125,11 +136,12 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
             result["reference_error"] = exc.details
         if isinstance(exc, CaptureError):
             result.update(reason=exc.reason, line=exc.line)
-        if stage == "brief" and breaks is not None:
+        page_breaks = version_breaks if stage == "version" else breaks
+        if stage in ("brief", "version") and page_breaks is not None:
             line = result.get("line") or next(iter(result["rejected_lines"]), None)
             if line is not None:
                 # A separator terminating an empty page is part of the preceding page.
-                result["failed_page"] = 1 + bisect_left(breaks, line)
+                result["failed_page"] = 1 + bisect_left(page_breaks, line)
     else:
         result["ok"] = True
     return result

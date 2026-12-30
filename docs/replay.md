@@ -67,7 +67,7 @@ try {
 
 核对自己的样本时，每台设备、每次采集使用单独的目录。例如 `jncli ensp-check captures/eNSP`。只读取以下三个文件，每份最多 2 MiB。不要用同一个解析器生成独立清单。
 
-1. `huawei-version.txt` 保存从 `display version` 命令行到结束提示符的脱敏文本。
+1. `huawei-version.txt` 保存从 `display version` 命令行到结束提示符的脱敏文本。实际分页时保留全部分页行，并按[版本分页说明](#版本回显有多页时)补充清单。
 2. `huawei-brief.txt` 保存从 `display ip interface brief` 命令行到结束提示符的脱敏文本。若分为多页，改用 `huawei-paged.txt`，并在命令末尾添加 `--paged-brief`。程序不会自动切换两种文件。
 3. `huawei-expect.json` 填写[独立核实的记录](#准备独立清单)，省略 `config`。配置片段不在这一项检查范围内。
 
@@ -93,10 +93,31 @@ jncli replay --vendor huawei --vrp-console --version-file examples/vrp-console/h
 ```
 
 - 首行必须包含完整查询命令，可有空格和制表符。命令大小写不影响识别。四处提示符按原样区分大小写，缺失、混用或多出提示符都会失败。系统视图、命令缩写和管道过滤不在此模式的检查范围内。
-- 摘要必须包含正确的表头。只支持可识别的图例和统计前言。若有多页，请保留分页提示并同时使用 `--paged-brief` 和独立清单。版本文件不能分页。不要删除异常行来通过检查。
+- 摘要必须包含正确的表头。只支持可识别的图例和统计前言。若摘要有多页，请保留分页提示并同时使用 `--paged-brief` 和独立清单。版本分页另由 `version_page_lines` 指定。不要删除异常行来通过检查。
 - 两份文件的提示符匹配后，JSON 中出现 `console_prompts_matched: true`。即使匹配，后续解析或清单比对仍可能失败。检查整份报告的 `ok` 和退出码。不同节点可能使用相同的默认提示符，不能靠它证明设备身份。
 - 报告中的 `line` 和 `rejected_lines` 仍按各自原始文件计数，包括开头的空行和命令行。缺少结束提示符时，行号指向最后一个非空行之后应出现提示符的位置。
 - 该选项只用于 `--vendor huawei`，不能同时使用 `--config-file`。只有输出正文时，使用普通 `replay`。工具不会启动 eNSP、回答分页或向设备发命令。
+
+### 版本回显有多页时
+
+先从原控制台独立记下每一屏的**非空正文行数**，按出现顺序填写清单。只数 `display version` 的输出，不计命令行、首尾提示符、空白行或独立的 `---- More ----` 分页提示。保留这些行的原位置。原始行号包含这些行。若终端折行或复制过程使行数无法复核，保留样本并记录限制。
+
+例如[合成版本文件](../examples/vrp-version-pages/huawei-version.txt)的第 2–4 行是首屏正文，第 5 行是分页提示，第 6–7 行是第二屏正文。在[清单](../examples/vrp-version-pages/huawei-expect.json)的根对象中填写 `"version_page_lines": [3, 2]`。文件名仍为 `huawei-version.txt`。单页版本省略这个字段。
+
+```sh
+jncli ensp-check examples/vrp-version-pages
+jncli ensp-check examples/vrp-version-pages --json
+```
+
+应看到 2 个接口、1 页摘要和 2 页版本。JSON 中 `version_pages` 为 2，`version_page_lines_checked` 为 `true`。`pages` 仍只用于分页的接口摘要。两份输出都分页时，保留 `version_page_lines`，另用 `huawei-paged.txt` 和 `--paged-brief`。菜单 15 的 1、2 也只区分摘要。若单独使用 `replay`，必须同时指定 `--vendor huawei`、`--vrp-console` 和 `--expect-file`。
+
+| 现象 | 复核方法 |
+| --- | --- |
+| 清单格式错误 | `version_page_lines` 至少有两项，每项都是正整数。禁止小数、布尔值或以字符串填写的数字。E1003 在读取版本文件前停止 |
+| 分页无效 | 保留完整的 VRP 软件标识开头和独立的分页行。无分页行、空页、整页重复、正文被遮盖、独立的省略号或提示符异常会停止检查。未填清单字段时仍拒绝分页 |
+| 页数或行数不符 | `stage` 为 `version`，返回 E6001。`failed_page` 从 1 开始。行数不符时 `line` 指向该页首条正文，不能据此判定丢失的具体行。多出分页时检查首条多出的分隔行，少了分隔时从最后一页开始核对 |
+
+程序逐页核对结构，另用全部页识别机箱型号和软件版本。页面计数无法发现所有等长替换、顺序变化或伪造的来源。仍须核实采集记录，不要据解析结果重填期望值。参考[华为版本输出示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_s/cn/content/s/21_edesk_Fan_Failure/edesk_Fan_Failure_edesk002.html)和[华为命令行分页示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_s/cn/content/s/48_edesk_snmp_fail_to_report/edesk_snmp_fail_to_report_edesk004.html)。随包文件为合成数据。
 
 ## 一条命令核对四份摘要
 
@@ -204,6 +225,7 @@ try {
 | `schema_version` | 整数 1。拒绝其他版本、重复键及未定义的字段 |
 | `vendor` | `cisco` 或 `huawei`，与命令行一致 |
 | `model`、`os_version` | 精确匹配。示例有 `C9200L`、`IOS XE 17.9.1` 和 `VRP Version 5.0`。VRP 软件行有明确产品版本号时优先采用 `VRP V200R019C10SPC500` 这类形式 |
+| `version_page_lines` | 仅在华为控制台版本输出分页时添加。每页独立确认的非空正文行数，按页组成正整数数组。详见[版本分页说明](#版本回显有多页时) |
 | `interfaces` | 非空数组。每项必须包含 `name`、`address`、`physical`、`protocol`、`vpn`。名称不区分大小写且不得重复，接口顺序不影响匹配。其余字段按解析后的文本逐一核对，不展开别名、不补推掩码 |
 | `vpn` | 回显没有该列时填 JSON 的 `null`。有列时按原值填写，`"--"` 与 `null` 有区别。Cisco 样本填 `null` |
 | `config` | 仅在同时提供 `--config-file` 时必填，其他情况下省略。写成去掉行首尾空白的字符串数组，按白名单投影中的顺序排列。须含唯一的 `hostname` 或 `sysname` |

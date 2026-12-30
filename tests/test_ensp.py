@@ -221,6 +221,131 @@ class EnspChecks(unittest.TestCase):
         self.version.write_text("---- More ----\n", encoding="utf8")
         self.assertIn("版本文件需要完整的单页回显", self.cli(status=1))
 
+    def version_pages(self, expected):
+        ref = json.loads((SAMPLES / "huawei-expect.json").read_text("utf8"))
+        ref["version_page_lines"] = expected
+        self.expect.write_text(json.dumps(ref), encoding="utf8")
+        version = (SAMPLES / "huawei-version.txt").read_text("utf8")
+        return version.replace("Quidway", "---- More ----\nQuidway")
+
+    def test_version_page_reference_is_validated_before_any_device_text_is_read(self):
+        for bad in (None, False, 2, [], [3], [2, 0], [2, -1], [2, True], [2, 1.0], [2, "private-value"],
+                    [2, {}], {"private-value": 1}):
+            with self.subTest(bad=bad):
+                self.version_pages(bad)
+                with patch("juicenetcli.replay._read_text", wraps=replay._read_text) as read:
+                    error = json.loads(self.cli("--json", status=1))
+                read.assert_called_once_with(self.expect)
+                self.assertEqual((error["stage"], error["error_code"]), ("expect", "E1003"))
+                self.assertEqual(error["reference_error"]["field"], "version_page_lines")
+                if isinstance(bad, list) and len(bad) == 2:
+                    self.assertEqual(error["reference_error"]["index"], 2)
+                    self.assertIn("版本第 2 页", self.cli(status=1))
+                    self.assertIn("version page 2", self.cli("--lang", "en", status=1))
+
+    def test_version_and_brief_pages_are_counted_and_located_independently(self):
+        version = self.version_pages([2, 1, 1]).replace(
+            "---- More ----", "\t\u001b[7m---- More ----\u001b[0m\n\t").replace(
+            "2 hours", "2 hours\n---- More ----\nprivate-value")
+        self.version.write_bytes(("\n" + version.replace("\n", "\r\n")).encode("utf-8-sig"))
+        brief = self.brief.read_text("utf8").replace("Vlanif10", "---- More ----\nVlanif10")
+        self.paged.write_text(brief, encoding="utf8")
+        for opts, pages in (([], None), (["--paged-brief"], 2)):
+            with self.subTest(opts=opts):
+                with patch("juicenetcli.replay._read_text", wraps=replay._read_text) as read:
+                    report = json.loads(self.cli("--json", *opts))
+                self.assertEqual(read.call_count, 3)
+                self.assertTrue(report["version_page_lines_checked"])
+                self.assertEqual((report["version_pages"], report.get("pages")), (3, pages))
+                self.assertTrue(report["console_prompts_matched"] and report["comparison"]["ok"])
+                self.assertIn("版本 3 页", self.cli(*opts))
+                self.assertIn("Version output 3 pages", self.cli("--lang", "en", *opts))
+        self.paged.write_text(brief.replace("192.0.2.10/24", "invalid"), encoding="utf8")
+        error = json.loads(self.cli("--paged-brief", "--json", status=1))
+        self.assertEqual((error["stage"], error["failed_page"], error["rejected_lines"]), ("brief", 2, [12]))
+        self.assertEqual((error["version_pages"], error["pages"]), (3, 2))
+        self.assertTrue(error["version_page_lines_checked"])
+
+    def test_version_page_differences_stop_before_the_brief_and_use_original_line_numbers(self):
+        for counts, reason, line, page in (
+            ([1, 2], "version_page_length_mismatch", 2, 1),
+            ([2, 2], "version_page_length_mismatch", 5, 2),
+            ([2, 1, 1], "version_page_count_mismatch", 5, 2),
+        ):
+            with self.subTest(counts=counts):
+                self.version.write_text(self.version_pages(counts), encoding="utf8")
+                with patch("juicenetcli.replay._read_text", wraps=replay._read_text) as read:
+                    error = json.loads(self.cli("--json", status=1))
+                self.assertEqual([c.args[0] for c in read.call_args_list], [self.expect, self.version])
+                self.assertEqual((error["stage"], error["error_code"]), ("version", "E6001"))
+                self.assertEqual((error["reason"], error["line"], error["failed_page"]), (reason, line, page))
+                self.assertNotIn("version_page_lines_checked", error)
+                self.assertNotIn("comparison", error)
+                self.assertIn("version_page_lines", self.cli(status=1))
+        body = self.version_pages([2, 1]).replace("2 hours", "2 hours\n---- More ----\nprivate-value")
+        self.version.write_text(body, encoding="utf8")
+        report = json.loads(self.cli("--json", status=1))
+        self.assertEqual((report["reason"], report["line"]), ("version_page_count_mismatch", 6))
+
+    def test_version_checks_reject_bad_boundaries_repeats_and_embedded_prompts(self):
+        original = self.version_pages([2, 1])
+        marker = "---- More ----"
+        for text, counts, reason, line, page in (
+            (original.replace(marker, ""), [2, 1], "missing_page_break", 1, 1),
+            (original.replace(marker, marker + "\n" + marker), [2, 1, 1], "empty_page", 5, 2),
+            (marker + "\n" + original, [1, 2, 1], "empty_page", 1, 1),
+            (original.rstrip() + "\n" + marker, [2, 1, 1], "empty_page", 8, 3),
+            (original.replace(marker, "x" + marker), [2, 1], "pagination", 4, 1),
+            (original.replace("Quidway", "Truncated\nQuidway"), [2, 2], "truncated", 5, 2),
+            (original.replace("Quidway", "<EXAMPLE-SW>\nQuidway"), [2, 2], "unexpected_console_prompt", 5, 2),
+            (original.replace("Quidway", "\x08Quidway"), [2, 1], "invalid_terminal_data", 5, 2),
+            (original.replace("2 hours", "2 hours\n" + marker + "\n" + original.splitlines()[4]),
+             [2, 1, 1], "duplicate_version_page", 7, 3),
+        ):
+            with self.subTest(reason=reason, line=line):
+                self.version_pages(counts)
+                self.version.write_text(text, encoding="utf8")
+                item = json.loads(self.cli("--json", status=1))
+                self.assertEqual((item["stage"], item["error_code"]), ("version", "E4002"))
+                self.assertEqual((item["reason"], item["line"], item["failed_page"]), (reason, line, page))
+                self.assertNotIn("comparison", item)
+
+    def test_version_page_counts_never_replace_identity_command_or_prompt_checks(self):
+        body = self.version_pages([2, 1])
+        for changed, code in (
+            (body.replace("S5700-28C-HI", "S5700-28C-EI"), "E6001"),
+            (body.replace("Quidway", "Error: private-value\nQuidway"), "E5002"),
+            (body.replace("display version", "display vlan"), "E4002"),
+            (body.replace("EXAMPLE-SW", "OTHER-SW"), "E4002"),
+            (body.replace("Quidway", "Cisco IOS Software, Version 1\nQuidway"), "E3003"),
+        ):
+            with self.subTest(code=code, size=len(changed)):
+                self.version.write_text(changed, encoding="utf8")
+                error = json.loads(self.cli("--json", status=1))
+                self.assertEqual(error["error_code"], code)
+                if code == "E6001":
+                    self.assertEqual(error["stage"], "compare")
+                    self.assertEqual(error["comparison"]["device_fields"], ["model"])
+
+    def test_version_screen_order_and_omission_markers_are_not_validated_by_line_count_alone(self):
+        original = self.version_pages([2, 1])
+        lines = original.splitlines()
+        reversed_pages = "\n".join([lines[0], lines[4], lines[3], lines[1], lines[2], lines[5]])
+        for body, counts, reason, line in (
+            (reversed_pages, [1, 2], "missing_version_header", 2),
+            (original.replace("Quidway", "...\nQuidway"), [2, 2], "truncated", 5),
+            (original.replace("Quidway", "……\nQuidway"), [2, 2], "truncated", 5),
+            (original.replace("Quidway", "password private-value\nQuidway"), [2, 2],
+             "obscured_version_line", 5),
+        ):
+            with self.subTest(reason=reason, length=len(body)):
+                self.version_pages(counts)
+                self.version.write_text(body, encoding="utf8")
+                report = json.loads(self.cli("--json", status=1))
+                self.assertEqual((report["error_code"], report["reason"], report["line"]),
+                                 ("E4002", reason, line))
+                self.assertNotIn("version_page_lines_checked", report)
+
     def test_plain_body_is_not_an_implicit_fallback_and_symlink_files_are_not_read(self):
         self.brief.write_text("Interface IP Address/Mask Physical Protocol\nNULL0 unassigned up up(s)",
                               encoding="utf8")

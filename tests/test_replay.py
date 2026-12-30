@@ -184,6 +184,29 @@ class ReplayTests(unittest.TestCase):
         report = self.console(brief=bad, paged=True, error="E4002")
         self.assertEqual((report["failed_page"], report["rejected_lines"]), (2, [12]))
 
+    def test_version_page_lines_are_only_accepted_with_a_vrp_console_reference(self):
+        v = self.path.with_name("version.txt")
+        raw = (CONSOLE / "huawei-version.txt").read_text("utf8")
+        v.write_text(raw.replace("Quidway", "---- More ----\nQuidway"), encoding="utf8")
+        ref = json.loads((CONSOLE / "huawei-expect.json").read_text("utf8"))
+        self.path.write_text(json.dumps({**ref, "version_page_lines": [2, 1]}), encoding="utf8")
+        plain = self.check("huawei", version=v, expect=self.path, error="E1003", explain=True)
+        self.assertEqual(plain["reference_error"], {"reason": "unexpected_field"})
+        brief = CONSOLE / "huawei-brief.txt"
+        result = self.check("huawei", version=v, brief=brief, console=True, expect=self.path)
+        self.assertTrue(result["version_page_lines_checked"])
+        self.assertEqual(result["version_pages"], 2)
+        self.assertNotIn("pages", result)
+        for expect in (None, CONSOLE / "huawei-expect.json"):
+            report = self.check("huawei", version=v, brief=brief, console=True, expect=expect, error="E4002")
+            self.assertEqual(report["reason"], "pagination")
+            self.assertNotIn("version_pages", report)
+        ref = json.loads((SAMPLES / "cisco-expect.json").read_text("utf8"))
+        self.path.write_text(json.dumps({**ref, "version_page_lines": [2, 1]}), encoding="utf8")
+        report = self.check("cisco", expect=self.path, config=SAMPLES / "cisco-config.txt",
+                            error="E1003", explain=True)
+        self.assertEqual(report["reference_error"], {"reason": "unexpected_field"})
+
     def test_console_rejects_other_vendors_and_configuration_paths_before_io(self):
         for opts in (["--vendor", "cisco"], ["--vendor", "huawei", "--config-file", "private-capture"]):
             args = ["jncli", "replay", "--vrp-console", *opts,

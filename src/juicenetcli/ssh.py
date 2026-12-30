@@ -7,7 +7,7 @@ from ipaddress import IPv4Interface, IPv6Address
 from pathlib import Path
 from typing import Protocol
 
-from .capture import CaptureError, check_terminal, normalize, pager_prompt
+from .capture import VRP_BANNER, CaptureError, check_terminal, normalize, pager_prompt
 from .drivers import Driver
 from .errors import Error, clean
 from .model import Intent, Port, Profile, State, Support, Vendor
@@ -156,7 +156,7 @@ _VRP_CHASSIS = re.compile(
 def identify(version: str) -> Profile:
     # Scope release numbers to the software banner. ROM, BIOS and bootloader versions are unrelated.
     cisco = re.findall(r"(?im)^[ \t]*Cisco IOS([ -]XE)? Software\b(.*)$", version)
-    huawei = re.search(r"(?im)^[ \t]*(?:Huawei Versatile Routing Platform|VRP \(R\) software)\b", version)
+    huawei = VRP_BANNER.search(version)
     if bool(cisco) == bool(huawei):
         raise Error("E3003", "IOS / VRP identity")
     vendor = "cisco" if cisco else "huawei"
@@ -171,8 +171,7 @@ def identify(version: str) -> Profile:
                     for token in re.findall(r"(?i)\bVersion[ \t]+([^,\s]+)", line)]
     else:
         models = _VRP_CHASSIS.findall(version)
-        banners = re.findall(r"(?im)^[ \t]*(?:Huawei Versatile Routing Platform|VRP \(R\) software)\b.*$", version)
-        software = "\n".join(banners)
+        software = "\n".join(VRP_BANNER.findall(version))
         products = re.findall(r"(?i)\bV\d{3}R\d{3}[^\s,)]*", software)
         if products:
             releases = [p if re.fullmatch(r"(?ai)V\d{3}R\d{3}[\w.-]*", p) and not p.endswith((".", "-"))

@@ -375,6 +375,16 @@ class StartTests(unittest.TestCase):
             for mock in (connect, child, write):
                 mock.assert_not_called()
 
+    def test_ensp_menu_accepts_the_paged_version_example_with_an_ordinary_brief(self):
+        folder = ROOT / "examples" / "vrp-version-pages"
+        for lang, needle in (("zh", "版本 2 页"), ("en", "Version output 2 pages")):
+            with self.subTest(lang=lang):
+                output, err = self.launch("start", "--lang", lang, data=f"15\n1\n{folder}\n0\n")
+                self.assertIn(needle, output)
+                self.assertNotIn("DEMO-GW", output)
+                self.assertNotIn(str(folder), output)
+                self.assertEqual(err, "")
+
     def test_ensp_menu_keeps_paged_mode_explicit_and_fails_on_a_bad_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "private-lab"

@@ -1,0 +1,12 @@
+<DEMO-GW>display ip interface brief
+*down: administratively down
+(s): spoofing
+The number of interface that is UP in Physical is 1
+The number of interface that is DOWN in Physical is 1
+The number of interface that is UP in Protocol is 1
+The number of interface that is DOWN in Protocol is 1
+
+Interface               IP Address/Mask    Physical   Protocol   VPN
+GigabitEthernet0/0/1    198.51.100.1/24    *down      down       --
+NULL0                   unassigned         up         up(s)      --
+<DEMO-GW>

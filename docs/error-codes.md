@@ -38,6 +38,7 @@
 
 - `replay --paged-brief` 缺少独立清单时返回 E1003，`stage` 为 `expect`。分页格式异常时返回 E4002，`reason` 可能为 `missing_page_break`、`empty_page`、`missing_header` 或 `inconsistent_header`。`line` 指向原文件中发现问题的行，从 1 开始。整页缺失但格式仍正确时，检查 `compare` 阶段的 E6001 和 `comparison.missing`。
 - `replay --vrp-console` 的 E4002 可用 `reason` 区分首行命令有误（`invalid_console_command`）、结束提示符缺失（`missing_console_prompt`）、提示符不一致（`console_prompt_mismatch`）和夹杂其他提示符（`unexpected_console_prompt`）。请按 `stage` 选择文件，再核对原始行号。
+- [版本分页](replay.md#版本回显有多页时)在 `version` 阶段单独检查。E4002 可表示首屏未找到 VRP 标识（`missing_version_header`）、重复页面（`duplicate_version_page`）、空页或被遮盖的行。E6001 的 `version_page_count_mismatch`、`version_page_length_mismatch` 分别表示页数与某一页的非空正文行数和独立记录不符。此时尚未读取接口摘要。
 - `pagination` 表示仍有待处理的分页提示，`truncated` 表示内容被截断，`invalid_terminal_data` 表示存在损坏字符或不支持的终端控制符。请重新采集完整回显。若 SSH 在等待翻页时超时，返回 E2001。
 
 - `SSH OFFLINE` 表示交互会话断开。`:device info` 显示原连接地址。核对无误后可用 `:reconnect` 恢复只读查询，或用 `:disconnect` 关闭。脚本遇到断线立即失败，后续输入不会执行。

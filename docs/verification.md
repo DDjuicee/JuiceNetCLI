@@ -105,6 +105,7 @@
 | [v0.38.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.38.0) | 定位独立清单中的字段、项目与 JSON 语法错误 | [4363b43](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52716284020) |
 | [v0.39.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.39.0) | 从菜单 15 核对华为 eNSP 实验文件 | [d81167e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52718464607) |
 | [v0.40.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.40.0) | 离线检查 eNSP 工程节点与有线连接 | [2fc3f84](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52735940674) |
+| [v0.40.1](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.40.1) | 保留华为物理 DOWN 的备用和 FIB 过载标记 | [92825bd](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52738788563) |
 
 ### v0.27.1　批量故障和检查点复用
 
@@ -115,6 +116,12 @@
 批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
+
+### v0.40.1　物理状态标记与回放差异
+
+[本次发布](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52738788563) 通过全部 11 项检查。Windows 四组各通过 496 项，Ubuntu 四组各通过 488 项并跳过 8 项 Windows 专用检查。[恢复任务](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52738788563/job/163227985643) 核对了 109 个标签和 10,880 个归档文件。
+
+另用 6,149 份合成输入对比 v0.40.0 和 v0.40.1 的发布 wheel。162 条此前被拒绝的记录能保留 `^down` 或 `!down`，12 条缺少接口名的残行得到报告。其余 5,975 份结果相同。没有在设备上制造这些状态。
 
 ### v0.40.0　离线工程检查和历史恢复
 

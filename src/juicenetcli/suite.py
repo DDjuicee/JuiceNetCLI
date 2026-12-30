@@ -67,6 +67,8 @@ def _reference_location(detail: dict, zh: bool) -> list[str]:
     if index := detail.get("index"):
         if detail["section"] == "config":
             parts.append(f"配置第 {index} 项" if zh else f"config item {index}")
+        elif detail["section"] == "version_page_lines":
+            parts.append(f"版本第 {index} 页" if zh else f"version page {index}")
         else:
             parts.append(f"接口第 {index} 项" if zh else f"interface item {index}")
     description = labels[detail["reason"]][0 if zh else 1]
@@ -82,6 +84,8 @@ def _describe(item: dict, zh: bool, *, explain: bool = False) -> str:
     vendor, layout = item["case"].split("-")
     name = "Cisco IOS" if vendor == "cisco" else "Huawei VRP"
     label = ("分页" if layout == "paged" else "普通") if zh else layout
+    if item.get("version_page_lines_checked"):
+        label += "摘要" if zh else " brief"
     fields = [name, label]
     if item["ok"]:
         count = item["interfaces"]
@@ -92,6 +96,10 @@ def _describe(item: dict, zh: bool, *, explain: bool = False) -> str:
             ports = "interface" if count == 1 else "interfaces"
             page_label = "page" if pages == 1 else "pages"
             fields.append(f"OK · {count} {ports} · {pages} {page_label}")
+        if item.get("version_page_lines_checked"):
+            total = item["version_pages"]
+            fields.append(f"版本 {total} 页，逐页行数一致" if zh else
+                          f"Version output {total} pages, line counts match")
     else:
         stage = item["stage"]
         stages = {"expect": "独立清单", "version": "版本", "brief": "接口摘要", "config": "配置",
@@ -190,8 +198,14 @@ def _ensp_hint(report: dict, zh: bool) -> str:
         return ("保留完整分页，另存为 huawei-paged.txt 并使用 --paged-brief。" if zh else
                 "Keep every page in huawei-paged.txt and use --paged-brief.")
     if reason == "pagination" and stage == "version":
-        return ("版本文件需要完整的单页回显，不支持分页。" if zh else
-                "The complete version response must fit on one page.")
+        return ("默认版本文件需要完整的单页回显。若实际分页，请保留独立分页行，按控制台记录填写 version_page_lines。"
+                if zh else "Keep standalone page breaks and record version_page_lines from the console.")
+    if stage == "version" and reason in (
+        "missing_page_break", "empty_page", "duplicate_version_page", "obscured_version_line",
+        "version_page_count_mismatch", "version_page_length_mismatch",
+    ):
+        return ("请按原记录核对版本各页和 version_page_lines。只数非空正文，保留分页行。" if zh else
+                "Check version_page_lines against the original screens. Count nonempty body lines only.")
     if reason and "console" in reason:
         return ("核对完整查询命令和首尾提示符，两份文件须来自同一设备。" if zh else
                 "Check both complete commands and the opening and closing prompts on the same device.")

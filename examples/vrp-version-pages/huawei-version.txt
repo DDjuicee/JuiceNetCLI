@@ -1,0 +1,8 @@
+<DEMO-GW>display version
+Huawei Versatile Routing Platform Software
+VRP (R) software, Version 5.120 (AR2200 V200R003C00)
+Huawei AR2220 Router uptime is 1 day
+---- More ----
+Board 0 information
+PCB Version : DEMO-A
+<DEMO-GW>

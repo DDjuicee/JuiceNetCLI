@@ -31,6 +31,7 @@ class Expected:
     os_version: str
     interfaces: list[Row]
     config: list[str] | None
+    version_page_lines: tuple[int, ...] | None = None
 
 
 def _unique_keys(pairs: list[tuple]) -> dict:
@@ -94,7 +95,17 @@ def _config(items: object, vendor: Vendor) -> list[str]:
         raise ExpectationError("invalid_config_item", section="config", index=exc.line) from exc
 
 
-def parse_expected(raw: str, vendor: Vendor, with_config: bool) -> Expected:
+def _version_pages(items: object) -> tuple[int, ...]:
+    if not isinstance(items, list) or len(items) < 2:
+        raise ExpectationError("invalid_field", field="version_page_lines")
+    for index, count in enumerate(items, 1):
+        if type(count) is not int or count < 1:
+            raise ExpectationError("invalid_field", section="version_page_lines", index=index,
+                                   field="version_page_lines")
+    return tuple(items)
+
+
+def parse_expected(raw: str, vendor: Vendor, with_config: bool, *, vrp_console: bool = False) -> Expected:
     """Reject typos, ambiguous identities and any request to compare only part of the input."""
     try:
         data = json.loads(raw, object_pairs_hook=_unique_keys)
@@ -108,6 +119,8 @@ def parse_expected(raw: str, vendor: Vendor, with_config: bool) -> Expected:
     keys = ("schema_version", "vendor", "model", "os_version", "interfaces")
     if with_config:
         keys += ("config",)
+    elif vrp_console and vendor == "huawei" and isinstance(data, dict) and "version_page_lines" in data:
+        keys += ("version_page_lines",)
     _check_keys(data, keys)
     version = data["schema_version"]
     if type(version) is not int or version != 1:
@@ -119,7 +132,8 @@ def parse_expected(raw: str, vendor: Vendor, with_config: bool) -> Expected:
             raise ExpectationError("invalid_field", field=field)
     rows = _rows(data["interfaces"], vendor)
     config = _config(data["config"], vendor) if with_config else None
-    return Expected(data["model"], data["os_version"], rows, config)
+    pages = _version_pages(data["version_page_lines"]) if "version_page_lines" in data else None
+    return Expected(data["model"], data["os_version"], rows, config, pages)
 
 
 def compare(expected: Expected, profile: Profile, rows: list[Row], config: list[str] | None) -> dict:

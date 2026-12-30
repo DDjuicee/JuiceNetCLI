@@ -19,13 +19,16 @@ _TRUNCATED = re.compile(
     re.IGNORECASE,
 )
 _VRP_PROMPT = re.compile(r"<[A-Za-z0-9][A-Za-z0-9_.-]{0,63}>")
+VRP_BANNER = re.compile(
+    r"^[ \t]*(?:Huawei Versatile Routing Platform|VRP \(R\) software)\b.*$", re.MULTILINE | re.IGNORECASE,
+)
 
 
 class CaptureError(Error):
     """Expose a fixed reason and one-based position without showing device text."""
 
-    def __init__(self, reason: str, line: int):
-        super().__init__("E4002", f"{reason} / line {line}")
+    def __init__(self, reason: str, line: int, *, code: str = "E4002"):
+        super().__init__(code, f"{reason} / line {line}")
         self.reason = reason
         self.line = line
 
@@ -51,7 +54,7 @@ def check_terminal(text: str) -> None:
 
 
 def separate_pages(raw: str) -> tuple[str, list[int]]:
-    """Only for local IP summaries. Keep the physical lines for diagnostics."""
+    """Only for explicitly paged offline captures. Preserve original line positions."""
     lines = normalize(raw).split("\n")
     breaks = []
     for index, line in enumerate(lines):
@@ -59,6 +62,44 @@ def separate_pages(raw: str) -> tuple[str, list[int]]:
             breaks.append(index + 1)
             lines[index] = ""
     return "\n".join(lines), breaks
+
+
+def check_version_pages(text: str, breaks: list[int], expected: tuple[int, ...]) -> None:
+    """Check the prompt-free text against counts independently recorded for each screen."""
+    if not breaks:
+        raise CaptureError("missing_page_break", 1)
+    if len(breaks) + 1 != len(expected):
+        # First unexpected separator, or start of the last page when separators are missing.
+        line = breaks[len(expected) - 1] if len(breaks) >= len(expected) else breaks[-1] + 1
+        raise CaptureError("version_page_count_mismatch", line, code="E6001")
+    lines = text.split("\n")
+    seen = set()
+    start = 0
+    for end, count in zip([*breaks, len(lines) + 1], expected, strict=True):
+        page = []
+        first = None
+        for index in range(start, end - 1):
+            line = lines[index].strip()
+            if not line:
+                continue
+            if line == "[redacted]":
+                raise CaptureError("obscured_version_line", index + 1)
+            if re.fullmatch(r"\.{3,}|…+", line):
+                raise CaptureError("truncated", index + 1)
+            if first is None:
+                first = index + 1
+                if start == 0 and not VRP_BANNER.fullmatch(line):
+                    raise CaptureError("missing_version_header", first)
+            page.append(line)
+        if first is None:
+            raise CaptureError("empty_page", end if end <= len(lines) else start + 1)
+        signature = tuple(page)
+        if signature in seen:
+            raise CaptureError("duplicate_version_page", first)
+        seen.add(signature)
+        if len(page) != count:
+            raise CaptureError("version_page_length_mismatch", first, code="E6001")
+        start = end
 
 
 def vrp_console_body(raw: str, command: str, expected_prompt: str | None = None) -> tuple[str, str]:

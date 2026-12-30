@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.54.0 兼容性矩阵
+# JuiceNetCLI 0.55.0 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -35,9 +35,11 @@
 
 ## 证据和限制
 
+- `--verify-only` 支持中英文摘要、命令序号、筛选计数和至多 20 条明细。eNSP 与 SSH 都使用现有版本及 IP 接口摘要读取范围。
+
 - 交互启动菜单支持 Windows 本机 eNSP 和两种只读 SSH 方向，语言可选中英文。SSH 参数与取消流程由替身测试覆盖。没有新增实机或设备写入能力。
 
-- `--expect-file` 要求实时 `--json` 中至少有一次 IP 接口摘要查询。支持两种输入语法和两种目标厂商。清单按目标设备填写，不含 `config` 或 `version_page_lines`。只支持现有 IPv4 接口摘要字段。
+- `--expect-file` 要求实时 `--json` 或 `--verify-only` 中至少有一次 IP 接口摘要查询。支持两种输入语法和两种目标厂商。清单按目标设备填写，不含 `config` 或 `version_page_lines`。只支持现有 IPv4 接口摘要字段。
 
 - 华为 SSH 在能识别 `VRP (R) software` 数字时记录 `vrp_software_version`。重连及同会话再次查询版本都要匹配。只有旧格式且带后缀时，在 `os_version` 中核对完整字符串。无独立软件数字时 JSON 字段为 `null`。
 

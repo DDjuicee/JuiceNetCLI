@@ -486,6 +486,118 @@ class DirectedSSHTests(unittest.TestCase):
         for value in ("198.51.100", "EXAMPLE-VPN", "Vlanif", "S5700"):
             self.assertNotIn(value, json.dumps(result))
 
+    def test_verify_only_shows_counts_without_device_fields_or_connection_details(self):
+        for target, command, language in (("huawei", "sh ip int br", "zh"), ("cisco", "dis ip int br", "en")):
+            with self.subTest(target=target):
+                options = ("--verify-only", "--expect-file", str(self.reference_path(target)), "--lang", language)
+                log, out, err = self.batch(target, command + " | inc PRIVATE", command + " | inc down", options=options)
+                self.assertEqual(log, [QUERIES[target][k] for k in ("version", "brief", "brief")])
+                self.assertEqual(err, "")
+                self.assertIn("核对通过" if language == "zh" else "Verification passed", out)
+                self.assertIn("2 次完整核对" if language == "zh" else "2 full checks", out)
+                self.assertIn("2 个接口" if language == "zh" else "2 interfaces", out)
+                self.assertIn("SSH", out)
+                self.assertIn("-c 1", out)
+                self.assertIn("0/2", out)
+                self.assertIn("1/2", out)
+                self.assertEqual("VRP" in out, target == "huawei")
+                for marker in ("192.0.2.", "198.51.100.", "EXAMPLE", "private-value", "PRIVATE",
+                               "S5700", "GigabitEthernet", "Vlan", "unassigned", "operator", "2222", "5.0"):
+                    self.assertNotIn(marker, out)
+
+    def test_verify_only_prints_no_success_if_later_omitted_row_differs(self):
+        original = sample("huawei", "brief")
+        changed = original.replace("198.51.100.1/24", "198.51.100.10/24").replace("EXAMPLE-VPN", "PRIVATE")
+        options = ("--verify-only", "--expect-file", str(self.reference_path("huawei")))
+        log, out, err = self.batch("huawei", "sh ip int br", "sh ip int br | inc down", "sh ver",
+                                   replies={3: changed}, status=1, options=options)
+        self.assertEqual(log, ["display version", "display ip interface brief", "display ip interface brief"])
+        self.assertEqual(out, "")
+        for text in ("核对失败", "-c 2", "E6001", "变化 1", "清单 #2", "回显 #2", "address", "vpn"):
+            self.assertIn(text, err)
+        for marker in ("198.51.100", "PRIVATE", "EXAMPLE", "Vlanif", "S5700", "通过", "-c 1"):
+            self.assertNotIn(marker, err)
+
+    def test_verify_only_identifies_the_unmatched_device_field_without_disclosing_either_value(self):
+        options = ("--verify-only", "--lang", "en", "--expect-file",
+                   str(self.reference_path("huawei", update=lambda d: d.update(vrp_software_version="5.00"))))
+        log, out, err = self.batch("huawei", "sh ip int br", options=options, status=1)
+        self.assertEqual(log, ["display version"])
+        self.assertEqual(out, "")
+        for text in ("Verification failed", "connect", "E6001", "vrp_software_version"):
+            self.assertIn(text, err)
+        for marker in ("5.0", "S5700", "private-value", "operator", "2222"):
+            self.assertNotIn(marker, err)
+
+    def test_verify_only_distinguishes_missing_and_extra_interfaces(self):
+        def rename(doc):
+            doc["interfaces"][0]["name"] = "Loopback987"
+
+        options = ("--verify-only", "--lang", "en", "--expect-file", str(self.reference_path("cisco", update=rename)))
+        log, out, err = self.batch("cisco", "dis ip int br", options=options, status=1)
+        self.assertEqual(log, ["show version", "show ip interface brief"])
+        self.assertFalse(out)
+        for text in ("missing 1", "unexpected 1", "changed 0", "expected #1", "observed #1"):
+            self.assertIn(text, err)
+        self.assertNotIn("Loopback", err)
+        self.assertNotIn("GigabitEthernet", err)
+
+    def test_verify_only_caps_details_without_losing_the_total(self):
+        def extend(doc):
+            first = doc["interfaces"][0]
+            doc["interfaces"].extend(dict(first, name=f"Loopback{i}") for i in range(24))
+
+        for language in ("en", "zh"):
+            with self.subTest(language=language):
+                options = ("--verify-only", "--lang", language, "--expect-file",
+                           str(self.reference_path("huawei", update=extend)))
+                log, out, err = self.batch("huawei", "sh ip int br", options=options, status=1)
+                self.assertEqual(log, ["display version", "display ip interface brief"])
+                self.assertFalse(out)
+                self.assertIn("缺少 24" if language == "zh" else "missing 24", err)
+                self.assertIn("另有 4 项差异" if language == "zh" else "4 more differences", err)
+                self.assertIn("#22", err)
+                self.assertNotIn("#23", err)
+                self.assertNotIn("Loopback", err)
+
+    def test_verify_only_rejects_an_incomplete_inventory_and_drops_the_filtered_counts(self):
+        options = ("--verify-only", "--lang", "en", "--expect-file", str(self.reference_path("huawei")))
+        bad = sample("huawei", "brief") + "\nLoopback411 PRIVATE\n"
+        log, out, err = self.batch("huawei", "sh ip int br | inc down", "sh ip int br", "sh ver",
+                                   options=options, replies={3: bad}, status=1)
+        self.assertEqual(log, ["display version", "display ip interface brief", "display ip interface brief"])
+        self.assertEqual(out, "")
+        self.assertIn("E4002", err)
+        self.assertIn("-c 2", err)
+        for marker in ("1/2", "Loopback", "PRIVATE", "Vlanif", "S5700"):
+            self.assertNotIn(marker, err)
+
+    def test_verify_only_stops_unsupported_requests_before_either_transport(self):
+        path = "private-value.json"
+        for args in (["connect", "edge.example.invalid", "--target", "huawei"],
+                     ["ensp-connect", "missing.topo", "--node", "Unknown"]):
+            for options in (["-c", "sh ip int br"], ["--expect-file", path],
+                            ["-c", "sh ip int br", "--json", "--expect-file", path]):
+                with (patch("sys.argv", ["jncli", *args, "--verify-only", *options]),
+                      patch("juicenetcli.ssh.OpenSSH") as ssh, patch("juicenetcli.main.Journal") as journal,
+                      patch("socket.socket") as sock, redirect_stderr(io.StringIO()) as err,
+                      self.assertRaises(SystemExit) as status):
+                    main()
+                self.assertEqual(status.exception.code, 2)
+                self.assertIn("--verify-only", err.getvalue())
+                self.assertNotIn("private-value", err.getvalue())
+                ssh.assert_not_called()
+                journal.assert_not_called()
+                sock.assert_not_called()
+
+    def test_verify_only_does_not_accept_configuration_or_skip_inventory(self):
+        for commands in (("sh ver",), ("sh ip int br", "enable", "sh run"), ("sh ip int br", "sh int")):
+            options = ("--verify-only", "--expect-file", str(self.reference_path("huawei")))
+            log, out, err = self.batch("huawei", *commands, options=options, status=1)
+            self.assertFalse(log or out)
+            self.assertIn("E1003", err)
+            self.assertIn("输入", err)
+
     def test_live_reference_argument_usage_must_not_fall_back_to_interactive_input(self):
         path = "private-value.json"
         for args in (["connect", "edge.example.invalid", "--target", "huawei"],

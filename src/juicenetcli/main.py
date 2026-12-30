@@ -176,10 +176,13 @@ def arguments() -> argparse.ArgumentParser:
     ssh.add_argument("--timeout", type=int, default=10)
     ssh.add_argument("--known-hosts", type=Path)
     for item in (ssh, live):
-        item.add_argument("--json", action="store_true",
-                          help="One JSON object for -c version and IP summary queries. Includes addresses")
+        report = item.add_mutually_exclusive_group()
+        report.add_argument("--json", action="store_true",
+                            help="One JSON object for -c version and IP summary queries. Includes addresses")
+        report.add_argument("--verify-only", action="store_true",
+                            help="Check -c queries against --expect-file without showing device values")
         item.add_argument("--expect-file", type=Path, action=_SinglePath,
-                          help="Compare every full IP summary with a trusted local JSON reference. Requires --json")
+                          help="Compare every full IP summary with a local JSON reference. Use --json or --verify-only")
     for item in (menu, opening, sim, ssh):
         terminal = item.add_mutually_exclusive_group()
         terminal.add_argument("--basic-terminal", action="store_true",
@@ -276,12 +279,15 @@ def main() -> int:
         parser.error("--command cannot be combined with --file")
     live_report = None
     if args.action in ("connect", "ensp-connect"):
-        if args.expect_file and not args.json:
-            parser.error("--expect-file requires --json")
-        if args.json:
+        if args.expect_file and not (args.json or args.verify_only):
+            parser.error("--expect-file requires --json or --verify-only")
+        if args.verify_only and not args.expect_file:
+            parser.error("--verify-only requires --expect-file")
+        if args.json or args.verify_only:
             if not args.command:
-                parser.error("--json requires --command")
-            live_report = LiveReport("ssh" if args.action == "connect" else "ensp", args.expect_file)
+                parser.error(("--verify-only" if args.verify_only else "--json") + " requires --command")
+            live_report = LiveReport("ssh" if args.action == "connect" else "ensp", args.expect_file,
+                                     verify_only=args.verify_only, lang=lang)
     try:
         if commands:
             from .ssh import validate_queries

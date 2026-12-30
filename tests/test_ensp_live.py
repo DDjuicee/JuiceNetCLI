@@ -133,6 +133,42 @@ class LiveConsoleTests(unittest.TestCase):
         reference.write_text(json.dumps(data), encoding="utf8")
         return ("--json", "--expect-file", str(reference))
 
+    def test_verify_only_checks_full_live_tables_without_publishing_values(self):
+        peer = Peer(initial=PROMPT)
+        options = ("--verify-only", *self.expected_file()[1:])
+        out = self.cli("sh ver", "sh ip int br | inc down", "dis ip int br | inc PRIVATE", peer=peer, extra=options)
+        self.assertEqual(peer.sent, [VERSION, BRIEF, BRIEF])
+        for text in ("eNSP", "核对通过", "2 次完整核对", "2 个接口", "VRP 软件版本一致", "-c 2", "1/2", "-c 3", "0/2"):
+            self.assertIn(text, out)
+        for value in ("NULL0", "unassigned", "EXAMPLE", "S5700", "5.130", "PRIVATE", "Edge7", "127.0.0.1"):
+            self.assertNotIn(value, out)
+
+    def test_verify_only_checks_software_only_if_explicitly_provided(self):
+        options = ("--verify-only", "--expect-file", str(SAMPLE / "huawei-expect.json"), "--lang", "en")
+        out = self.cli("sh ip int br", extra=options)
+        self.assertIn("Verification passed", out)
+        self.assertIn("2 interfaces", out)
+        self.assertNotIn("VRP", out)
+        self.assertNotIn("NULL0", out)
+
+    def test_verify_only_signals_a_failed_version_probe_without_interface_io(self):
+        peer = Peer(initial=PROMPT)
+        extra = ("--verify-only", *self.expected_file(model="PRIVATE-3")[1:])
+        out = self.cli("sh ip int br", extra=extra, peer=peer, status=1)
+        self.assertEqual(peer.sent, [VERSION])
+        for value in ("E6001", "核对失败", "-c 1", "model"):
+            self.assertIn(value, out)
+        for marker in ("核对通过", "S5700", "PRIVATE", "5.130"):
+            self.assertNotIn(marker, out)
+
+    def test_verify_only_rejects_invalid_reference_or_query_before_opening(self):
+        options = ("--verify-only", "--expect-file", str(self.root / "private-value.json"))
+        for text, code in (("sh ip int br", "E1005"), ("sh ver", "E1003"), ("display vlan", "E1003")):
+            out = self.cli(text, extra=options, status=1, open_peer=False)
+            self.assertIn(code, out)
+            self.assertIn("核对失败", out)
+            self.assertIn("输入", out)
+
     def test_live_reference_for_both_syntaxes_is_checked_before_filtering_without_more_commands(self):
         peer = Peer(initial=PROMPT)
         out = self.cli("sh ip int br | inc down", "dis ip int br | inc absent", peer=peer, extra=self.expected_file())

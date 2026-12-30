@@ -52,6 +52,14 @@ jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "sh ip int br" --json
 
 ## 检查是否符合独立记录
 
+只看结论时使用 `--verify-only`，需要实际设备字段时使用 `--json`。两者都在整批查询完成后才报告通过。
+
+```powershell
+jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "sh ip int br | inc down" --verify-only --expect-file .\huawei-expect.json
+```
+
+如需 JSON 明细，使用以下命令。
+
 ```powershell
 jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "sh ip int br" --json --expect-file .\huawei-expect.json
 ```

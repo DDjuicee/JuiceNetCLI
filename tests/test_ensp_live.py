@@ -1,5 +1,6 @@
 """An operator's commands reach a synthetic eNSP peer only as two fixed VRP queries."""
 import io
+import json
 import os
 import socket
 import struct
@@ -224,6 +225,55 @@ class LiveConsoleTests(unittest.TestCase):
         self.assertIn("Vlanif10", out)
         self.assertNotIn("192.0.2.10/24", out)
         self.assertNotIn("NULL0", out)
+
+    def test_json_reports_real_columns_and_version_in_requested_order(self):
+        peer = Peer(initial=PROMPT, fragment=True)
+        out = self.cli("sh ver", "sh ip int br | include Vlan", "dis ip int br | exc unassigned",
+                       peer=peer, extra=("--json",))
+        self.assertEqual(peer.sent, [VERSION, BRIEF, BRIEF])
+        self.assertEqual(len(out.splitlines()), 1)
+        doc = json.loads(out)
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["transport"], "ensp")
+        self.assertEqual(doc["device"], {"vendor": "huawei", "model": "S5700-28C-HI",
+                                         "os_version": "VRP V200R009C01SPC012", "vrp_software_version": "5.130"})
+        version, cisco, vrp = doc["results"]
+        self.assertEqual(version["query"], "version")
+        self.assertEqual([cisco["syntax"], vrp["syntax"]], ["cisco", "huawei"])
+        self.assertEqual(cisco["interfaces"], vrp["interfaces"])
+        self.assertEqual(cisco["total"], 2)
+        self.assertEqual(cisco["interfaces"], [
+            {"name": "Vlanif10", "address": "192.0.2.10", "prefix_length": 24,
+             "physical": "*down", "protocol": "down", "vpn": None}])
+        self.assertNotIn("NULL0", out)
+        self.assertNotIn("Edge7", out)
+        self.assertNotIn("127.0.0.1", out)
+
+    def test_json_only_brief_uses_hidden_identity_probe_without_extra_result(self):
+        peer = Peer(initial=PROMPT)
+        out = self.cli("sh ip int br", peer=peer, extra=("--json", "--lang", "en"))
+        self.assertEqual(peer.sent, [VERSION, BRIEF])
+        self.assertEqual(len(json.loads(out)["results"]), 1)
+        self.assertEqual(json.loads(out)["results"][0]["interfaces"][0]["protocol"], "up(s)")
+
+    def test_json_error_before_and_after_starting_a_query_never_prints_partial_data(self):
+        invalid = json.loads(self.cli("sh ver", "private-value", status=1, open_peer=False, extra=("--json",)))
+        self.assertEqual(invalid["error"], {"stage": "input", "code": "E1003", "command_index": 2})
+        peer = Peer(initial=PROMPT, brief=reply("brief").replace(b"192.0.2.10/24", b"invalid"))
+        broken = json.loads(self.cli("sh ver", "sh ip int br", "sh ver", peer=peer,
+                                     status=1, extra=("--json",)))
+        self.assertEqual(peer.sent, [VERSION, BRIEF])
+        self.assertEqual(broken["error"], {"stage": "query", "code": "E4002", "command_index": 2})
+        for failure in (invalid, broken):
+            self.assertFalse(failure["ok"])
+            self.assertIsNone(failure["device"])
+            self.assertEqual(failure["results"], [])
+            self.assertNotIn("S5700", json.dumps(failure))
+
+    def test_json_owner_check_error_hides_node_and_does_not_read_socket(self):
+        out = self.cli("sh ip int br", owners=(None,), open_peer=False, status=1, extra=("--json",))
+        self.assertEqual(json.loads(out)["error"], {"stage": "connect", "code": "E2006", "command_index": None})
+        self.assertNotIn("Edge7", out)
 
     def test_local_exclude_in_vrp_and_empty_selection_keep_the_header(self):
         peer = Peer(initial=PROMPT)

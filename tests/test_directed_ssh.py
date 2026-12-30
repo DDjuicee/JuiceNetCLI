@@ -1,5 +1,6 @@
 """End-to-end CLI through OpenSSH argument construction with synthetic device replies only."""
 import io
+import json
 import os
 import sqlite3
 import subprocess
@@ -9,6 +10,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from juicenetcli import __version__
 from juicenetcli.errors import Error
 from juicenetcli.main import main
 from juicenetcli.model import Support
@@ -200,6 +202,106 @@ class DirectedSSHTests(unittest.TestCase):
         self.assertEqual(log, ["show version"])
         self.assertEqual(out, "")
         self.assertIn("E2005", err)
+
+    def inventory_json(self, target, *commands, options=(), **kwargs):
+        log, out, err = self.batch(target, *commands, options=("--json", *options), **kwargs)
+        self.assertEqual(err, "")
+        self.assertEqual(len(out.splitlines()), 1)
+        doc = json.loads(out)
+        self.assertEqual(doc["schema_version"], 1)
+        self.assertEqual(doc["version"], __version__)
+        self.assertEqual(doc["transport"], "ssh")
+        self.assertIs(doc["ok"], not kwargs.get("status"))
+        for word in ("edge.example.invalid", "operator", "known hosts", "private-value", "Traceback", "raw"):
+            self.assertNotIn(word, out)
+        return log, doc
+
+    def test_json_reports_selected_huawei_interfaces_without_losing_the_observed_prefix(self):
+        log, doc = self.inventory_json("huawei", "sh ver", "sh ip int br | inc EXAMPLE-VPN", "sh ip int br")
+        self.assertEqual(log, ["display version"] + ["display ip interface brief"] * 2)
+        self.assertEqual(doc["device"]["vendor"], "huawei")
+        self.assertEqual(doc["device"]["model"], "S5700")
+        self.assertIsNone(doc["error"])
+        version, filtered, all_rows = doc["results"]
+        self.assertEqual(version, {"syntax": "cisco", "query": "version", "native_command": "display version"})
+        self.assertEqual(filtered["native_command"], "display ip interface brief")
+        self.assertEqual(filtered["query"], "brief")
+        self.assertEqual(filtered["total"], 2)
+        self.assertEqual(filtered["filter"], "include")
+        self.assertEqual(filtered["interfaces"], [
+            {"name": "Vlanif10", "address": "198.51.100.1", "prefix_length": 24, "physical": "up",
+             "protocol": "up(s)", "vpn": "EXAMPLE-VPN"}])
+        self.assertIsNone(all_rows["filter"])
+        self.assertEqual(len(all_rows["interfaces"]), 2)
+        self.assertIsNone(all_rows["interfaces"][0]["address"])
+        self.assertIsNone(all_rows["interfaces"][0]["prefix_length"])
+        self.assertEqual(all_rows["interfaces"][0]["physical"], "*down")
+
+    def test_json_reports_unknown_cisco_mask_and_retains_cross_vendor_status(self):
+        log, zh = self.inventory_json("cisco", "dis ip int br", "dis ip int br | inc missing")
+        _, en = self.inventory_json("cisco", "dis ip int br", "dis ip int br | inc missing",
+                                    options=("--lang", "en"))
+        self.assertEqual(zh, en)
+        self.assertEqual(log, ["show version", "show ip interface brief", "show ip interface brief"])
+        self.assertEqual(zh["device"]["vendor"], "cisco")
+        self.assertEqual(zh["device"]["model"], "C9200L")
+        self.assertEqual(zh["device"]["os_version"], "IOS XE 17.9.1")
+        self.assertIsNone(zh["device"]["vrp_software_version"])
+        first, empty = zh["results"]
+        self.assertEqual(first["syntax"], "huawei")
+        self.assertEqual(first["interfaces"][0]["physical"], "administratively down")
+        self.assertEqual(first["interfaces"][1]["address"], "192.0.2.1")
+        self.assertIsNone(first["interfaces"][1]["prefix_length"])
+        self.assertIsNone(first["interfaces"][1]["vpn"])
+        self.assertEqual(empty["total"], 2)
+        self.assertEqual(empty["interfaces"], [])
+        self.assertNotIn("missing", json.dumps(zh))
+
+    def test_json_validates_all_commands_before_connecting_and_never_accepts_config(self):
+        for vendor, first, rejected in (("cisco", "dis ver", "dis cur"), ("huawei", "sh ver", "en"),
+                                        ("huawei", "sh ver", "sh int"), ("cisco", "dis ver", "private-value")):
+            with (self.subTest(vendor=vendor, rejected=rejected), patch("juicenetcli.main.Journal") as audit,
+                  patch("juicenetcli.ssh.OpenSSH") as ssh):
+                log, result = self.inventory_json(vendor, first, rejected, status=1)
+                self.assertEqual(log, [])
+                self.assertEqual(result["results"], [])
+                self.assertIsNone(result["device"])
+                self.assertEqual(result["error"]["stage"], "input")
+                self.assertEqual(result["error"]["command_index"], 2)
+                self.assertTrue(result["error"]["code"].startswith("E"))
+                ssh.assert_not_called()
+                audit.assert_not_called()
+
+    def test_json_reports_probe_failure_without_vendor_hints_or_a_transcript(self):
+        log, result = self.inventory_json("huawei", "sh ip int br", status=1, banner=sample("cisco", "version"))
+        self.assertEqual(log, ["display version"])
+        self.assertEqual(result["error"], {"stage": "connect", "code": "E2005", "command_index": None})
+        self.assertEqual(result["results"], [])
+        self.assertIsNone(result["device"])
+
+    def test_json_discards_previous_values_and_stops_at_first_malformed_read(self):
+        for reply in (sample("huawei", "brief").split("\n", 1)[1], "---- More ----",
+                      sample("huawei", "brief") + "\nmalformed tail"):
+            log, result = self.inventory_json("huawei", "sh ip int br", "sh ip int br", "sh ver",
+                                              replies={3: reply}, status=1)
+            self.assertEqual(log, ["display version"] + ["display ip interface brief"] * 2)
+            self.assertEqual(result["error"], {"stage": "query", "code": "E4002", "command_index": 2})
+            self.assertEqual(result["results"], [])
+            self.assertIsNone(result["device"])
+            self.assertNotIn("198.51.100.1", json.dumps(result))
+
+    def test_live_json_requires_explicit_noninteractive_commands_for_both_transports(self):
+        for args in (["connect", "edge.example.invalid", "--target", "huawei"],
+                     ["ensp-connect", "missing.topo", "--node", "Unknown"]):
+            with (patch("sys.argv", ["jncli", *args, "--json"]), patch("juicenetcli.ssh.OpenSSH") as ssh,
+                  patch("juicenetcli.main.Journal") as journal, patch("socket.socket") as sock,
+                  redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as raised):
+                main()
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn("--command", err.getvalue())
+            ssh.assert_not_called()
+            journal.assert_not_called()
+            sock.assert_not_called()
 
     def test_one_shot_default_audit_keeps_events_but_no_command_text_or_replies(self):
         argv = ["jncli", "connect", "edge.example.invalid", "--target", "huawei",

@@ -1,5 +1,10 @@
 # JuiceNetCLI 变更记录
 
+## 0.49.0 · 用同一份 JSON 读取两种设备的版本和接口状态
+
+- 为 `connect --target` 和 `ensp-connect` 的 `-c` 查询增加 `--json`。支持版本、IP 接口摘要和本地接口筛选，中文及英文终端的字段一致。
+- 保留实际观察到的物理状态、协议标记、地址前缀和 VPN。缺失字段用 `null`。整批通过才输出清单，失败只报告阶段、错误码和命令序号。
+
 ## 0.48.0 · 在接口摘要中直接筛选需要的行
 
 - 在 SSH、本机 eNSP 或内置模拟器输入 `sh ip int br | include down` 或 `dis ip int br | exclude unassigned`。可缩写为 `inc`、`exc`，程序保留表头并显示选中行数。

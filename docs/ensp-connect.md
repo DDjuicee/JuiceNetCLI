@@ -40,6 +40,14 @@ jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "show version" -c "show 
 
 交互输入、标准输入和 `-c` 都接受上述写法。程序会显示完整命令。输入 `?` 可查看当前语法的例子。每个词都从头缩写，最短分别为 `sh` 或 `dis`、`ve`、`ip`、`int`、`b`。例如 `show ip int b` 可用，`sh v`、`dis v` 和 `sh ip int` 会被拒绝。允许大小写与空格、制表符变化。离线 `ensp-query` 和保存的控制台记录仍需使用完整命令。
 
+## 取回结构化清单
+
+```powershell
+jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "sh ip int br" --json
+```
+
+`device` 包含华为型号、VRP 系统版本和独立的软件版本号。`results[0].interfaces` 是第一条命令查到的接口数组。输出包含设备实际地址等信息。程序在整批查询成功后才输出清单，字段和退出码见 [JSON 用法](../README.md#给巡检脚本返回-json)。
+
 ## 在本地筛选接口
 
 输入 `sh ip int br | inc down` 查看 down 行，或 `dis ip int br | exclude unassigned` 隐藏没有地址的行。只给节点发送原有 IP 接口摘要查询。整张表校验通过后，程序按已显示的接口行做区分大小写的字面查找，保留表头和选中行数。Cisco 栏目省略掩码，用掩码筛选时请使用华为输入。命令行写法见[筛选说明](../README.md#按接口名或状态筛选)。

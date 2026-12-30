@@ -28,6 +28,8 @@
 
 ## 从诊断定位脚本
 
+- 实时 `--json` 的 `error.stage` 为 `input`、`connect` 或 `query`。`command_index` 从 1 起算，连接阶段为 `null`。执行失败返回 1，且清空所有结果。缺少 `-c` 等 CLI 用法错误由参数解析器写入标准错误，返回 2。
+
 - IP 摘要筛选报 E1003 时，请使用 `| include 文本` 或 `| exclude 文本`，整条命令加引号传给 `-c`。`0/N` 表示完整表中没有匹配行。遇到 E4002 时不输出筛选结果，请检查原始表头、统计和数据行。
 
 - `connect -c` 显示 `-c N` 时检查第 N 个命令。参数必须指定 `--target`，不能同时用 `--file`。若 Cisco 输入 `show running-config` 报 E1002，在其前添加 `-c enable`。语法不通过不会连接，设备错误保留早先已完成的查询结果。

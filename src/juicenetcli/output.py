@@ -279,13 +279,18 @@ def brief(rows: Sequence[Row], syntax: Vendor) -> str:
     return "\n".join(lines)
 
 
+def matching_indices(lines: Sequence[str], selection: tuple[str, str]) -> list[int]:
+    """Both text and JSON match the operator's rendered rows, excluding the heading."""
+    action, needle = selection
+    return [i for i, line in enumerate(lines) if (needle in " ".join(line.split())) == (action == "include")]
+
+
 def select_brief(table: str, selection: tuple[str, str], zh: bool) -> str:
     """Apply a literal match to the fully checked, operator-facing rows. Keep the header."""
-    action, needle = selection
     header, *rows = table.split("\n")
-    kept = [row for row in rows if (needle in " ".join(row.split())) == (action == "include")]
+    kept = [rows[i] for i in matching_indices(rows, selection)]
     label = "本地筛选" if zh else "local filter"
-    return "\n".join([f"[{label} · {action} · {len(kept)}/{len(rows)}]", header, *kept])
+    return "\n".join([f"[{label} · {selection[0]} · {len(kept)}/{len(rows)}]", header, *kept])
 
 
 def configuration(state: State, driver: Driver) -> str:

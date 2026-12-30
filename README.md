@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.48.0 · Python 3.11+
+DDjuice · JuiceNet · 0.49.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.48.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.48.0/JuiceNetCLI-v0.48.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.49.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.49.0/JuiceNetCLI-v0.49.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -22,7 +22,7 @@ DDjuice · JuiceNet · 0.48.0 · Python 3.11+
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。双击 `JuiceNetCLI.cmd` 可打开离线菜单，实际连接请使用上表的命令行入口。
 
-**当前范围**　0.48.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.49.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -52,26 +52,26 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.48.0)下载 `juicenetcli-0.48.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.49.0)下载 `juicenetcli-0.49.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.48.0
-.\.venv-0.48.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.48.0-py3-none-any.whl
-.\.venv-0.48.0\Scripts\jncli.exe --version
-.\.venv-0.48.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.48.0\Scripts\jncli.exe start
+python -m venv .venv-0.49.0
+.\.venv-0.49.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.49.0-py3-none-any.whl
+.\.venv-0.49.0\Scripts\jncli.exe --version
+.\.venv-0.49.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.49.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.48.0
-.venv-0.48.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.48.0-py3-none-any.whl
-.venv-0.48.0/bin/jncli --version
-.venv-0.48.0/bin/jncli doctor --require-metadata
-.venv-0.48.0/bin/jncli start
+python3 -m venv .venv-0.49.0
+.venv-0.49.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.49.0-py3-none-any.whl
+.venv-0.49.0/bin/jncli --version
+.venv-0.49.0/bin/jncli doctor --require-metadata
+.venv-0.49.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `start` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -615,6 +615,35 @@ display ip interface brief | exclude down
 筛选仅作用于 IP 接口摘要，适用于 SSH、本机 eNSP 实时控制台和内置模拟器。先按输入语法显示列，再匹配接口行。`include` 保留包含文字的行，`exclude` 保留其余行。`inc` 和 `exc` 为简写。大小写敏感，连续空白按一个空格处理。表头始终保留，`0/3` 表示 3 行中没有符合条件的行。
 
 [Cisco 命令参考](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/fundamentals/command/Cisco_IOS_Configuration_Fundamentals_Command_Reference/show_through_show_fm_summary.html)中的原生筛选支持正则表达式。JuiceNetCLI 仅在本地匹配字面文本。例如 `up(s)` 和 `192.0.2.` 中的括号和点都按原字符匹配。不能串接多个管道。SSH 的 `:raw` 仍可查看完整的脱敏回显。筛选不会改变设备上的命令或会话中的端口清单。
+
+### 给巡检脚本返回 JSON
+
+在 `-c` 查询后加 `--json`。两个方向以及本机 eNSP 都使用同一组字段。
+
+```powershell
+jncli connect vrp.example.net -u operator --target huawei -c "sh ver" -c "sh ip int br | inc down" --json
+jncli connect ios.example.net -u operator --target cisco -c "dis ver" -c "dis ip int br" --json
+```
+
+仅支持版本和 IP 接口摘要。程序校验完整表格，即使筛选后只剩一行。成功时标准输出只有一行 JSON，包含 `schema_version`、`version`、`transport`、`ok`、`device`、`results` 和 `error`。`device` 来自同次连接的版本核验。`results` 按 `-c` 顺序排列，内部身份查询不占序号。
+
+| 接口摘要中的字段 | 含义 |
+| --- | --- |
+| `syntax`、`native_command` | 输入语法和对应的设备原生命令 |
+| `total`、`filter` | 筛选前总数和本地筛选方式。无筛选时为 `null` |
+| `interfaces` | 匹配的接口。无匹配时是空数组 |
+| `name`、`address`、`prefix_length` | 设备接口名、IPv4 地址和实际观察到的前缀长度。未分配地址或缺失掩码用 `null` |
+| `physical`、`protocol`、`vpn` | 设备报告的状态和 VPN 字段。保留 `*down`、`up(s)` 等标记 |
+
+以下示例只查一条接口摘要。先检查进程退出码，再使用结果。
+
+```powershell
+$data = jncli connect vrp.example.net -u operator --target huawei -c "sh ip int br" --json
+if ($LASTEXITCODE -ne 0) { throw "查询失败 $data" }
+($data | ConvertFrom-Json).results[0].interfaces | Format-Table name,address,physical,protocol
+```
+
+输入命令无效或设备检查失败时返回 1，`ok=false`，`device=null`，`results=[]`。`error` 仅标明阶段、错误码和从 1 开始的命令编号。参数用法错误返回 2，说明在标准错误中。**结果中包含真实接口和地址信息，请按设备资料保管。**
 
 ### 交互会话
 

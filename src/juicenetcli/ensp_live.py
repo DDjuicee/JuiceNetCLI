@@ -14,6 +14,7 @@ from .errors import Error, clean
 from .model import Vendor
 from .output import brief, review_inventory, select_brief
 from .parser import QUERIES, parse_console_query, split_brief_filter
+from .query_report import LiveReport
 from .ssh import checked_output, identify
 from .terminal import is_console
 from .topology import console_target
@@ -128,15 +129,19 @@ def _identity(sock: socket.socket, prompt: bytes, model: str) -> tuple[str, str,
     return profile.model, profile.os_version, check_vrp_software_version(text, None)
 
 
-def _run(sock: socket.socket, model: str, queries, zh: bool) -> None:
+def _run(sock: socket.socket, model: str, queries, zh: bool, report: LiveReport | None = None) -> None:
     prompt = _open_prompt(sock)
     identity = None
-    for syntax, key, selection in queries:
+    for index, (syntax, key, selection) in enumerate(queries, 1):
+        if report is not None:
+            report.query(index)
         if identity is None or key == "version":
             observed = _identity(sock, prompt, model)
             if identity and observed != identity:
                 raise Error("E2005")
             identity = observed
+            if report is not None:
+                report.identity("huawei", *identity)
         if key == "version":
             output = f"Huawei {identity[0]} · {identity[1]}\nVRP (R) software, Version {identity[2]}"
         else:
@@ -148,8 +153,11 @@ def _run(sock: socket.socket, model: str, queries, zh: bool) -> None:
             output = brief(inventory.rows, syntax)
             if clean(output) != output:
                 raise Error("E4002", "eNSP · interface fields")
-            if selection:
+            if selection and report is None:
                 output = select_brief(output, selection, zh)
+        if report is not None:
+            report.add(syntax, key, inventory.rows if key == "brief" else (), selection)
+            continue
         label = "eNSP 实时只读" if zh else "eNSP live read-only"
         source, target = QUERIES[syntax][key], _DRIVER.query(key)
         print(f"[{label}] {source}  →  {target}" if source != target else f"[{label}] {target}")
@@ -202,13 +210,20 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool):
 
 
 def run_console(project: Path, node: str, commands: list[str] | None, *,
-                syntax: Vendor | None, lang: str, file_input: bool = False) -> int:
+                syntax: Vendor | None, lang: str, file_input: bool = False,
+                report: LiveReport | None = None) -> int:
     """No caller-selected host, port, shell, device configuration or login sequence."""
     zh = lang == "zh"
-    model, port = console_target(project, node)
     if commands:
-        queries = [_query(line, syntax) for line in commands]
-    else:
+        queries = []
+        for index, line in enumerate(commands, 1):
+            if report is not None:
+                report.index = index
+            queries.append(_query(line, syntax))
+    if report is not None:
+        report.connect()
+    model, port = console_target(project, node)
+    if not commands:
         stream = _input_queries(syntax, zh, file_input)
         first = next(stream, None)
         if first is None:
@@ -226,7 +241,7 @@ def run_console(project: Path, node: str, commands: list[str] | None, *,
             host, local = sock.getsockname()
             if host != _HOST or sock.getpeername() != (_HOST, port) or client_pid(port, local) != pid:
                 raise Error("E2006", "eNSP · local peer")
-            _run(sock, model, queries, zh)
+            _run(sock, model, queries, zh, report)
     except OSError:
         raise Error("E2006", "eNSP · local console") from None
     return 0

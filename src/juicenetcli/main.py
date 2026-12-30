@@ -12,6 +12,7 @@ from .audit import Journal
 from .check import recovery_demo, run_checks
 from .errors import Error
 from .model import SYNTAX
+from .query_report import LiveReport
 from .session import Session
 from .simulator import FAULTS, Simulator
 from .start import run_demo, start
@@ -170,6 +171,9 @@ def arguments() -> argparse.ArgumentParser:
     ssh.add_argument("-u", "--user")
     ssh.add_argument("--timeout", type=int, default=10)
     ssh.add_argument("--known-hosts", type=Path)
+    for item in (ssh, live):
+        item.add_argument("--json", action="store_true",
+                          help="One JSON object for -c version and IP summary queries. Includes addresses")
     for item in (menu, sim, ssh):
         terminal = item.add_mutually_exclusive_group()
         terminal.add_argument("--basic-terminal", action="store_true",
@@ -245,10 +249,17 @@ def main() -> int:
         parser.error("--command requires --target")
     if commands and args.file:
         parser.error("--command cannot be combined with --file")
+    live_report = None
+    if args.action in ("connect", "ensp-connect") and args.json:
+        if not args.command:
+            parser.error("--json requires --command")
+        live_report = LiveReport("ssh" if args.action == "connect" else "ensp")
     try:
         if commands:
             from .ssh import validate_queries
-            validate_queries(commands, args.target if args.syntax == "native" else args.syntax)
+            validate_queries(commands, args.target if args.syntax == "native" else args.syntax, live_report)
+            if live_report is not None:
+                live_report.connect()
         if (not commands and args.action in ("simulate", "connect", "start", "practice", "ensp-connect")
                 and not getattr(args, "file", None)
                 and hasattr(sys.stdin, "reconfigure") and not is_console(sys.stdin)):
@@ -256,8 +267,9 @@ def main() -> int:
         if args.action == "ensp-connect":
             from .ensp_live import run_console
 
-            return run_console(args.project, args.node, args.command, syntax=args.syntax, lang=lang,
-                               file_input=_regular_file(sys.stdin))
+            status = run_console(args.project, args.node, args.command, syntax=args.syntax, lang=lang,
+                                 file_input=_regular_file(sys.stdin), report=live_report)
+            return live_report.emit() if live_report is not None else status
         if args.action == "ensp-topology":
             from .topology import run_topology
 
@@ -356,32 +368,44 @@ def main() -> int:
                     exc.d.target_model = exc.d.target_model or "UNKNOWN"
                     raise
                 log.register(transport.destination, device.profile.vendor)
+                if live_report is not None:
+                    live_report.identity(device.profile.vendor, device.profile.model, device.profile.os_version)
             session = Session(device, args.syntax, dry_run=args.dry_run, manual=getattr(args, "manual", False),
-                              lang=lang, journal=log,
+                              lang=lang, journal=log, live_report=live_report,
                               strict_queries=bool(commands) or args.file is not None or not is_console(stream))
             session.errors = args.errors
             if commands:
                 for number, command in enumerate(commands, 1):
+                    if live_report is not None:
+                        live_report.query(number)
                     try:
                         result = session.run(command)
                     except Error:
-                        print(f"-c {number}", file=sys.stderr)
+                        if live_report is None:
+                            print(f"-c {number}", file=sys.stderr)
                         raise
-                    if result:
+                    if result and live_report is None:
                         print(result, flush=True)
-                return 0
-            return shell(session, stream, basic=args.basic_terminal,
-                         file_input=_regular_file(stream))
+            else:
+                return shell(session, stream, basic=args.basic_terminal,
+                             file_input=_regular_file(stream))
+        return live_report.emit() if live_report is not None else 0
     except Error as exc:
+        if live_report is not None:
+            return live_report.emit(exc.d.error_code)
         print(exc.d.render(lang, getattr(args, "errors", "standard")), file=sys.stderr)
         return 1
     except (OSError, UnicodeError) as exc:
+        if live_report is not None:
+            return live_report.emit("E1005")
         err = Error("E1005", type(exc).__name__, hints=("检查路径、权限和文件编码",))
         print(err.d.render(lang, getattr(args, "errors", "standard")), file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130
     except Exception as exc:  # noqa: BLE001 - Keep unexpected tracebacks and device data off the terminal.
+        if live_report is not None:
+            return live_report.emit("E9000")
         err = Error("E9000", type(exc).__name__)
         err.d.configuration_state, err.d.rollback_state = "unknown", "unconfirmed"
         print(err.d.render(lang), file=sys.stderr)

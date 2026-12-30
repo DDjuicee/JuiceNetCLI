@@ -16,6 +16,7 @@ from .model import SYNTAX, Context, Intent, Plan, State
 from .output import brief, select_brief, simulated
 from .parser import offers, parse
 from .planner import commands, dependent_routes, diff, plan_change
+from .query_report import LiveReport
 from .views import navigate
 
 MANAGEMENT = (
@@ -38,13 +39,15 @@ def info(plan: Plan, driver: Driver) -> str:
 
 class Session:
     def __init__(self, device: Device, syntax: str = "native", *, dry_run=False, manual=False,
-                 lang="zh", journal: Journal | None = None, strict_queries: bool = False):
+                 lang="zh", journal: Journal | None = None, strict_queries: bool = False,
+                 live_report: LiveReport | None = None):
         self.device = device
         self.profile = device.profile
         self.driver = Driver(self.profile.vendor)
         self.ctx = Context(self.profile.vendor if syntax == "native" else syntax)
         self.lang, self.errors = lang, "standard"
         self.strict_queries = strict_queries
+        self.live_report = live_report
         self.dry_run, self.manual = dry_run or not device.simulation, manual
         self.mode = ("SIM DRY-RUN" if self.dry_run else "SIMULATION") if device.simulation else "SSH READ-ONLY"
         self.id = uuid4().hex
@@ -332,7 +335,8 @@ class Session:
                 label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
         else:
             try:
-                text = self.device.read(key, require_header=True) if selection else self.device.read(key)
+                checked = selection is not None or self.live_report is not None
+                text = self.device.read(key, require_header=True) if checked else self.device.read(key)
                 self.raw = clean(text)
             finally:
                 if (key == "brief" and self.ctx.view == "interface" and
@@ -340,7 +344,7 @@ class Session:
                     self.ctx = Context(self.ctx.syntax, "global")
             output, label = self.raw, self.tr("原生输出，未转换", "native output, untranslated")
             if key == "brief":
-                if (self.strict_queries or selection) and self.device.inventory_warning:
+                if (self.strict_queries or checked) and self.device.inventory_warning:
                     raise Error("E4002", self.device.inventory_warning,
                                 hints=(self.tr("请检查接口摘要的列和完整性",
                                                "Check the interface summary for missing fields"),))
@@ -349,6 +353,9 @@ class Session:
                     label = self.tr("已解析行，缺失字段为 ?，:raw 查看原文", "parsed rows, ? unknown, :raw for original")
                 if self.device.inventory_warning:
                     label += " · " + self.device.inventory_warning
+            if self.live_report is not None:
+                self.live_report.add(self.ctx.syntax, key, self.device.brief_rows, selection)
+                return ""
         if selection:
             output = select_brief(output, selection, self.lang == "zh")
         return f"[{label}] {cmd}\n{output}"

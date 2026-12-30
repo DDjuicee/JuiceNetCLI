@@ -13,6 +13,7 @@ from .errors import Error, clean
 from .model import Context, Intent, Port, Profile, State, Support, Vendor
 from .output import Row, review_inventory
 from .parser import QUERIES, parse, vlan_set
+from .query_report import LiveReport
 
 ALLOWED = frozenset(q for group in QUERIES.values() for q in group.values())
 CONFIG_QUERIES = frozenset(group["config"] for group in QUERIES.values())
@@ -322,15 +323,19 @@ def _same_device(text: str, original: Identity) -> Profile:
     return current
 
 
-def validate_queries(commands: list[str], syntax: Vendor) -> None:
+def validate_queries(commands: list[str], syntax: Vendor, report: LiveReport | None = None) -> None:
     """Check the complete -c sequence locally, before audit setup or an SSH probe."""
     ctx = Context(syntax)
     seen_read = False
     for index, command in enumerate(commands, 1):
+        if report is not None:
+            report.index = index
         try:
             if not re.fullmatch(r"[\t -~]{1,1024}", command):
                 raise Error("E1003")
             intent = parse(command, ctx)
+            if report is not None and (intent.action != "query" or intent.resource not in ("version", "brief")):
+                raise Error("E1003")
             if intent.action == "query" and intent.resource in QUERIES[syntax]:
                 seen_read = True
             elif syntax == "cisco" and intent.resource in ("enable", "disable"):

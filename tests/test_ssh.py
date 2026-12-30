@@ -199,6 +199,31 @@ class SSHTests(unittest.TestCase):
         self.assertEqual(remote.profile.support("brief"), Support.UNKNOWN)
         self.assertEqual(list(remote.snapshot().ports), ["GE0/0/2"])
 
+    def test_vrp_down_prefixes_preserve_physical_reasons_and_keep_read_only_queries_strict(self):
+        device = Remote(LabTransport())
+        session = Session(device, "cisco", strict_queries=True)
+        self.addCleanup(session.journal.close)
+        raw = ("Interface IP Address/Mask Physical Protocol VPN\n"
+               "GE0/0/1 unassigned ^DOWN down --\nGE0/0/2 unassigned !down down LAB")
+        with patch.object(device.transport, "query", return_value=raw):
+            rendered = session.run("show ip interface brief")
+        self.assertIn("^DOWN", rendered)
+        self.assertIn("!down", rendered)
+        self.assertEqual([row.physical for row in device.brief_rows], ["^DOWN", "!down"])
+        self.assertEqual(device.profile.support("brief"), Support.YES)
+        self.assertFalse(device.profile.writable)
+        for bad in ("^up", "!up", "^!down", "!!down", "!down(s)", "down !down"):
+            with self.subTest(bad=bad), patch.object(device.transport, "query",
+                                                      return_value=raw.replace("^DOWN", bad)):
+                with self.assertRaisesRegex(Error, "E4002"):
+                    session.run("show ip interface brief")
+                self.assertEqual(device.profile.support("brief"), Support.UNKNOWN)
+                self.assertFalse(device.profile.writable)
+        for flag in ("^down", "!down"):
+            self.assertFalse(parse_brief(f"Gi0/1 unassigned YES unset {flag} down", "cisco"))
+            self.assertFalse(parse_brief(f"Gi0/1 unassigned YES unset down {flag}", "cisco"))
+            self.assertFalse(parse_brief(f"GE0/0/1 unassigned up {flag}", "huawei"))
+
     def test_vrp_counts_mark_partial_inventory_unknown_and_fail_script_queries(self):
         device = Remote(LabTransport())
         session = Session(device, "cisco")

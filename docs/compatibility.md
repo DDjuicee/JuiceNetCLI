@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.40.0 兼容性矩阵
+# JuiceNetCLI 0.40.1 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -61,5 +61,6 @@
 
 - Cisco 官方 [VLAN Trunks](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst3650/software/release/16-8/configuration_guide/vlan/b_168_vlan_3650_cg/b_168_vlan_3650_cg_chapter_010.html) 和 [Catalyst 9200 配置指南](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9200/software/release/17-5/configuration_guide/vlan/b_175_vlan_9200_cg.pdf) 用于核对 Trunk 列表语法、默认值及增删行为。
 - 华为官方 [AP 与 AC 网络排查](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_wlan/cn/content/wlan/11_edesk_ap_online_fail/edesk_ap_online_fail_edesk003.html)、[交换机 Trunk 示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_s/en/content/s/44_edesk_l3_multicast_Pixelation_occurs_edesk002.html) 和 [静态路由示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_access/cn/content/access/07_one-Way_audio_during_communication/trouble_51232.html) 等公开资料供参考。不同设备系列命令拼写和提交行为可能不同，引用示例不能替代型号验收。
+- VRP 的 Physical 列支持 `^down` 和 `!down`。已用合成的普通与分页回显核对状态总数、独立清单及丢失接口名的行。模拟传输测试确认只读查询能保留标记，未在设备上复现这些状态。
 - 真实回显解析用合成数据做回归测试。SSH 仅声明实际观察到的查询能力，接口清单来自 IP 摘要，可能缺少二层接口。
 - 启用 --trunk 后端口 2 的初始集合固定为 {10,20,30}。普通模拟器从 Access 切换 Trunk 时，Cisco 模型默认全部放行，华为模型默认仅 VLAN 1。直接输入 all 仍受 VLAN 存在检查约束。

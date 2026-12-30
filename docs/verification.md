@@ -104,6 +104,7 @@
 | [v0.37.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.37.0) | 一条命令核对华为 eNSP 控制台文件与独立清单 | [ab53204](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52706806786) |
 | [v0.38.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.38.0) | 定位独立清单中的字段、项目与 JSON 语法错误 | [4363b43](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52716284020) |
 | [v0.39.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.39.0) | 从菜单 15 核对华为 eNSP 实验文件 | [d81167e](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52718464607) |
+| [v0.40.0](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.40.0) | 离线检查 eNSP 工程节点与有线连接 | [2fc3f84](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52735940674) |
 
 ### v0.27.1　批量故障和检查点复用
 
@@ -114,6 +115,12 @@
 批量故障覆盖 512 个不同组合，即 128 个失败位置、两种语法和两种目标。创建与删除分别注入故障，之后在同一会话继续修改并恢复检查点，共完成 5,686 次故障后的恢复。
 
 测试结束时仍被引用的旧会话数为 0。单进程循环中监测到的子进程启动与网络连接事件均为 0。该观察限于本次 Python 进程和模拟数据，不能证明本机 UAC 行为或真实设备兼容性。
+
+### v0.40.0　离线工程检查和历史恢复
+
+[本次发布](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52735940674) 的 11 项检查全部通过。Windows 四组各通过 492 项，Ubuntu 四组各通过 484 项并跳过 8 项 Windows 专用检查。[合集恢复](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52735940674/job/163218460722) 核对了 108 个标签和 10,760 个归档文件。[Windows 恢复测试](https://github.com/DDjuicee/JuiceNetCLI/actions/runs/52735940674/job/163218460753) 验证了历史选择器和菜单 15。
+
+另用 1,500 个合成工程和 9,000 个各带一个错误的变体检查端口计数、重复占用、未知节点和格式问题，均得到预期结果。这组测试只检查保存的文件结构。
 
 ### v0.39.0　从 Windows 菜单核对合成控制台记录
 

@@ -61,7 +61,8 @@ def _count_error(counts: list[tuple[int, str]], rows: list[Row], header_seen: bo
     if not header_seen:
         return CaptureError("missing_header", counts[0][0])
     for (field, status), (number, expected) in declared.items():
-        actual = sum(getattr(row, field).lower().lstrip("*").startswith(status) for row in rows)
+        # Count validated DOWN variants together, keeping the original marker for comparison.
+        actual = sum(getattr(row, field).lower().lstrip("*^!").startswith(status) for row in rows)
         if actual != expected:
             return CaptureError("status_count_mismatch", number)
     return None
@@ -94,6 +95,14 @@ def valid_row(row: Row, vendor: Vendor) -> bool:
     return invalid_row_field(row, vendor) is None
 
 
+def _physical_status(value: str, vendor: Vendor) -> bool:
+    if _STATUS.fullmatch(value):
+        return True
+    if vendor == "huawei":
+        return value.lower() in ("^down", "!down")
+    return vendor == "cisco" and value.casefold() == "administratively down"
+
+
 def invalid_row_field(row: Row, vendor: Vendor) -> str | None:
     """Share field rules between capture acceptance and reference diagnostics."""
     if not _PORT.fullmatch(row.name):
@@ -103,8 +112,7 @@ def invalid_row_field(row: Row, vendor: Vendor) -> str | None:
             IPv4Interface(row.address)
         except ValueError:
             return "address"
-    if not (_STATUS.fullmatch(row.physical) or
-            (vendor == "cisco" and row.physical.casefold() == "administratively down")):
+    if not _physical_status(row.physical, vendor):
         return "physical"
     if not _STATUS.fullmatch(row.protocol):
         return "protocol"
@@ -113,11 +121,11 @@ def invalid_row_field(row: Row, vendor: Vendor) -> str | None:
     return None
 
 
-def _missing_name(cols: list[str]) -> bool:
+def _missing_name(cols: list[str], vendor: Vendor) -> bool:
     """An address followed by status columns is data, even before the first header."""
     if len(cols) < 2 or not _ADDRESS_FIELD.fullmatch(cols[0]):
         return False
-    return cols[1].casefold() in ("yes", "no") or bool(_STATUS.fullmatch(cols[1]))
+    return cols[1].casefold() in ("yes", "no") or _physical_status(cols[1], vendor)
 
 
 def _looks_like_header(cols: list[str]) -> bool:
@@ -201,7 +209,7 @@ def review_inventory(raw: str, vendor: Vendor, *, page_breaks: list[int] | None 
             continue
         if not _PORT.fullmatch(cols[0]):
             # Allow introductory text before the table, never silently drop a broken continuation.
-            if (header_seen or rows or _BROKEN_PORT.fullmatch(cols[0]) or _missing_name(cols)
+            if (header_seen or rows or _BROKEN_PORT.fullmatch(cols[0]) or _missing_name(cols, vendor)
                     or (len(cols) >= 2 and _ADDRESS_FIELD.fullmatch(cols[1]))):
                 rejected.append(number)
             continue

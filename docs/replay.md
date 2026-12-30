@@ -138,6 +138,8 @@ GE0/0/2      unassigned         up         down
 
 上例有两个物理状态为 UP 的接口，协议状态为 UP 的只有一个。统计时 `up(s)` 归入 UP，`*down` 归入 DOWN。清单比对仍检查标记原文。表头和四项统计均可识别、各项数量一致时，JSON 包含 `status_counts_checked: true`。无统计行时省略该字段。
 
+[华为 IP 接口摘要示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_security/en/content/security/29_edesk_net_server_access_intarnet_server_failed_V5R1/edesk_net_server_access_intarnet_server_failed_edesk007.html)还列出了 `^down`（备用）和 `!down`（FIB 过载）的图例。程序在华为 Physical 列接受这两个完整标记，按 DOWN 核对数量。假设回显是 `^down`，清单里写的却是 `down` 或 `!down`，数量可以一致，字段核对仍会返回 E6001 并指出 `physical`。请保留原有大小写和前缀。这两种前缀不能加在 UP 前，也不能用在 Protocol 列。
+
 如果只复制了上例的第一条接口，`interfaces` 为 1、`skipped` 为 0，但报告会在 `brief` 阶段以 E4002 停止。此时 `reason` 为 `status_count_mismatch`，`line` 指向第一个不符的统计行。统计缺项、重复、数值无效分别对应 `incomplete_status_counts`、`duplicate_status_count`、`invalid_status_count`。先处理表内存在的残行，再检查统计。请重新采集并核对范围，保留原始异常。
 
 一条接口记录被另一条同状态的记录替换时，四项计数可能仍然一致。请继续提供独立的 `--expect-file`。只读 SSH 查询遇到统计问题时，交互模式显示可解析的行并标记清单 UNKNOWN，脚本模式返回错误。

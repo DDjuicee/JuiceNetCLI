@@ -157,6 +157,48 @@ class EnspChecks(unittest.TestCase):
         self.assertIn("清单第 1 项 · 第 2 页 · 摘要第 12 行", output)
         self.assertIn("address", output)
 
+    def test_vrp_physical_down_reasons_are_checked_and_compared_verbatim_on_both_layouts(self):
+        original = self.brief.read_text("utf8")
+        ref = json.loads(self.expect.read_text("utf8"))
+        for flag, legend in (("^down", "standby"), ("!down", "FIB overload down")):
+            with self.subTest(flag=flag):
+                body = original.replace("*down: administratively down", f"{flag}: {legend}")
+                body = body.replace("*down", flag)
+                self.brief.write_text(body, encoding="utf8")
+                self.paged.write_text(body.replace("Vlanif10", "---- More ----\nVlanif10"), encoding="utf8")
+                ref["interfaces"][0]["physical"] = flag
+                self.expect.write_text(json.dumps(ref), encoding="utf8")
+                for args, pages in (([], None), (["--paged-brief"], 2)):
+                    report = json.loads(self.cli("--json", *args))
+                    self.assertTrue(report["ok"] and report["status_counts_checked"])
+                    self.assertTrue(report["comparison"]["ok"])
+                    self.assertEqual((report["interfaces"], report["skipped"]), (2, 0))
+                    self.assertEqual(report.get("pages"), pages)
+                ref["interfaces"][0]["physical"] = "down"
+                self.expect.write_text(json.dumps(ref), encoding="utf8")
+                mismatch = json.loads(self.cli("--paged-brief", "--json", status=1))
+                self.assertEqual(mismatch["error_code"], "E6001")
+                self.assertEqual(mismatch["comparison"]["differences"], [
+                    {"expected_index": 1, "observed_index": 2, "fields": ["physical"],
+                     "observed_line": 12, "observed_page": 2}
+                ])
+                self.brief.write_text(body.replace("DOWN in Physical is 1", "DOWN in Physical is 0"),
+                                      encoding="utf8")
+                error = json.loads(self.cli("--json", status=1))
+                self.assertEqual((error["reason"], error["line"]), ("status_count_mismatch", 5))
+
+    def test_vrp_down_prefixes_cannot_qualify_up_or_the_protocol_column(self):
+        ref = json.loads(self.expect.read_text("utf8"))
+        row = ref["interfaces"][0].copy()
+        for field, value in (("physical", "^up"), ("physical", "!UP"), ("physical", "*!down"),
+                             ("physical", "!down(s)"), ("protocol", "^down"), ("protocol", "!down")):
+            with self.subTest(field=field, value=value):
+                ref["interfaces"][0] = {**row, field: value}
+                self.expect.write_text(json.dumps(ref), encoding="utf8")
+                result = json.loads(self.cli("--json", status=1))
+                self.assertEqual((result["stage"], result["error_code"]), ("expect", "E1003"))
+                self.assertEqual(result["reference_error"]["field"], field)
+
     def test_control_boundaries_and_counter_conflicts_are_explained_without_raw_values(self):
         raw = self.brief.read_text("utf8")
         self.brief.write_text(raw.replace("EXAMPLE-SW", "private-value"), encoding="utf8")

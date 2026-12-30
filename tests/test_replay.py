@@ -541,6 +541,13 @@ class ReplayTests(unittest.TestCase):
                 report = self.check("huawei", brief=self.path, error="E4002")
                 self.assertEqual((report["reason"], report["line"]), ("status_count_mismatch", index + 1))
 
+    def test_vrp_down_prefixes_do_not_hide_missing_names_in_headerless_input(self):
+        for flag in ("^down", "!down", "^DOWN", "!Down"):
+            with self.subTest(flag=flag):
+                self.path.write_text(f"unassigned {flag} down\nVlanif7 unassigned up up\n", encoding="utf8")
+                result = self.check("huawei", brief=self.path, error="E4002")
+                self.assertEqual((result["interfaces"], result["rejected_lines"]), (1, [1]))
+
     def test_vrp_first_page_counts_describe_the_whole_capture(self):
         body = (SAMPLES / "huawei-paged.txt").read_text("utf8")
         prefix = "*down: administratively down\n(s): spoofing\n" + VRP_COUNTS + "\n"

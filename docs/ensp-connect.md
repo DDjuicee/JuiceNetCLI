@@ -82,6 +82,17 @@ jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "sh ip int br" --json --
 
 使用与该节点对应的[独立清单](../README.md#实时核对独立清单)。程序先对照型号、系统版本和清单指定的软件数字，再对照每一条接口记录。仍然只发版本和 IP 摘要两条查询。即使加了 `| inc down`，其他接口也要符合记录才能通过。差异报告中的序号按筛选前的完整表计算。
 
+## 按接口名精确查看一条 IP 摘要
+
+假设表中列出了 `Vlanif10`，可用任一写法。
+
+```text
+sh ip int Vlan10 br
+dis ip int Vlanif 10
+```
+
+本机只从 `display ip interface brief` 提取一行。接口名和编号不会发送给节点。显示范围限 IP 摘要，不提供详细 IP 统计。未找到唯一记录会返回 E4002。接口名不会进入方向键历史。查询后用 `:changes` 时仍然比较整张表。
+
 ## 比较前后两次查询
 
 在 `eNSP>` 输入第一条查询，需要对比时再输入第二条，最后输入 `:changes`。

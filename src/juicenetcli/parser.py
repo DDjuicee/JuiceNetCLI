@@ -61,6 +61,11 @@ def console_offers(prefix: str, syntax: Vendor | None) -> list[str]:
         return ["<cr>"]
     words = base.split()
     fragment = words.pop() if words and not base[-1].isspace() else ""
+    if len(words) >= 4:
+        if not fragment and console_ip_port(base, syntax):
+            return ["<cr>"]
+        if "brief".startswith(fragment) and console_ip_port(" ".join(words) + " brief", syntax):
+            return ["brief"]
     offers = set()
     if base.lstrip().startswith(":changes "):
         return [":changes clear"] if ":changes clear".startswith(base.lstrip()) else []
@@ -85,6 +90,28 @@ def console_offers(prefix: str, syntax: Vendor | None) -> list[str]:
     return sorted(offers)
 
 
+def console_ip_port(line: str, syntax: Vendor | None) -> tuple[Vendor, str] | None:
+    """Recognize one interface view locally, under the live console's minimum spellings."""
+    if "|" in line or not re.fullmatch(r"[\t -~]{1,1024}", line):
+        return None
+    words = line.lower().split()
+    if len(words) < 4:
+        return None
+    vendor: Vendor = "cisco" if words[0].startswith("sh") else "huawei"
+    if syntax and vendor != syntax:
+        return None
+    minimum = _console_minimum(vendor, "brief")
+    if any(not words[i].startswith(minimum[i]) for i in range(3)):
+        return None
+    try:
+        op = parse(line, Context(vendor))
+    except Error:
+        return None
+    if op.resource == "brief" and op.prop == "port":
+        return vendor, op.extensions[0][1]
+    return None
+
+
 def parse_console_query(line: str, *, allow_short: bool = False) -> tuple[Vendor, str] | None:
     """Accept two ASCII user-view queries. Only the live console opts into short forms."""
     if "|" in line or not re.fullmatch(r"[\t -~]{1,1024}", line):
@@ -95,7 +122,7 @@ def parse_console_query(line: str, *, allow_short: bool = False) -> tuple[Vendor
         intent = parse(line, Context(syntax))
     except Error:
         return None
-    if intent.action != "query" or intent.resource not in ("version", "brief"):
+    if intent.action != "query" or intent.resource not in ("version", "brief") or intent.extensions:
         return None
     full = QUERIES[syntax][intent.resource]
     if command != full:
@@ -178,6 +205,8 @@ def grammar(vendor: str) -> list[Rule]:
             rules.append(Rule(priv if c else views, phrase + " brief", "query.vlan_brief"))
         if key == "config":
             rules.append(Rule(views, phrase + " interface", "query.config", "port"))
+        if key == "brief":
+            rules.append(Rule(views, phrase.removesuffix(" brief"), "query.ip_port", "port"))
     if c:
         # Reuse only the known read intents. No general "do <command>" passthrough.
         rules.extend([replace(rule, views=config, phrase="do " + rule.phrase)
@@ -194,7 +223,7 @@ DANGER = {"reload", "reboot", "format", "erase", "delete", "reset", "install", "
 
 
 def _filterable(op: Intent) -> bool:
-    return op.action == "query" and (op.resource == "brief" or
+    return op.action == "query" and not op.extensions and (op.resource == "brief" or
                                      (op.resource, op.prop) in (("ports", "status"), ("vlans", "brief")))
 
 
@@ -218,6 +247,17 @@ def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> lis
             continue
         words = rule.phrase.split()
         if not all(w.startswith(t) for w, t in zip(words, tokens)):
+            continue
+        if rule.key == "query.ip_port" and len(tokens) > len(words) + 1:
+            args = tokens[len(words):-1]
+            if ctx.syntax == "cisco" and interface_key(" ".join(args)) and "brief".startswith(tokens[-1]):
+                results.add("brief")
+            elif not tokens[-1]:
+                try:
+                    _intent(ctx, rule, " ".join(args))
+                except ValueError:
+                    continue
+                results.add("<cr>")
             continue
         if len(tokens) <= len(words):
             results.add(words[len(tokens)-1])
@@ -405,6 +445,15 @@ def _intent(ctx: Context, rule: Rule, value: str) -> Intent:
     parts = value.split()
     if key == "query.status":
         return Intent("query", "ports", prop="status")
+    if key == "query.ip_port":
+        if c:
+            if len(parts) < 2 or not "brief".startswith(parts[-1].lower()):
+                raise ValueError("interface <type><number> brief")
+            parts.pop()
+        name = " ".join(parts)
+        if not name.isascii() or not interface_key(name):
+            raise ValueError("interface <type><number>")
+        return Intent("query", "brief", prop="port", extensions=(("interface", "".join(parts)),))
     if key == "query.vlan_brief":
         return Intent("query", "vlans", prop="brief")
     if key == "query.vlans" and value:

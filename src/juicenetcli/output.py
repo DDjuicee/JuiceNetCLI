@@ -422,7 +422,10 @@ def _display_table(cells: list[list[str]], selection: tuple[str, str] | None, zh
         indices = matching_indices(lines[1:], selection)
         lines = [lines[0], *(lines[i + 1] for i in indices)]
         cells = [cells[0], *(cells[i + 1] for i in indices)]
-        label = "本地筛选" if zh else "local filter"
+        if selection[0] == "interface":
+            label = "单接口 · 仅 IP 摘要" if zh else "one interface · IP summary only"
+        else:
+            label = "本地筛选" if zh else "local filter"
         prefix = [f"[{label} · {selection[0]} · {len(indices)}/{total}]"]
     columns = _terminal_columns()
     if columns is not None and any(_columns(line) >= columns for line in lines):
@@ -433,7 +436,20 @@ def _display_table(cells: list[list[str]], selection: tuple[str, str] | None, zh
 def matching_indices(lines: Sequence[str], selection: tuple[str, str]) -> list[int]:
     """Both text and JSON match the operator's rendered rows, excluding the heading."""
     action, needle = selection
+    if action == "interface":
+        key = interface_key(needle)
+        matches = [i for i, line in enumerate(lines)
+                   if line.strip() and interface_key(line.split(maxsplit=1)[0]) == key]
+        if key is None or len(matches) != 1:
+            raise Error("E4002", "IP interface · missing or ambiguous")
+        return matches
     return [i for i, line in enumerate(lines) if (needle in " ".join(line.split())) == (action == "include")]
+
+
+def single_ip_raw(text: str, selection: tuple[str, str]) -> str:
+    """Only a uniquely selected native line can reach :raw after an exact IP query."""
+    lines = text.splitlines()
+    return lines[matching_indices(lines, selection)[0]]
 
 
 def interface_view(filtered: str, vendor: Vendor, syntax: Vendor) -> str | None:

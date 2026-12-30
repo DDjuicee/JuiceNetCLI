@@ -139,6 +139,69 @@ class LiveConsoleTests(unittest.TestCase):
             self.assertIn("E1003", text)
             self.assertNotIn("Protocol", text)
 
+    def test_single_ip_interface_is_local_exact_and_uses_only_the_two_known_reads(self):
+        for command, syntax in (("sh ip int Vlan10 br", "cisco"), ("show ip interface Vlan 10 brief", "cisco"),
+                                ("dis ip int Vlanif10", "huawei"), ("display ip interface Vlanif 10", "huawei")):
+            with self.subTest(command=command):
+                peer = Peer(initial=PROMPT, fragment=True)
+                output = self.cli(command, peer=peer, extra=("--syntax", syntax))
+                self.assertEqual(peer.sent, [VERSION, BRIEF])
+                self.assertIn("Vlanif10", output)
+                self.assertIn("单接口", output)
+                self.assertIn("192.0.2.10", output)
+                self.assertNotIn("NULL0", output)
+                self.assertIsNone(parse_console_query(command, allow_short=True))
+                self.assertIsNone(parse_console_query(command))
+
+    def test_single_ip_interface_compares_and_remembers_unselected_rows(self):
+        peer = Peer(initial=PROMPT)
+        out = self.cli(peer=peer, tty=True, stdin=(
+            "sh ip int Vlan10 br\ndis ip int NULL0\n:changes\n:exit\n"))
+        self.assertIn("筛选前] 2 → 2", out)
+        self.assertIn("新增 0 · 消失 0 · 变化 0", out)
+        self.assertEqual(peer.sent, [VERSION, BRIEF, BRIEF])
+        peer = Peer(initial=PROMPT)
+        doc = json.loads(self.cli("sh ip int NULL0 b", "dis ip int Vlanif 10",
+                                  extra=self.expected_file(), peer=peer))
+        self.assertEqual(peer.sent, [VERSION, BRIEF, BRIEF])
+        for result, name in zip(doc["results"], ("NULL0", "Vlanif10"), strict=True):
+            self.assertEqual(result["total"], 2)
+            self.assertEqual(result["filter"], "interface")
+            self.assertEqual([r["name"] for r in result["interfaces"]], [name])
+        changed = reply("brief").replace(b"192.0.2.10", b"192.0.2.11")
+        out = self.cli("sh ip int NULL0 br", status=1, extra=self.expected_file(),
+                       peer=Peer(initial=PROMPT, brief=changed))
+        self.assertEqual(json.loads(out)["error"]["code"], "E6001")
+        self.assertNotIn("192.0.2", out)
+
+    def test_single_ip_interface_errors_hide_table_and_prevalidate_input(self):
+        for bad in ("sh ip int Vlan10", "dis ip int Vlanif 10 brief", "sh ip int Vlan1 br | inc up",
+                    "dis ip int Gi1/0/1;save", "sh i int Vlan10 br", "sh ip in Vlan10 br",
+                    "d ip int Vlanif10", "sh ip int vlan １０ br", "dis ip int a/0", "sh ip int 10 b",
+                    "sh ip int Vlan 10 b extra", "sh ip int Vlanif1 br\nsh ver", "dis ip int 10"):
+            with self.subTest(bad=bad):
+                out = self.cli("sh ver", bad, status=1, open_peer=False)
+                self.assertIn("E1003", out)
+        self.assertIn("E1003", self.cli("dis ip int NULL0", extra=("--syntax", "cisco"), status=1, open_peer=False))
+        for options in ((), ("--json",), ("--verify-only", *self.expected_file()[1:])):
+            peer = Peer(initial=PROMPT)
+            output = self.cli("sh ip int Vlan1 br", status=1, peer=peer, extra=options)
+            self.assertIn("E4002", output)
+            self.assertNotIn("Vlanif10", output)
+            self.assertNotIn("192.0.2", output)
+            self.assertEqual(peer.sent, [VERSION, BRIEF])
+
+    def test_single_ip_interface_hints_do_not_require_a_connection(self):
+        from juicenetcli.parser import console_offers
+        for prefix, answer in (("sh ip int Vlan10 ", "brief"), ("sh ip int Vlan 10 b", "brief"),
+                               ("sh ip int Gi0/1 br ", "<cr>"), ("dis ip int Vlanif 10 ", "<cr>")):
+            self.assertEqual(console_offers(prefix, None), [answer])
+        for bad in ("sh i int Vlan1 ", "sh ip int Vlan1 br | ", "dis ip int Vlanif1 | ", "sh ip int GE1/ "):
+            self.assertFalse(console_offers(bad, None))
+        out = self.cli(tty=True, stdin="sh ip int Vlan10 ?\ndis ip int Vlanif10 ?\n:exit\n", open_peer=False)
+        self.assertIn("brief", out)
+        self.assertIn("<cr>", out)
+
     def test_specific_port_status_queries_remain_outside_the_live_console(self):
         for query in ("sh int Gi0/0/7", "display interface GigabitEthernet 0/0/7"):
             with self.subTest(query=query):

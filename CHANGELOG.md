@@ -1,5 +1,11 @@
 # JuiceNetCLI 变更记录
 
+## 0.67.0 · 用熟悉的语法精确查询一条 IP 接口记录
+
+- 在本机 eNSP、SSH 或模拟器中用 `show ip interface Vlan10 brief` 或 `display ip interface Vlanif 10` 查看一条 IP 摘要，编号精确匹配，支持受限接口别名。
+- 设备仍只收到完整 IP 摘要查询。先校验整表，再选择一个接口，不存在或不唯一时停止。SSH 与模拟器的 `:raw` 只保留所选数据行。
+- JSON 中 `filter` 为 `interface`。独立清单核对和 `:changes` 始终使用整张表。本机 eNSP 不发送用户提供的接口名。
+
 ## 0.66.0 · 双向 VLAN 摘要和整行筛选
 
 - SSH 使用 `enable` 后的 `show vlan brief` 或 `display vlan brief` 显示已核验的 VLAN 成员摘要。保留 `show vlan`、`display vlan` 的原生表格。

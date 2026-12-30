@@ -15,7 +15,7 @@ from .errors import Error, clean
 from .interface_changes import InterfaceChanges
 from .model import Vendor
 from .output import brief, display_brief, review_inventory
-from .parser import QUERIES, console_offers, parse_console_query, split_brief_filter
+from .parser import QUERIES, console_ip_port, console_offers, parse_console_query, split_brief_filter
 from .query_report import LiveReport
 from .ssh import checked_output, identify
 from .terminal import is_console, windows_line
@@ -174,6 +174,8 @@ def _run(sock: socket.socket, model: str, queries, zh: bool, report: LiveReport 
 def _query(line: str, syntax: Vendor | None) -> tuple[Vendor, str, tuple[str, str] | None]:
     base, selection = split_brief_filter(line)
     query = parse_console_query(base, allow_short=True)
+    if not query and not selection and (scoped := console_ip_port(base, syntax)):
+        return scoped[0], "brief", ("interface", scoped[1])
     if not query or (syntax is not None and query[0] != syntax) or (selection and query[1] != "brief"):
         raise Error("E1003", "eNSP · show/display version | show/display ip interface brief")
     return *query, selection
@@ -225,6 +227,10 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool, changes: I
                 verb = "sh" if vendor == "cisco" else "dis"
                 print(f'{QUERIES[vendor]["version"]} ({verb} ver)')
                 print(f'{QUERIES[vendor]["brief"]} ({verb} ip int br)')
+                if vendor == "cisco":
+                    print("show ip interface <type><number> brief")
+                else:
+                    print("display ip interface <type><number>")
             print("接口摘要本地筛选" if zh else "Local interface filter", " | include down  /  | exclude unassigned")
             print(":changes 比较最近两次完整摘要 · :changes clear 清除记录" if zh else
                   ":changes compares the last two full summaries. :changes clear forgets both.")

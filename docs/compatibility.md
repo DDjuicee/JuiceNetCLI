@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.66.0 兼容性矩阵
+# JuiceNetCLI 0.67.0 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -38,6 +38,8 @@
 | 不存在的接口 | 不存在的接口 | inventory lookup | L5 / 禁止 | 完整清单确认不存在 | 拒绝通过 | 未测 | 不完整清单返回 UNKNOWN |
 
 ## 证据和限制
+
+- `show ip interface <接口> brief` 与 `display ip interface <接口>` 仅显示 IP 摘要。没有详细 IP 统计。不能同时追加管道筛选。SSH 与 eNSP 的命令白名单保持不变。
 
 - `show vlan brief` 和 `display vlan brief` 是本地摘要视图。前者需要 Cisco 特权视图或在配置视图使用 `do`。保留名称和状态的来源，不补充设备没有提供的值。
 

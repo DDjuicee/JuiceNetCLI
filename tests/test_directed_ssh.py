@@ -1796,6 +1796,72 @@ class DirectedSSHTests(unittest.TestCase):
             self.assertIn("GigabitEthernet", session.run(":raw"))
             self.assertEqual(before, session.device.snapshot())
 
+    def test_single_ip_interface_scopes_raw_and_checks_every_record(self):
+        for target, command, port, other in (
+            ("huawei", "sh ip int Gi0/0/1 br", "GE0/0/1", "Vlanif10"),
+            ("cisco", "dis ip int GE 0/1", "GigabitEthernet0/1", "Vlan10"),
+        ):
+            with self.subTest(target=target):
+                wire, out, err = self.cli(target, command + "\n:raw\n")
+                self.assertEqual(wire, [QUERIES[target]["version"], QUERIES[target]["brief"]])
+                self.assertEqual(out.count(port), 2)
+                self.assertNotIn(other, out + err)
+                self.assertNotIn("EXAMPLE-VPN", out + err)
+                wire, out, err = self.batch(target, command, options=("--json",))
+                result = json.loads(out)["results"][0]
+                self.assertEqual((result["total"], result["filter"]), (2, "interface"))
+                self.assertEqual([r["name"] for r in result["interfaces"]], [port])
+                data = sample(target, "brief")
+                for table in (data.replace(other, "GE9/0/"), data + "\n" + data.splitlines()[-1],
+                              "\n".join(data.splitlines()[1:]), data.replace(port, port + "0")):
+                    wire, out, err = self.batch(target, command, replies={2: table}, status=1)
+                    self.assertEqual(len(wire), 2)
+                    self.assertFalse(out)
+                    self.assertIn("E4002", err)
+
+    def test_single_ip_interface_never_reuses_raw_and_does_not_select_by_substring(self):
+        for target, syntax, command, missing in (
+            ("huawei", "cisco", "sh ip int Vlan10 br", "sh ip int Vlan1 br"),
+            ("cisco", "huawei", "dis ip int Vlanif10", "dis ip int Vlanif1"),
+        ):
+            transport = DirectedTransport(target)
+            s = Session(Remote(transport, target=target), syntax)
+            self.addCleanup(s.journal.close)
+            self.assertIn("单接口", s.run(command))
+            self.assertIn("Vlan", s.run(":raw"))
+            with self.assertRaisesRegex(Error, "E4002"):
+                s.run(missing)
+            self.assertEqual(s.run(":raw"), "∅")
+            self.assertEqual(transport.commands, [QUERIES[target]["version"], *[QUERIES[target]["brief"]] * 2])
+            for bad in (command + " | inc up", command + " extra", command + ";save"):
+                wire, out, err = self.batch(target, bad, status=1)
+                self.assertFalse(wire or out)
+                self.assertIn("-c 1", err)
+
+    def test_single_ip_interface_local_config_views_and_simulation(self):
+        for target, syntax, before, command, name in (
+            ("huawei", "cisco", ("enable", "conf t"), "do sh ip int Gi0/0/1 br", "GigabitEthernet0/0/1"),
+            ("cisco", "huawei", ("sys",), "dis ip int GE0/1", "GigabitEthernet0/1"),
+        ):
+            wire, out, err = self.cli(target, "\n".join((*before, command, "")))
+            self.assertEqual(len(wire), 2)
+            self.assertIn("单接口", out)
+            self.assertNotIn("Vlan", out + err)
+            s = Session(Simulator(target), syntax)
+            self.addCleanup(s.journal.close)
+            for line in before:
+                s.run(line)
+            state = s.device.snapshot()
+            self.assertEqual(s.complete(command + " "), ["<cr>"])
+            if syntax == "cisco":
+                self.assertEqual(s.complete("do sh ip int Gi 0/0/1 b"), ["brief"])
+            view = s.run(command)
+            self.assertIn("SIM", view)
+            self.assertIn(name, view)
+            self.assertIn(name, s.run(":raw"))
+            self.assertNotIn(name[:-1] + "2", s.run(":raw"))
+            self.assertEqual(s.device.snapshot(), state)
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

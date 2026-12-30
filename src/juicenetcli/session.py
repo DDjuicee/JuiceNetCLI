@@ -23,6 +23,7 @@ from .output import (
     simulated_overview,
     simulated_rows,
     simulated_vlans,
+    single_ip_raw,
 )
 from .parser import interface_key, offers, parse
 from .planner import commands, dependent_routes, diff, plan_change
@@ -474,6 +475,7 @@ class Session:
 
     def query(self, key: str, selection: tuple[str, str] | None = None, *, interface: str = "") -> str:
         cmd = self.driver.query(key)
+        scoped = selection if key == "brief" and selection and selection[0] == "interface" else None
         self.raw = ""
         if key == "config":
             self.ssh_preview = ""
@@ -487,7 +489,7 @@ class Session:
                 from .ssh import filtered_interface
                 self.raw = output = filtered_interface(native, interface)
             else:
-                self.raw = native
+                self.raw = single_ip_raw(native, scoped) if scoped else native
                 if key == "brief":
                     rows = simulated_rows(state)
                     output = display_brief(rows, self.ctx.syntax, selection, self.lang == "zh")
@@ -502,7 +504,7 @@ class Session:
                     text = self.device.read(key, interface=interface)
                 else:
                     text = self.device.read(key, require_header=True) if checked else self.device.read(key)
-                self.raw = clean(text)
+                self.raw = "" if scoped else clean(text)
             finally:
                 if key == "brief" and self.live_report is None:
                     if self.device.checked_brief:
@@ -520,6 +522,8 @@ class Session:
                                                "Check the interface summary for missing fields"),))
                 if self.device.brief_rows and self.live_report is None:
                     output = display_brief(self.device.brief_rows, self.ctx.syntax, selection, self.lang == "zh")
+                    if scoped:
+                        self.raw = single_ip_raw(clean(text), scoped)
                     label = self.tr("已解析行，缺失字段为 ?，:raw 查看原文", "parsed rows, ? unknown, :raw for original")
                 if self.device.inventory_warning:
                     label += " · " + self.device.inventory_warning

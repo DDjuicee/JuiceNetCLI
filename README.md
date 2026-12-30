@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.66.0 · Python 3.11+
+DDjuice · JuiceNet · 0.67.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.66.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.66.0/JuiceNetCLI-v0.66.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.67.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.67.0/JuiceNetCLI-v0.67.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -36,7 +36,7 @@ SSH 依次询问主机、账号、端口和 `known_hosts` 文件。请预先核�
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。`jncli start` 直接进入离线菜单。启动菜单的输入或输出重定向时也只提供离线工具。
 
-**当前范围**　0.66.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.67.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -66,30 +66,30 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.66.0)下载 `juicenetcli-0.66.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.67.0)下载 `juicenetcli-0.67.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.66.0
-.\.venv-0.66.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.66.0-py3-none-any.whl
-.\.venv-0.66.0\Scripts\jncli.exe --version
-.\.venv-0.66.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.66.0\Scripts\jncli.exe open
+python -m venv .venv-0.67.0
+.\.venv-0.67.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.67.0-py3-none-any.whl
+.\.venv-0.67.0\Scripts\jncli.exe --version
+.\.venv-0.67.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.67.0\Scripts\jncli.exe open
 # 只使用离线工具时，上一行改用下面的命令
-# .\.venv-0.66.0\Scripts\jncli.exe start
+# .\.venv-0.67.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.66.0
-.venv-0.66.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.66.0-py3-none-any.whl
-.venv-0.66.0/bin/jncli --version
-.venv-0.66.0/bin/jncli doctor --require-metadata
-.venv-0.66.0/bin/jncli open
+python3 -m venv .venv-0.67.0
+.venv-0.67.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.67.0-py3-none-any.whl
+.venv-0.67.0/bin/jncli --version
+.venv-0.67.0/bin/jncli doctor --require-metadata
+.venv-0.67.0/bin/jncli open
 # 只使用离线工具时，上一行改用下面的命令
-# .venv-0.66.0/bin/jncli start
+# .venv-0.67.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `open` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -618,6 +618,19 @@ jncli connect ios.example.net -u operator --target cisco -c "dis ver" -c "dis ip
 在 Cisco 语法下查询配置时，写 `-c enable -c "show running-config"`。`enable` 和 `disable` 仅改变本地视图，不能改变设备权限。整批命令必须至少包含一个查询。无效输入会在连接前报告序号。设备拒绝、分页或接口摘要不完整时返回非零退出码，不继续后面的查询。已输出的结果仅代表相应查询。
 
 本机 eNSP 交互终端可用 `sh ip int ?` 加回车查看下一词。Windows 控制台还能用 Tab 补全、上下键调回无筛选查询。[查看操作示例](docs/ensp-connect.md#在控制台补全命令)。
+
+### 精确查询一个接口的 IP 摘要
+
+```sh
+jncli connect vrp.example.net -u operator --target huawei -c "sh ip int Vlan10 br"
+jncli connect ios.example.net -u operator --target cisco -c "dis ip int Vlanif 10"
+```
+
+在[本机 eNSP 终端](docs/ensp-connect.md)也可直接输入引号中的命令。使用 [Cisco 的接口名加 brief 写法](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/16-6/command_reference/b_166_9500_cr.pdf#page=139) 或[华为的指定接口写法](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_wlan/en/content/wlan/23_edesk_failed_to_ping_the_gateway/edesk_failed_to_ping_the_gateway_edesk004.html)。这里只提供 IP 摘要中的地址和状态，不返回详细 IP 统计。
+
+只向设备发送原有的 IP 摘要命令，检查整张表后在本地匹配唯一一行。`Vlan10` 可匹配 `Vlanif10`，不会选中 `Vlanif100`。`Gi0/1` 与 `GE0/0/1` 的编号不同。接口不存在或无法唯一匹配时报告 E4002，不退回整表。SSH 和模拟器的 `:raw` 只显示选中的数据行。
+
+可以用 `--json`，此时 `filter` 为 `interface`，`total` 仍是完整记录数。`--expect-file`、`--verify-only` 和 `:changes` 均针对完整的 IP 摘要。不能再加 `| include` 或 `| exclude`。
 
 ### 按接口名或状态筛选
 

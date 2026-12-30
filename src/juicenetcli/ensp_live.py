@@ -1,4 +1,5 @@
 """Read-only operator session for a running local Huawei eNSP console on Windows."""
+import os
 import re
 import socket
 import sys
@@ -13,10 +14,10 @@ from .ensp_windows import client_pid
 from .errors import Error, clean
 from .model import Vendor
 from .output import brief, display_brief, review_inventory
-from .parser import QUERIES, parse_console_query, split_brief_filter
+from .parser import QUERIES, console_offers, parse_console_query, split_brief_filter
 from .query_report import LiveReport
 from .ssh import checked_output, identify
-from .terminal import is_console
+from .terminal import is_console, windows_line
 from .topology import console_target
 
 _HOST = "127.0.0.1"
@@ -174,15 +175,34 @@ def _query(line: str, syntax: Vendor | None) -> tuple[Vendor, str, tuple[str, st
     return *query, selection
 
 
+def _edit_enabled() -> bool:
+    if os.name != "nt" or not is_console(sys.stdout):
+        return False
+    try:
+        return sys.stdin.fileno() == 0 and sys.stdout.fileno() == 1
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
 def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool):
     tty = is_console(sys.stdin)
+    edit = tty and not file_input and _edit_enabled()
+    history: list[str] = []
+    prompt = "eNSP> " if tty else ""
     if tty:
         print("本机 eNSP 实时只读。输入 ? 查看可用命令，:exit 退出。" if zh else
               "Local eNSP, live read-only. Enter ? for commands or :exit to disconnect.")
+        if edit:
+            print("Tab 补全 · 上下键调取未筛选的查询 · 行尾 ? 回车只显示提示" if zh else
+                  "Tab completes. Up/Down recall unfiltered queries. End with ? and press Enter for hints.")
     number = 0
     while True:
         try:
-            line = input("eNSP> " if tty else "")
+            if edit:
+                line = windows_line(prompt, lambda prefix: console_offers(prefix, syntax),
+                                    history, ":exit", console_query=True)
+            else:
+                line = input(prompt)
         except EOFError:
             return
         number += 1
@@ -200,6 +220,10 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool):
                 print(f'{QUERIES[vendor]["brief"]} ({verb} ip int br)')
             print("接口摘要本地筛选" if zh else "Local interface filter", " | include down  /  | exclude unassigned")
             continue
+        if tty and line.rstrip().endswith("?"):
+            hints = console_offers(line.rstrip()[:-1], syntax)
+            print("  ".join(hints) or ("无可用补全" if zh else "No completions"))
+            continue
         try:
             query = _query(line, syntax)
         except Error:
@@ -208,6 +232,11 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool):
                 raise
             print("E1003 · 输入 ? 查看可用命令。" if zh else "E1003 · Enter ? for available commands.")
             continue
+        if edit and query[2] is None:
+            canonical = QUERIES[query[0]][query[1]]
+            if canonical in history:
+                history.remove(canonical)
+            history.append(canonical)
         yield query
 
 

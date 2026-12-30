@@ -334,6 +334,78 @@ class LiveConsoleTests(unittest.TestCase):
         self.assertEqual(out.count("192.0.2.10/24"), 1)
         self.assertEqual(out.count("NULL0"), 2)
 
+    def test_console_hints_stay_in_the_selected_grammar(self):
+        from juicenetcli.parser import console_offers
+
+        cases = [
+            ("", None, [":exit", "display", "show"]),
+            ("", "cisco", [":exit", "show"]),
+            (" ", "huawei", [":exit", "display"]),
+            ("   :e", None, [":exit"]), ("S", None, ["show"]),
+            ("sh ", "cisco", ["ip", "version"]), ("Dis\tI", "huawei", ["ip"]),
+            ("show  ip i", None, ["interface"]), ("sh ip INT ", None, ["brief"]),
+            ("dis ip int b ", None, ["<cr>", "|"]), ("sh ver ", "cisco", ["<cr>"]),
+            ("sh ip int br|", None, ["exclude", "include"]),
+            ("dis ip int b | e", None, ["exclude"]), ("dis ip int b|inc ", None, ["<text>"]),
+            ("dis ip int b|inc up(s)", "huawei", ["<cr>"]),
+            ("sh ver | ", None, []), ("sh ip int br | in ", None, []),
+            ("sh ip int br|inc x|", None, []), ("sh ip int br|inc $", None, []),
+            ("sh ", "huawei", []), ("dis ", "cisco", []), ("s ", None, []),
+            ("d ", None, []), ("sh i ", None, []), ("sh ip i ", None, []),
+            ("sh ver  x", None, []), ("sh in", None, []), ("sh ip int br x", None, []),
+            ("dis ip route", None, []), ("sh \x1b", None, []), (" " * 1025, None, []),
+        ]
+        for prefix, syntax, expected in cases:
+            with self.subTest(prefix=prefix[:60], syntax=syntax):
+                self.assertEqual(console_offers(prefix, syntax), expected)
+
+    def test_terminal_question_suffix_is_help_and_never_connects(self):
+        out = self.cli(stdin="sh ?\nsh ip int ?\nsh ve ?\nsh ip int b|?\n:exit\n", tty=True, open_peer=False)
+        for hint in ("ip  version", "brief", "<cr>", "exclude  include"):
+            self.assertIn(hint, out)
+        self.assertNotIn("E1003", out)
+        out = self.cli(stdin="dis ?\nquit\n", tty=True, extra=("--syntax", "cisco"), open_peer=False)
+        self.assertNotIn("ip  version", out)
+        for line in ("sh ver?", "sh ip int br ?", "dis ip int b|inc ?"):
+            self.assertIn("E1003", self.cli(line, status=1, open_peer=False))
+            self.assertIn("E1003", self.cli(stdin=line + "\n", status=1, open_peer=False))
+
+    def test_windows_console_tab_arrow_history_and_no_sensitive_filter_recall(self):
+        import sys
+        from types import SimpleNamespace
+
+        peer = Peer(initial=PROMPT)
+        keys = ("s\tv\t\r"                 # show version
+                "sh ip i\tb\t\r"           # show ip interface brief
+                "dis ip int br|i\tNEVERKEEP\r"
+                "bad-typing\r"             # not recorded
+                "\xe0H\r"                  # last unfiltered IP summary
+                "dis ver\xe0H\xe0P\r"      # restore the draft
+                ":e\t\r")
+        console = SimpleNamespace(getwch=iter(keys).__next__)
+        with patch.dict(sys.modules, {"msvcrt": console}), patch("juicenetcli.ensp_live._edit_enabled", return_value=True):
+            out = self.cli(tty=True, peer=peer)
+        self.assertEqual(peer.sent, [VERSION, BRIEF, BRIEF, BRIEF, VERSION])
+        self.assertEqual(out.count("E1003"), 1)
+        self.assertIn("0/", out)
+        self.assertNotIn("NEVERKEEP", out.split("E1003")[-1])
+
+    def test_windows_console_help_cancel_and_exit_never_send_an_unconfirmed_line(self):
+        import sys
+        from types import SimpleNamespace
+
+        for keys in ("s\tv\t?\r:exit\r", "sh ver\x04", "sh ver\x1a", "sh \x01ver\r:exit\r",
+                     "dis ip int b|inc x?\rquit\r", "sh ver" + " " * 1020 + "\r:exit\r"):
+            with self.subTest(keys=keys[:25]), patch.dict(sys.modules, {"msvcrt": SimpleNamespace(
+                    getwch=iter(keys).__next__)}), patch("juicenetcli.ensp_live._edit_enabled", return_value=True):
+                self.cli(tty=True, open_peer=False)
+
+    def test_redirected_streams_never_activate_windows_key_reader(self):
+        with patch("juicenetcli.ensp_live.windows_line", side_effect=AssertionError("no key reads")):
+            self.cli(stdin="sh\tver\nquit\n")
+            self.cli(tty=True, stdin="sh ver\nexit\n")
+            self.cli("sh ver")
+
     def test_short_form_help_obeys_the_selected_syntax_without_a_connection(self):
         for vendor, yes, no in (("cisco", "sh ip int br", "dis ip int br"),
                                 ("huawei", "dis ip int br", "sh ip int br")):

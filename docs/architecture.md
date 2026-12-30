@@ -37,6 +37,8 @@ Plan 绑定 before、risk、level 和目标作用域。步骤顺序就是依赖�
 
 ## 目标厂商与操作者语法
 
+`console_offers` 与实时解析共用最短缩写规则。`windows_line` 复用于模拟器、SSH 和 eNSP。eNSP 的历史与固定查询对应，重定向输入不启用逐键读取。行尾帮助和退出在交互查询生成器本地处理。
+
 `query.status` 解析为端口查询的 `status` 属性。单端口和多端口共用 `port_status._headers`。`read_overview` 对识别出的全部名称检查别名冲突，再由 `output.display_overview` 组表、筛选和排版。
 
 `query.ports` 接受一个可选的接口参数。`Remote.port_status` 调用原来的固定详情命令，`port_status.read_status` 检查原生状态行结构和唯一性，生成双向显示所需的字段。不会把详情自动登记为完整 IP 清单。模拟器使用快照中的管理状态。

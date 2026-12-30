@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+from collections.abc import Callable, Iterable
 from typing import TextIO
 
 from .errors import Error, clean, invalid_script_line
@@ -129,7 +130,7 @@ def _fill_word(line: str, pos: int, match: str) -> tuple[str, int] | None:
         start = len(prefix) - len(prefix.lstrip())
     else:
         start = pos
-        while start and not line[start - 1].isspace():
+        while start and not line[start - 1].isspace() and line[start - 1] != "|":
             start -= 1
     end = pos
     while end < len(line) and not line[end].isspace():
@@ -141,17 +142,23 @@ def _fill_word(line: str, pos: int, match: str) -> tuple[str, int] | None:
 
 
 def _windows_input(workspace: Workspace, prompt: str) -> str:
-    """Minimal editable line for offline Windows installations."""
+    s = workspace.current
+    return windows_line(prompt, workspace.complete, s.history, _top(s))
+
+
+def windows_line(prompt: str, complete: Callable[[str], list[str]], previous: Iterable[str],
+                 top: str, *, console_query: bool = False) -> str:
+    """Read a Windows line without executing help or a completion."""
     import msvcrt
 
-    s = workspace.current
     line, pos = "", 0
-    history = [(entry, len(entry)) for entry in s.history] + [("", 0)]
+    history = [(entry, len(entry)) for entry in previous] + [("", 0)]
     index = len(history)-1
+    invalid = False
     print(prompt, end="", flush=True)
     while True:
         key = msvcrt.getwch()
-        old = line
+        old, cursor = line, pos
         if key in ("\0", "\xe0"):
             special = msvcrt.getwch()
             if special in ("H", "P"):
@@ -172,7 +179,7 @@ def _windows_input(workspace: Workspace, prompt: str) -> str:
                 line = line[:pos] + line[pos+1:]
         elif key in ("\r", "\n"):
             print()
-            return line
+            return "\x00" if invalid else line
         elif key == "\x03":
             print()
             raise KeyboardInterrupt
@@ -180,21 +187,30 @@ def _windows_input(workspace: Workspace, prompt: str) -> str:
             raise EOFError
         elif key == "\x1a":
             print()
-            return _top(s)
-        elif key == "\b" and pos:
-            line = line[:pos-1] + line[pos:]
-            pos -= 1
-        elif key in ("?", "\t"):
-            opts = workspace.complete(line[:pos])
+            return top
+        elif key == "\b":
+            if pos:
+                line = line[:pos-1] + line[pos:]
+                pos -= 1
+        elif key == "\t" or (key == "?" and not console_query):
+            opts = complete(line[:pos])
             unique = key == "\t" and len(opts) == 1 and not opts[0].startswith("<")
             filled = _fill_word(line, pos, opts[0]) if unique else None
             if filled:
                 line, pos = filled
             else:
                 print("\n" + ("  ".join(opts) or "∅"))
+        elif console_query and (not key.isascii() or not key.isprintable() or len(line) >= 1024):
+            # Never drop an unsupported character and submit a different valid query.
+            invalid = True
         elif key.isprintable():
             line = line[:pos] + key + line[pos:]
             pos += 1
+        if console_query and len(line) > 1024:
+            invalid = True
+        if cursor == len(old) and pos == len(line) and pos > cursor and line.startswith(old):
+            print(line[cursor:], end="", flush=True)
+            continue
         print("\r" + prompt + line + " " * max(0, len(old)-len(line)) +
               "\r" + prompt + line[:pos], end="", flush=True)
 

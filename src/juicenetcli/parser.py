@@ -35,6 +35,54 @@ def split_brief_filter(line: str) -> tuple[str, tuple[str, str] | None]:
     return base.rstrip(), (_FILTERS[parts[0].lower()], " ".join(parts[1:]))
 
 
+def _console_minimum(syntax: Vendor, key: str) -> tuple[str, ...]:
+    verb = "sh" if syntax == "cisco" else "dis"
+    return (verb, "ve") if key == "version" else (verb, "ip", "int", "b")
+
+
+def console_offers(prefix: str, syntax: Vendor | None) -> list[str]:
+    """Local eNSP hints only. Complete one word, never infer or send a query."""
+    if not re.fullmatch(r"[\t -~]{0,1024}", prefix):
+        return []
+    base, pipe, tail = prefix.lower().partition("|")
+    if pipe:
+        query = parse_console_query(base, allow_short=True)
+        if not query or query[1] != "brief" or (syntax and query[0] != syntax):
+            return []
+        tail = tail.lstrip()
+        if not any(c.isspace() for c in tail):
+            return [word for word in ("exclude", "include") if word.startswith(tail)]
+        if tail.strip() in _FILTERS:
+            return ["<text>"]
+        try:
+            split_brief_filter(prefix)
+        except Error:
+            return []
+        return ["<cr>"]
+    words = base.split()
+    fragment = words.pop() if words and not base[-1].isspace() else ""
+    offers = set()
+    if not words and ":exit".startswith(fragment):
+        offers.add(":exit")
+    for vendor in (syntax,) if syntax else ("cisco", "huawei"):
+        for key in ("version", "brief"):
+            full = QUERIES[vendor][key].split()
+            minimum = _console_minimum(vendor, key)
+            if len(words) > len(full) or any(
+                not token.startswith(minimum[i]) or not full[i].startswith(token)
+                for i, token in enumerate(words)
+            ):
+                continue
+            if len(words) < len(full):
+                if full[len(words)].startswith(fragment):
+                    offers.add(full[len(words)])
+            elif not fragment and parse_console_query(base, allow_short=True) == (vendor, key):
+                offers.add("<cr>")
+                if key == "brief":
+                    offers.add("|")
+    return sorted(offers)
+
+
 def parse_console_query(line: str, *, allow_short: bool = False) -> tuple[Vendor, str] | None:
     """Accept two ASCII user-view queries. Only the live console opts into short forms."""
     if "|" in line or not re.fullmatch(r"[\t -~]{1,1024}", line):
@@ -52,8 +100,7 @@ def parse_console_query(line: str, *, allow_short: bool = False) -> tuple[Vendor
         if not allow_short:
             return None
         # Keep a conservative minimum even if the current grammar has only one match.
-        verb = "sh" if syntax == "cisco" else "dis"
-        minimum = (verb, "ve") if intent.resource == "version" else (verb, "ip", "int", "b")
+        minimum = _console_minimum(syntax, intent.resource)
         words = command.split()
         if len(words) != len(minimum) or not all(
             token.startswith(prefix) and complete.startswith(token)

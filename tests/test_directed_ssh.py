@@ -271,6 +271,74 @@ class DirectedSSHTests(unittest.TestCase):
             session.run("sh run int Vlan100")
         self.assertEqual(session.run(":raw"), "∅")
 
+    def test_scoped_huawei_access_fields_follow_cisco_syntax_with_filtered_native_still_in_raw(self):
+        config = ("sysname LAB\ninterface GE0/0/1\n port link-type access\n port default vlan 27\n"
+                  " undo shutdown\n description private-value\n#\n")
+        calls, out, err = self.batch("huawei", "enable", "sh run int Gi0/0/1", replies={2: config})
+        self.assertEqual(calls, ["display version", "display current-configuration"])
+        self.assertFalse(err)
+        self.assertIn("interface GE0/0/1\n switchport mode access\n switchport access vlan 27\n no shutdown", out)
+        self.assertIn("Huawei VRP → Cisco IOS", out)
+        self.assertIn(":raw", out)
+        self.assertNotIn("port default vlan", out)
+        both = self.cli("huawei", "enable\nsh run int Gi0/0/1\n:raw\n:exit\n", replies={2: config})[1]
+        self.assertEqual(both.count("port default vlan 27"), 1)
+        self.assertEqual(both.count("switchport access vlan 27"), 1)
+        self.assertNotIn("private-value", both)
+
+    def test_scoped_cisco_fields_follow_vrp_without_renumbering_the_real_interface(self):
+        config = ("interface GigabitEthernet0/1\n switchport mode access\n switchport access vlan 4094\n"
+                  " no shutdown\n!\n")
+        log, out, _ = self.batch("cisco", "dis cur int GE0/1", replies={2: config}, options=("--lang", "en"))
+        self.assertEqual(log, ["show version", "show running-config"])
+        self.assertIn("Cisco IOS → Huawei VRP", out)
+        self.assertIn("interface GigabitEthernet0/1\n port link-type access\n port default vlan 4094\n undo shutdown", out)
+        self.assertNotIn("switchport access", out)
+        self.assertIn("read-only", out)
+
+    def test_scoped_ip_masks_have_the_same_network_and_only_observed_fields_are_rendered(self):
+        _, cisco, _ = self.batch("huawei", "en", "sh run int Vlan10")
+        _, vrp, _ = self.batch("cisco", "dis cur int Vlanif10")
+        self.assertIn("ip address 198.51.100.1 255.255.255.0", cisco)
+        self.assertIn("ip address 192.0.2.1 24", vrp)
+        for output in (cisco, vrp):
+            self.assertNotIn("shutdown", output)
+            self.assertNotIn("access", output)
+        _, original, _ = self.batch("huawei", "dis cur int Vlanif10", options=("--syntax", "native"))
+        self.assertIn("ip address 198.51.100.1 24", original)
+        self.assertNotIn("→", original)
+
+    def test_scoped_trunk_rendering_preserves_list_operations_without_claiming_egress_behavior(self):
+        vrp = ("interface GE0/0/7\n port link-type trunk\n port trunk pvid vlan 20\n"
+               " port trunk allow-pass vlan 20 to 23 100\n undo port trunk allow-pass vlan 1\n#")
+        ios = ("interface Gi0/7\n switchport mode trunk\n switchport trunk native vlan 20\n"
+               " switchport trunk allowed vlan 20-23,100\n switchport trunk allowed vlan add 200\n"
+               " switchport trunk allowed vlan remove 100\n!")
+        _, out, _ = self.batch("huawei", "en", "sh run int Gi0/0/7", replies={2: vrp})
+        self.assertIn("switchport mode trunk", out)
+        self.assertIn("switchport trunk allowed vlan add 20-23,100", out)
+        self.assertIn("switchport trunk allowed vlan remove 1", out)
+        self.assertIn("PVID 20", out)
+        self.assertIn("Native VLAN ?", out)
+        self.assertNotIn("switchport trunk native vlan 20", out)
+        _, out, _ = self.batch("cisco", "dis cur int GE0/7", replies={2: ios})
+        self.assertIn("port link-type trunk", out)
+        self.assertIn("Native VLAN 20", out)
+        self.assertIn("PVID ?", out)
+        self.assertIn("VLAN = 20 to 23 100", out)
+        self.assertNotIn("port trunk allow-pass vlan 20 to", out)
+        self.assertIn(" port trunk allow-pass vlan 200", out)
+        self.assertIn(" undo port trunk allow-pass vlan 100", out)
+
+    def test_untranslatable_or_inconsistent_fields_fall_back_as_one_unit(self):
+        for invalid in (" switchport mode access", " shutdown\n undo shutdown", " port link-type access"):
+            config = "interface GE0/1\n port link-type trunk\n" + invalid + "\n#"
+            _, output, _ = self.batch("huawei", "en", "sh run int Gi0/1", replies={2: config},
+                                      options=("--lang", "en"))
+            self.assertIn("untranslated", output)
+            self.assertNotIn("switchport mode trunk", output)
+            self.assertIn(" port link-type trunk", output)
+
     def inventory_json(self, target, *commands, options=(), **kwargs):
         log, out, err = self.batch(target, *commands, options=("--json", *options), **kwargs)
         self.assertEqual(err, "")

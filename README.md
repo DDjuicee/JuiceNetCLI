@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.50.0 · Python 3.11+
+DDjuice · JuiceNet · 0.51.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.50.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.50.0/JuiceNetCLI-v0.50.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.51.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.51.0/JuiceNetCLI-v0.51.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -22,7 +22,7 @@ DDjuice · JuiceNet · 0.50.0 · Python 3.11+
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。双击 `JuiceNetCLI.cmd` 可打开离线菜单，实际连接请使用上表的命令行入口。
 
-**当前范围**　0.50.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.51.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -52,26 +52,26 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.50.0)下载 `juicenetcli-0.50.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.51.0)下载 `juicenetcli-0.51.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.50.0
-.\.venv-0.50.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.50.0-py3-none-any.whl
-.\.venv-0.50.0\Scripts\jncli.exe --version
-.\.venv-0.50.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.50.0\Scripts\jncli.exe start
+python -m venv .venv-0.51.0
+.\.venv-0.51.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.51.0-py3-none-any.whl
+.\.venv-0.51.0\Scripts\jncli.exe --version
+.\.venv-0.51.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.51.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.50.0
-.venv-0.50.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.50.0-py3-none-any.whl
-.venv-0.50.0/bin/jncli --version
-.venv-0.50.0/bin/jncli doctor --require-metadata
-.venv-0.50.0/bin/jncli start
+python3 -m venv .venv-0.51.0
+.venv-0.51.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.51.0-py3-none-any.whl
+.venv-0.51.0/bin/jncli --version
+.venv-0.51.0/bin/jncli doctor --require-metadata
+.venv-0.51.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `start` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -630,6 +630,23 @@ jncli connect ios.example.net -u operator --target cisco -c "dis cur int GE0/1"
 - 用设备上的实际编号。`Gi`、`Gig`、`GE` 和 `GigabitEthernet` 可互换，另支持 `Vlan` 与 `Vlanif`、`Lo` 与 `Loopback`。`Gi0/1` 不会匹配 `GE0/0/1` 或 `Gi0/1.10`。
 - JuiceNetCLI 只向 SSH 设备发已有的完整配置查询，按设备原生接口名匹配，在本地选出一个片段。不会把接口名拼进设备命令。`:raw` 也只保留这个接口通过白名单的字段。
 - 片段可能只含接口名。缺少某字段不能证明设备使用了默认值。找不到唯一声明或结构有歧义时报告 E4002。此功能适用于 SSH 和内置模拟器。
+
+#### 按输入语法读配置
+
+例如在华为设备上查 `sh run int Gi0/0/1`，下表列出几个独立的字段示例。输入华为命令查 Cisco 时，常用字段按相反方向转换。键入 `:raw` 可核对同一个接口的原生配置片段。
+
+| 华为设备的字段 | 用 Cisco 语法查询时显示 |
+| --- | --- |
+| `port link-type access` | `switchport mode access` |
+| `port default vlan 27` | `switchport access vlan 27` |
+| `undo shutdown` | `no shutdown` |
+| `ip address 198.51.100.1 24` | `ip address 198.51.100.1 255.255.255.0` |
+| `port trunk allow-pass vlan 20 to 23` | `switchport trunk allowed vlan add 20-23` |
+| `port trunk pvid vlan 20` | `PVID 20 · Native VLAN ?` |
+
+只读对照保留设备的实际接口名。读取 Cisco 的整份允许列表时，例如 `switchport trunk allowed vlan 20-23,100`，华为语法下显示 `VLAN = 20 to 23 100`。单独的添加、删除仍按原动作显示。只有 Native VLAN 值时，PVID 标成未知。请另行核实实际转发和报文标签行为。
+
+识别到重复赋值或无法可靠转换的字段时，整段以白名单过滤后的原生格式显示。设备没有报告的默认值不会自动补全。**这些内容用于查阅，不可作为变更脚本。**
 
 ### 给巡检脚本返回 JSON
 

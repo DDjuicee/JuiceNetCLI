@@ -1,4 +1,4 @@
-"""Normalized IP brief output and explicitly synthetic device views."""
+"""Checked interface views and explicitly synthetic device output."""
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -6,8 +6,9 @@ from ipaddress import IPv4Interface
 
 from .capture import CaptureError
 from .drivers import Driver
-from .errors import clean
-from .model import Profile, State, Vendor, vlan_text
+from .errors import Error, clean
+from .model import Context, Profile, State, Vendor, vlan_text
+from .parser import interface_key, parse
 
 
 @dataclass(frozen=True)
@@ -291,6 +292,53 @@ def select_brief(table: str, selection: tuple[str, str], zh: bool) -> str:
     kept = [rows[i] for i in matching_indices(rows, selection)]
     label = "本地筛选" if zh else "local filter"
     return "\n".join([f"[{label} · {selection[0]} · {len(kept)}/{len(rows)}]", header, *kept])
+
+
+def interface_view(filtered: str, vendor: Vendor, syntax: Vendor) -> str | None:
+    """Display a checked interface stanza in the operator's syntax, or keep it entirely native."""
+    if vendor == syntax:
+        return None
+    lines = filtered.split("\n")
+    if len(lines) < 2 or not lines[1].lower().startswith("interface "):
+        return None
+    name = lines[1].split(" ", 1)[1]
+    if not interface_key(name):
+        return None
+    context = Context(vendor, "interface", name)
+    driver = Driver(syntax)
+    result = lines[:2]
+    seen = set()
+    for line in lines[2:]:
+        try:
+            op = parse(line.strip(), context)
+        except Error:
+            return None
+        delta = op.prop == "allowed" and op.action in ("add", "remove")
+        if op.resource != "interface" or (op.prop in seen and not delta):
+            return None
+        seen.add(op.prop)
+        if op.prop in ("enabled", "mode", "access_vlan"):
+            value = driver.port(op.prop, op.value)
+        elif op.prop == "address" and op.value:
+            ip = IPv4Interface(str(op.value))
+            mask = ip.netmask if driver.cisco else ip.network.prefixlen
+            value = f"ip address {ip.ip} {mask}"
+        elif op.prop == "native":
+            # A configured PVID alone says nothing about egress tagging, or vice versa.
+            value = (f"PVID {op.value} · Native VLAN ?" if driver.cisco
+                     else f"Native VLAN {op.value} · PVID ?")
+        elif op.prop == "allowed" and isinstance(op.value, frozenset):
+            if op.action == "replace":
+                # A VRP add cannot express an IOS replacement without a known baseline.
+                value = "VLAN = " + (vlan_text(op.value, syntax) or "∅")
+            elif op.action in ("add", "remove"):
+                value = driver.allowed(op.action == "add", op.value)
+            else:
+                return None
+        else:
+            return None
+        result.append(" " + value)
+    return "\n".join(result)
 
 
 def configuration(state: State, driver: Driver) -> str:

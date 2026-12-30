@@ -1,5 +1,10 @@
 # JuiceNetCLI 变更记录
 
+## 0.51.0 · 用操作者熟悉的语法显示单接口配置
+
+- 单接口配置查询可将 Access、Trunk、VLAN、管理启停和 IPv4 地址显示成输入端的写法。接口名保持设备原样，`:raw` 保留同一接口的白名单原文。
+- 分开显示完整 VLAN 集合和增删动作。PVID 与 Native VLAN 只给出已观察到的值，保留另一端的未知状态。不能可靠转换时保留整个原生片段。
+
 ## 0.50.0 · 按设备接口名查看当前配置片段
 
 - 用 `show running-config interface Gi0/0/1` 查看华为端口，或用 `display current-configuration interface GE0/1` 查看 Cisco 端口。SSH 只执行已支持的整份当前配置查询，再在本地筛选白名单字段。

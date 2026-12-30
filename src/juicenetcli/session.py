@@ -13,7 +13,7 @@ from .drivers import Driver
 from .errors import Error, clean
 from .executor import Device, check_pending, check_rollback, execute, rollback, verify
 from .model import SYNTAX, Context, Intent, Plan, State
-from .output import brief, select_brief, simulated
+from .output import brief, interface_view, select_brief, simulated
 from .parser import offers, parse
 from .planner import commands, dependent_routes, diff, plan_change
 from .query_report import LiveReport
@@ -336,8 +336,6 @@ class Session:
                 self.raw = native
                 output = simulated(key, state, self.profile, self.ctx.syntax)
             label = "SIM · native" if key == "config" else "SIM"
-            if self.preview is not None:
-                label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
         else:
             try:
                 checked = selection is not None or self.live_report is not None
@@ -365,7 +363,14 @@ class Session:
                 self.live_report.add(self.ctx.syntax, key, self.device.brief_rows, selection)
                 return ""
         if interface:
+            if converted := interface_view(self.raw, self.profile.vendor, self.ctx.syntax):
+                output = converted
+                label = "SIM · " if self.device.simulation else ""
+                label += f"{SYNTAX[self.profile.vendor]} → {SYNTAX[self.ctx.syntax]}"
+                label += self.tr(" · 只读对照，:raw 看原文", " · read-only view, :raw for original")
             label += self.tr(" · 单接口片段", " · one interface, partial")
+        if self.device.simulation and self.preview is not None:
+            label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
         if selection:
             output = select_brief(output, selection, self.lang == "zh")
         return f"[{label}] {cmd}\n{output}"

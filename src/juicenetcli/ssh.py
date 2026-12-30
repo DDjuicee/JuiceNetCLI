@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv6Address
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -409,7 +410,30 @@ def validate_queries(commands: list[str], syntax: Vendor, report: LiveReport | N
     return has_brief
 
 
-def _observed_access_state(filtered: str, vendor: Vendor, name: str, row: Row) -> bool | None:
+@dataclass(frozen=True)
+class _AccessState:
+    name: str
+    enabled: bool
+    vlan: int | None
+    link: str
+
+
+def _access_candidates(access: _AccessState, records: list[Vlan], vendor: Vendor) -> frozenset[int]:
+    """Require a single listed membership corroborating the explicit access configuration."""
+    key = interface_key(access.name)
+    found = [(record.vid, m) for record in records for m in record.members if interface_key(m.port) == key]
+    if access.vlan is None or len(found) != 1 or found[0][0] != access.vlan:
+        return frozenset()
+    member = found[0][1]
+    if vendor == "huawei":
+        if member.tagging != "untagged" or member.link != access.link:
+            return frozenset()
+        return frozenset(row.vid for row in records)
+    active = frozenset(row.vid for row in records if row.status == "active")
+    return active if access.vlan in active else frozenset()
+
+
+def _observed_access_state(filtered: str, vendor: Vendor, name: str, row: Row) -> _AccessState | None:
     """One explicitly configured physical access port. Absence never implies a default."""
     key = interface_key(name)
     if (not key or key[0] != "gigabitethernet" or not re.fullmatch(r"[0-9]+(?:/[0-9]+){1,2}", key[1])
@@ -431,10 +455,10 @@ def _observed_access_state(filtered: str, vendor: Vendor, name: str, row: Row) -
         return None
     physical, protocol = row.physical.lower(), row.protocol.lower()
     if enabled and (physical, protocol) in (("up", "up"), ("up", "down"), ("down", "down")):
-        return True
+        return _AccessState(name, True, values.get("access_vlan"), physical)
     disabled = "administratively down" if vendor == "cisco" else "*down"
     if not enabled and (physical, protocol) == (disabled, "down"):
-        return False
+        return _AccessState(name, False, values.get("access_vlan"), "down")
     return None
 
 
@@ -449,7 +473,8 @@ class Remote:
         self.connected = True
         self._target = target
         self._checked_header = False
-        self._access_state: tuple[str, bool] | None = None
+        self._access_state: _AccessState | None = None
+        self._vlan_state: tuple[_AccessState, frozenset[int]] | None = None
         self._opening_version: str | None = None
         if target is not None and target not in QUERIES:
             raise Error("E1003", "SSH target")
@@ -583,9 +608,7 @@ class Remote:
                 name = self.profile.resolve(interface, self.state)
                 row = next((item for item in self.brief_rows if item.name == name), None)
                 if name and row:
-                    enabled = _observed_access_state(text, self.profile.vendor, name, row)
-                    if enabled is not None:
-                        self._access_state = name, enabled
+                    self._access_state = _observed_access_state(text, self.profile.vendor, name, row)
             if not interface and (hostname := unique_hostname(text, self.profile.vendor)):
                 self.state.hostname = hostname
                 self.profile.features["hostname"] = Support.MAYBE
@@ -600,13 +623,19 @@ class Remote:
             self.profile.features["routes"] = Support.UNKNOWN
             raise
 
-    def vlan_overview(self) -> list[Vlan]:
+    def vlan_overview(self, selected: str = "") -> list[Vlan]:
+        observed = self._access_state
         text = self.read("vlans")
         try:
-            return list(read_vlans(text, self.profile.vendor).values())
+            records = list(read_vlans(text, self.profile.vendor).values())
         except Error:
             self.profile.features["vlans"] = Support.UNKNOWN
             raise
+        if observed and observed.name == selected and observed.vlan is not None:
+            candidates = _access_candidates(observed, records, self.profile.vendor)
+            if candidates:
+                self._vlan_state = observed, candidates
+        return records
 
     def vlan_detail(self, vid: int) -> Vlan:
         if type(vid) is not int or not 1 <= vid <= 4094:
@@ -639,15 +668,28 @@ class Remote:
 
     def clear_interface_read(self) -> None:
         self._access_state = None
+        self._vlan_state = None
 
     def preview(self, op: Intent) -> str:
         # No synthetic baseline, no generic passthrough, no execution route.
-        observed, self._access_state = self._access_state, None
+        observed, proof = self._access_state, self._vlan_state
+        self.clear_interface_read()
+        if op.resource == "interface" and op.prop == "access_vlan":
+            if (not self.connected or not proof or proof[0].name != op.target or op.action != "set"
+                    or type(op.value) is not int or op.value not in proof[1]):
+                raise Error("E3003", "SSH · access VLAN", hints=(":interface config",))
+            access = proof[0]
+            driver = Driver(self.profile.vendor)
+            command = driver.port("access_vlan", op.value) if op.value != access.vlan else "∅"
+            return ("SSH DRY-RUN · L3 · CONDITIONAL · write blocked\n"
+                    f"{access.name} · Access VLAN {access.vlan} → {op.value}\n"
+                    f"{self.profile.vendor} · {command}\n"
+                    "UNKNOWN · management path / VLAN reachability / forwarding / rollback")
         if op.resource == "interface" and op.prop == "enabled":
-            if (not self.connected or not observed or observed[0] != op.target or op.action != "set"
+            if (not self.connected or not observed or observed.name != op.target or op.action != "set"
                     or type(op.value) is not bool):
                 raise Error("E3003", "SSH · access / admin state", hints=(":interface config", ":device info"))
-            name, before = observed
+            name, before = observed.name, observed.enabled
             driver = Driver(self.profile.vendor)
             old, new = ("enabled" if flag else "shutdown" for flag in (before, op.value))
             command = driver.port("enabled", op.value) if op.value != before else "∅"

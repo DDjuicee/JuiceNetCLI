@@ -4,9 +4,9 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.68.0 · Python 3.11+
+DDjuice · JuiceNet · 0.69.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.68.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.68.0/JuiceNetCLI-v0.68.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.69.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.69.0/JuiceNetCLI-v0.69.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
 
@@ -36,7 +36,7 @@ SSH 依次询问主机、账号、端口和 `known_hosts` 文件。请预先核�
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。`jncli start` 直接进入离线菜单。启动菜单的输入或输出重定向时也只提供离线工具。
 
-**当前范围**　0.68.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.69.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -66,30 +66,30 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.68.0)下载 `juicenetcli-0.68.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.69.0)下载 `juicenetcli-0.69.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.68.0
-.\.venv-0.68.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.68.0-py3-none-any.whl
-.\.venv-0.68.0\Scripts\jncli.exe --version
-.\.venv-0.68.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.68.0\Scripts\jncli.exe open
+python -m venv .venv-0.69.0
+.\.venv-0.69.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.69.0-py3-none-any.whl
+.\.venv-0.69.0\Scripts\jncli.exe --version
+.\.venv-0.69.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.69.0\Scripts\jncli.exe open
 # 只使用离线工具时，上一行改用下面的命令
-# .\.venv-0.68.0\Scripts\jncli.exe start
+# .\.venv-0.69.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.68.0
-.venv-0.68.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.68.0-py3-none-any.whl
-.venv-0.68.0/bin/jncli --version
-.venv-0.68.0/bin/jncli doctor --require-metadata
-.venv-0.68.0/bin/jncli open
+python3 -m venv .venv-0.69.0
+.venv-0.69.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.69.0-py3-none-any.whl
+.venv-0.69.0/bin/jncli --version
+.venv-0.69.0/bin/jncli doctor --require-metadata
+.venv-0.69.0/bin/jncli open
 # 只使用离线工具时，上一行改用下面的命令
-# .venv-0.68.0/bin/jncli start
+# .venv-0.69.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `open` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -754,6 +754,24 @@ quit
 
 [华为接口视图示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_security/en/content/security/15_edesk_traffic_restrictions_failed/edesk_traffic_restrictions_failed_edesk003.html)演示了 `display this`。JuiceNetCLI 只支持在接口视图使用它。
 
+### 预览当前 Access 口的 VLAN 调整
+
+仅限已授权的 SSH 只读会话。以下两列表示两个独立会话。先核对接口编号，并将 40 换成已有 VLAN 的编号。
+
+| 操作 | 在华为上用 Cisco 语法 | 在 Cisco 上用华为语法 |
+| --- | --- | --- |
+| 获取完整 IP 摘要 | `sh ip int br` | `dis ip int br` |
+| 进入本地视图 | `enable`，再输入 `conf t` | `sys` |
+| 选择接口 | `int Gi0/0/7` | `int GE0/7` |
+| 读取明确配置 | `:interface config` | `dis this` |
+| 紧接着读完整成员摘要 | `do sh vl br` | `dis vl br` |
+| 在本机预览 | `switchport access vlan 40` | `port default vlan 40` |
+| 再看结果 | `:plan` | `:diff` |
+
+配置和摘要查询会读取设备整表。要求无地址、无已知 VPN 的千兆物理口，配置中明确写出 Access 模式、当前 VLAN 和管理状态。端口必须恰好在当前 VLAN 列出一次。华为表中端口还须为无标签成员，链路状态与 IP 摘要一致。目标 VLAN 须已列出。Cisco 表中的当前和目标 VLAN 都要是 active。
+
+例如当前 VLAN 是 20，目标为 40，华为预览会显示 `port default vlan 40`。若相同则显示 `∅`。预览不会再查询、创建 VLAN 或发送配置，也不会给出确认码。再次预览前需重新读取接口配置和 VLAN 摘要。切换会话或视图、再次查询或断线会清除已有依据。不能据此判断管理路径或业务切换是否安全。
+
 ### 预览当前 Access 口的管理启停
 
 SSH 始终只读。只有经授权并且满足以下条件时，才可在本地查看目标语法的候选命令。
@@ -926,7 +944,7 @@ jncli capabilities --vendor huawei
 
 地址是文档示例，替换为你的实验设备。命令行 `capabilities` 展示模拟能力，真实查询证据见会话内的 `:capabilities`。客户端要求目标支持 SSH exec。每次查询独立建立连接，启动时先探测版本，再读取 IP 接口摘要和设备名。对只提供交互式 shell 或需要分页应答的设备暂不保证可用。
 
-真实设备不开放写入，即使没有指定 `--dry-run`。能从配置白名单识别唯一现有设备名时可预览改名。满足[接口启停条件](#预览当前-access-口的管理启停)时也能查看当前接口的管理状态预览。其他配置会被拒绝。未实现在线提权、真实回滚、配置保存、许可证和硬件资源全量发现。配置回显仅保留有限白名单字段。不要把模拟验证状态当作设备选型建议。
+真实设备不开放写入，即使没有指定 `--dry-run`。能从配置白名单识别唯一现有设备名时可预览改名。可在满足条件时预览当前接口的[管理启停](#预览当前-access-口的管理启停)或 [Access VLAN 调整](#预览当前-access-口的-vlan-调整)。其他配置会被拒绝。未实现在线提权、真实回滚、配置保存、许可证和硬件资源全量发现。配置回显仅保留有限白名单字段。不要把模拟验证状态当作设备选型建议。
 
 **核对华为版本时**，可用 `:device info` 查看本次 SSH 连接识别到的产品版本和软件数字，例如 `VRP V200R009C01SPC012` 和 `5.130`。在批量 JSON 中查看 `device.os_version` 和 `device.vrp_software_version`。程序只提取明确的软件标识。旧格式仅有完整的带后缀版本时，软件数字为 `null`。即使产品版本没变，软件数字与初次观察不一致也会触发 E2005。
 

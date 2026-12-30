@@ -1433,6 +1433,167 @@ class DirectedSSHTests(unittest.TestCase):
         block = f"interface {name}\n {mode_cmd}\n {state}\n{extra}\n!"
         return s, t, block
 
+    def test_access_vlan_preview_requires_config_then_unfiltered_membership_and_consumes_both(self):
+        for target in ("cisco", "huawei"):
+            ios = target == "cisco"
+            extra = " switchport access vlan 20" if ios else " port default vlan 20"
+            display = "dis vlan brief" if ios else "do sh vlan brief"
+            command = "port default vlan" if ios else "switchport access vlan"
+            native = "switchport access vlan" if ios else "port default vlan"
+            table = ("VLAN Name Status Ports\n20 users active Gi0/7\n40 data active" if ios else
+                     "VID Type Ports\n20 common UT:GE0/0/7(U)\n40 common")
+            for new in (20, 40):
+                with self.subTest(target=target, vlan=new):
+                    s, transport, block = self.access_session(target, up=True, extra=extra)
+                    with patch.object(transport, "query", side_effect=[block, table]) as wire:
+                        s.run(":interface config")
+                        s.run(display)
+                        result = s.run(f"{command} {new}")
+                        self.assertIn("SSH DRY-RUN", result)
+                        self.assertIn("write blocked", result)
+                        self.assertIn(f"Access VLAN 20 → {new}", result)
+                        self.assertIn("∅" if new == 20 else f"{native} {new}", result)
+                        self.assertNotIn("users", result)
+                        self.assertIn("UNKNOWN", result)
+                        self.assertEqual(s.run(":plan"), result)
+                        self.assertEqual(s.run(":raw"), "∅")
+                        self.assertFalse(s.pending)
+                        self.assertFalse(s.profile.writable)
+                        with self.assertRaisesRegex(Error, "E3003"):
+                            s.run(f"{command} 40")
+                        with self.assertRaisesRegex(Error, "E7003"):
+                            s.run(":apply")
+                        self.assertEqual([c.args[0] for c in wire.call_args_list],
+                                         [QUERIES[target]["config"], QUERIES[target]["vlans"]])
+
+    def test_access_vlan_preview_refuses_inconsistent_evidence_or_missing_target_vlan(self):
+        for target in ("cisco", "huawei"):
+            ios = target == "cisco"
+            extra = " switchport access vlan 20" if ios else " port default vlan 20"
+            display = "dis vl br" if ios else "do sh vl br"
+            command = "port default vlan 40" if ios else "switchport access vlan 40"
+            table = ("VLAN Name Status Ports\n20 users active Gi0/7\n40 data active" if ios else
+                     "VID Type Ports\n20 common UT:GE0/0/7(U)\n40 common")
+            port = "Gi0/7" if ios else "UT:GE0/0/7(U)"
+            wrong = ([table.replace("data active", "data suspend"), table.replace("users active", "users suspend")]
+                     if ios else [table.replace("UT:", "TG:"), table.replace("(U)", "(D)")])
+            for bad in [*wrong, table.replace("20 ", "30 "), table.replace("40 ", "41 "),
+                        table.replace(port, ""), table.replace("0/7", "0/70"), table + " " + port]:
+                s, transport, block = self.access_session(target, up=True, extra=extra)
+                with patch.object(transport, "query", side_effect=[block, bad]) as wire:
+                    s.run(":interface config")
+                    s.run(display)
+                    with self.assertRaisesRegex(Error, "E3003"):
+                        s.run(command)
+                    self.assertEqual(wire.call_count, 2)
+                    self.assertFalse(s.pending or s.ssh_preview)
+            for change in ({"extra": ""}, {"mode": "trunk"}, {"address": "192.0.2.1" if ios else "192.0.2.1/24"},
+                           {"extra": extra + "\n" + extra}, {"admin": ""}):
+                s, transport, block = self.access_session(target, **({"up": True, "extra": extra} | change))
+                with patch.object(transport, "query", side_effect=[block, table]) as wire:
+                    try:
+                        s.run(":interface config")
+                    except Error as exc:
+                        self.assertEqual(exc.d.error_code, "E4002")
+                    s.run(display)
+                    with self.assertRaisesRegex(Error, "E3003"):
+                        s.run(command)
+                    self.assertEqual(wire.call_count, 2)
+
+    def test_access_vlan_preview_rejects_wrong_order_filtered_tables_and_stale_reads(self):
+        table = "VID Type Ports\n20 common UT:GE0/0/7(D)\n40 common"
+        config, brief = ":interface config", "do sh vlan br"
+        for before in ([], [config], [brief], [brief, config], [config, brief + " | inc 20"],
+                       [config, "do sh vlan id 20"], [config, brief, brief], [config, brief, config],
+                       [config, brief, "do sh ver"], [config, brief, "exit", "int GE0/0/7"]):
+            with self.subTest(commands=before):
+                s, transport, block = self.access_session("huawei", extra=" port default vlan 20")
+                replies = [block if x == config else transport.version if x == "do sh ver" else table
+                           for x in before if x.startswith((":", "do "))]
+                with patch.object(transport, "query", side_effect=replies) as wire:
+                    for step in before:
+                        s.run(step)
+                    with self.assertRaisesRegex(Error, "E3003"):
+                        s.run("switchport access vlan 40")
+                    self.assertEqual(wire.call_count, len(replies))
+                    self.assertFalse(s.pending or s.ssh_preview)
+
+    def test_access_vlan_evidence_cannot_be_reused_for_administrative_state(self):
+        s, transport, block = self.access_session("cisco", extra=" switchport access vlan 20")
+        table = "VLAN Name Status Ports\n20 users active Gi0/7\n40 data active"
+        with patch.object(transport, "query", side_effect=[block, table]) as wire:
+            s.run("dis this")
+            s.run("dis vl br")
+            with self.assertRaisesRegex(Error, "E3003"):
+                s.run("undo shutdown")
+            with self.assertRaisesRegex(Error, "E3003"):
+                s.run("port default vlan 40")
+            self.assertEqual(wire.call_count, 2)
+
+    def test_access_vlan_preview_actual_cli_has_no_implicit_reads_or_device_writes(self):
+        for target in ("huawei", "cisco"):
+            ios = target == "cisco"
+            before = "dis ip int br\nsys\nint GE0/7\ndis th\ndis vl br" if ios else (
+                "sh ip int br\nen\nconf t\nint Gi0/0/7\n:interface config\ndo sh vl br")
+            change = "port default vlan 40" if ios else "switchport access vlan 40"
+            preview = "switchport access vlan 40" if ios else "port default vlan 40"
+            summary = ("Interface IP-Address OK? Method Status Protocol\nGi0/7 unassigned YES unset up up"
+                       if ios else "Interface IP Address/Mask Physical Protocol\nGE0/0/7 unassigned up up")
+            block = ("interface Gi0/7\n switchport mode access\n switchport access vlan 20\n no shutdown\n!" if ios else
+                     "interface GE0/0/7\n port link-type access\n port default vlan 20\n undo shutdown\n#")
+            table = ("VLAN Name Status Ports\n20 users active Gi0/7\n40 data active" if ios else
+                     "VID Type Ports\n20 common UT:GE0/0/7(U)\n40 common")
+            wire, output, errors = self.cli(target, f"{before}\n{change}\n:plan\n:apply 123456\n",
+                                            replies={2: summary, 3: block, 4: table}, status=1)
+            self.assertEqual(wire, [QUERIES[target][key] for key in ("version", "brief", "config", "vlans")])
+            self.assertEqual(output.count("write blocked"), 2)
+            self.assertEqual(output.count(preview), 2)
+            self.assertIn("E7003", errors)
+            self.assertNotIn("PENDING", output)
+
+    def test_access_vlan_preview_clears_after_bad_table_or_rejected_preview(self):
+        for bad in (True, False):
+            s, transport, block = self.access_session("huawei", extra=" port default vlan 20")
+            table = "VID Type Ports\n20 common UT:GE0/0/7(D)\n40 common"
+            if bad:
+                table += "\n40 common"
+            with patch.object(transport, "query", side_effect=[block, table]) as wire:
+                s.run(":interface config")
+                if bad:
+                    with self.assertRaisesRegex(Error, "E4002"):
+                        s.run("do sh vl br")
+                else:
+                    s.run("do sh vl br")
+                    with self.assertRaisesRegex(Error, "E3003"):
+                        s.run("switchport access vlan 41")
+                with self.assertRaisesRegex(Error, "E3003"):
+                    s.run("switchport access vlan 40")
+                self.assertEqual(s.run(":plan"), "∅")
+                self.assertEqual(wire.call_count, 2)
+
+    def test_access_vlan_preview_cannot_cross_a_workspace_switch(self):
+        from juicenetcli.terminal import Workspace
+
+        table = "VID Type Ports\n20 common UT:GE0/0/7(D)\n40 common"
+        s, transport, block = self.access_session("huawei", extra=" port default vlan 20")
+        w = Workspace(s)
+        with patch.object(transport, "query", side_effect=[block, table] * 3) as wire:
+            for switch in (":new cisco", ":use 2"):
+                w.send(":interface config")
+                w.send("do sh vl br")
+                w.send(switch)
+                self.assertTrue(w.current.device.simulation)
+                w.send(":use 1")
+                with self.assertRaisesRegex(Error, "E3003"):
+                    w.send("switchport access vlan 40")
+            w.send(":interface config")
+            w.send("do sh vl br")
+            w.send("switchport access vlan 40")
+            w.send(":use 2")
+            w.send(":use 1")
+            self.assertEqual(w.send(":plan"), "∅")
+            self.assertEqual(wire.call_count, 6)
+
     def test_admin_preview_uses_explicit_scoped_reads_once_and_never_calls_the_device(self):
         for target in ("huawei", "cisco"):
             for before in (True, False):

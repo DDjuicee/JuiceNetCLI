@@ -246,7 +246,7 @@ class Session:
                 # A valid interface token can still fail inventory lookup during navigation.
                 self.last = self.expected = None
                 self.ssh_preview = ""
-                self._forget_interface_read()
+                self.forget_interface_read()
             if exc.d.error_code == "E7004":
                 self.audit_failed = True
             if exc.d.error_code == "E6002" or exc.d.configuration_state in ("unknown", "partial"):
@@ -279,7 +279,7 @@ class Session:
                 self.raw = self.ssh_preview = ""
                 self.alternative = None
 
-    def _forget_interface_read(self) -> None:
+    def forget_interface_read(self) -> None:
         if not self.device.simulation:
             self.device.clear_interface_read()
             if self.ctx.view == "interface":
@@ -287,7 +287,7 @@ class Session:
 
     def dispatch(self, op: Intent) -> str:
         if op.action in ("enter", "leave"):
-            self._forget_interface_read()
+            self.forget_interface_read()
             next_ctx = navigate(self.ctx, op, self.profile, self._interface_state())
             if next_ctx is None:
                 self.closed = True
@@ -299,8 +299,13 @@ class Session:
                     return f"[{label}] {next_ctx.target}"
             return ""
         if op.action == "query":
-            self._forget_interface_read()
             selection = op.extensions[0] if op.extensions else None
+            # Only one explicit unfiltered membership read can corroborate a selected port.
+            if (not self.device.simulation and self.ctx.view == "interface" and not selection
+                    and op.resource == "vlans" and op.prop == "brief"):
+                self.ssh_preview = ""
+                return self._vlan_overview(None, selected=self.ctx.target)
+            self.forget_interface_read()
             if op.resource == "ports" and op.prop == "status":
                 return self._port_overview(selection)
             if op.resource == "vlans" and op.prop == "id":
@@ -316,9 +321,15 @@ class Session:
             self.ssh_preview = self.raw = ""
             self.event("preview." + op.resource)
             admin = op.resource == "interface" and op.prop == "enabled"
+            access = op.resource == "interface" and op.prop == "access_vlan"
+            summary = "do sh vlan brief" if self.ctx.syntax == "cisco" else "dis vlan brief"
             try:
                 self.ssh_preview = self.device.preview(op)
             except Error as exc:
+                if access and exc.d.error_code == "E3003":
+                    exc.d.suggestions += (self.tr(
+                        f"先依次执行 :interface config 和 {summary}。核实当前 Access VLAN 和目标 VLAN。",
+                        f"Run :interface config then {summary}. Check the access VLAN and target VLAN."),)
                 if admin and exc.d.error_code == "E3003":
                     exc.d.suggestions += (self.tr(
                         "需未分配地址的千兆 Access 口，且当前接口配置明确写出管理状态并与摘要一致。",
@@ -329,6 +340,11 @@ class Session:
                     "仅预览管理状态，未下发。无法确认管理路径或业务影响。再次预览前请重读接口配置。",
                     "Administrative state only. Nothing sent. Check access and traffic impact independently. "
                     "Read the interface configuration again for another preview.")
+            if access:
+                self.ssh_preview += "\n" + self.tr(
+                    "只预览已列出的 VLAN。未下发，管理路径和业务影响未知。再次预览前请重读接口配置和成员表。",
+                    "Listed VLANs only. Nothing sent. Management and traffic impact unknown. "
+                    "Read configuration and membership again for another preview.")
             return self.ssh_preview
         if not self.profile.writable or self.blocked:
             raise Error("E7001")
@@ -403,7 +419,7 @@ class Session:
         view = display_routes(result, self.ctx.syntax, self.profile.vendor, self.lang == "zh")
         return f"[{label} · {len(result)}] {self.driver.query('routes')}\n{view}"
 
-    def _vlan_overview(self, selection: tuple[str, str] | None) -> str:
+    def _vlan_overview(self, selection: tuple[str, str] | None, *, selected: str = "") -> str:
         self.raw = ""
         self.event("query.vlans")
         if self.device.simulation:
@@ -414,7 +430,7 @@ class Session:
             if self.preview is not None:
                 label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
         else:
-            records = self.device.vlan_overview()
+            records = self.device.vlan_overview(selected)
             self.raw = "\n".join(item.raw for item in records)
             view = display_vlans(records, self.ctx.syntax, selection, self.lang == "zh")
             label = self.tr("VLAN 摘要 · ? 未知 · - 未列出端口", "VLAN summary · ? unknown · - no ports listed")
@@ -634,7 +650,7 @@ class Session:
             return self.changes.report(self.lang == "zh", reset=line.endswith(" clear"), syntax=self.ctx.syntax,
                                        in_config=self.ctx.view not in ("user", "priv"), simulated=self.device.simulation)
         if line in (":interface config", ":interface status"):
-            self._forget_interface_read()
+            self.forget_interface_read()
             return self._selected_query("config" if line == ":interface config" else "ports")
         if line == ":capabilities":
             return self.profile.evidence + "\n" + "\n".join(
@@ -694,7 +710,7 @@ class Session:
             if line != ":discard" and (self.pending or self.preview):
                 raise Error("E7003", hints=(":discard",))
             syntax = self.ctx.syntax if line == ":discard" else arg
-            self._forget_interface_read()
+            self.forget_interface_read()
             self.ctx = Context(self.profile.vendor if syntax == "native" else syntax)
             self.pending = self.preview = self.preview_base = self.last = None
             self.code = self.raw = self.ssh_preview = ""

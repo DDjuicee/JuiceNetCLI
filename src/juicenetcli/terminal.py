@@ -85,6 +85,7 @@ class Workspace:
                           dry_run=inherit and s.dry_run, manual=inherit and s.manual,
                           lang=s.lang, journal=s.journal)
             new.errors = s.errors
+            s.forget_interface_read()
             self.serial += 1
             self.sessions[self.serial] = new
             self.active = self.serial
@@ -94,7 +95,10 @@ class Workspace:
                 return "  ".join(self.complete(command[:-1])) or "∅"
             if command[5:] not in {str(n) for n in self.sessions}:
                 raise Error("E1003", hints=(":sessions",))
-            self.active = int(command[5:])
+            selected = int(command[5:])
+            if selected != self.active:
+                s.forget_interface_read()
+            self.active = selected
             self.detached = None
             return self.current.summary()
         if command == ":exit":

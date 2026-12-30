@@ -1,5 +1,12 @@
 # JuiceNetCLI 变更记录
 
+## 0.69.0 · 核对端口归属后双向预览 Access VLAN 调整
+
+- 从已核对的 IP 摘要进入接口视图，依次读取单接口配置和完整 VLAN 摘要，可本地预览 `switchport access vlan 40` 或 `port default vlan 40` 对应的目标命令。
+- 要求配置明确指定当前 VLAN，当前接口只在一个 VLAN 中出现且相符，目标 VLAN 已列出。Cisco 还要显示 active，VRP 还要确认当前成员无标签且链路状态一致。
+- 只预览一次，不自动读取、不写入、不发确认码。再次预览需要重读两份查询，`:plan`、`:diff` 可查看已有结果。
+- 离开当前 SSH 会话时清除端口的启停和 VLAN 预览依据，不跨会话复用。
+
 ## 0.68.0 · 跨厂商按目的 IPv4 地址查找路由
 
 - 在 SSH 输入 `show ip route 198.51.100.7` 或 `display ip routing-table 198.51.100.7`，从固定整表命令的可识别记录中选择最长前缀，保留该前缀列出的多条路径。

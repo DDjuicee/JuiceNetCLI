@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.68.0 兼容性矩阵
+# JuiceNetCLI 0.69.0 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -23,7 +23,7 @@
 | name Campus | name Campus | vlan.name | L1 / 中 | VLAN 视图，检查重名、回读 | 通过 | 未测 | 仅模型内名称，不映射描述 |
 | interface Gi0/1 | interface GE0/0/1 | select interface | L3 / 读 | 必须在各自目标清单中存在 | 通过 | 未测 | 仅双目标离线实验（`preflight`、`compare`）按 JN-SIM-4 编号配对，真实设备不做推断 |
 | switchport mode access / trunk | port link-type access / trunk | set mode | L3 / 中 | 二层口，回读模式与默认列表 | 通过 | 未测 | 已配置 Trunk 切回 Access 会拒绝 |
-| switchport access vlan 10 | port default vlan 10 | set access_vlan | L1 / 中 | VLAN 已存在且端口是 Access，回读端口 | 通过 | 未测 | 不自动创建引用资源 |
+| switchport access vlan 10 | port default vlan 10 | set access_vlan | 模拟 L1 / SSH 预览 L3 | VLAN 已存在且端口是 Access，SSH 需核对配置与成员关系 | 通过 | 未测 | 不创建 VLAN，SSH 无执行确认码 |
 | switchport trunk allowed vlan add 40 | port trunk allow-pass vlan 40 | add allowed | L3 / 中 | Trunk，比较完整集合 | 通过 | 未测 | 需核对厂商默认放行集合 |
 | switchport trunk allowed vlan remove 20,30 | undo port trunk allow-pass vlan 20 30 | remove allowed | L3 / 高 | Trunk，回读并支持反向补偿 | 通过 | 未测 | 影响业务流量 |
 | switchport trunk allowed vlan 10,40 | 先 add 40，后 undo 20 30，具体取决于原列表 | replace allowed | L3 / 高或中 | 单向，原列表 10、20、30，验证精确集合 | 通过 | 未测 | 有移除时高风险，临时扩大集合 |
@@ -38,6 +38,8 @@
 | 不存在的接口 | 不存在的接口 | inventory lookup | L5 / 禁止 | 完整清单确认不存在 | 拒绝通过 | 未测 | 不完整清单返回 UNKNOWN |
 
 ## 证据和限制
+
+- SSH Access VLAN 预览仅适用于显式配置了 VLAN 和管理状态的无地址千兆 Access 口。只用成员表列出的信息核对。未实现 Voice VLAN、混合口、业务通断或写入。命令语法参考 [Cisco Catalyst 9300 Access 端口配置](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-8/configuration_guide/vlan/b_178_vlan_9300_cg.pdf#page=39) 和[华为接口配置示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ar/en/content/ar/29_edesk_user_cannot_ping_gateway/edesk_user_cannot_ping_gateway_edesk004.html)。具体目标设备须独立核对型号、VLAN 范围与端口限制。
 
 - 目的地址查询仅接受一个点分十进制 IPv4 地址。支持 IOS 常见 C、L、S、O、R、B、D 行和 VRP Public 表的常见 Direct、Static、OSPF 等记录。未知协议或列会停止。没有 VRF、IPv6、递归下一跳解析或转发验证。
 

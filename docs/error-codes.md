@@ -28,6 +28,8 @@
 
 ## 从诊断定位脚本
 
+- Access VLAN 预览报 E3003 时，先从完整 IP 摘要进入接口视图。重新执行 `:interface config`，紧接着执行 `do sh vlan brief` 或 `dis vlan brief`，不要筛选。核实当前 VLAN 唯一、成员关系一致且目标 VLAN 已列出。
+
 - 目的地址查询出现 E4002 时，可能是整表没有匹配、计数矛盾或回显格式未支持。经授权后可用不带地址的 `show ip route` 或 `display ip routing-table` 查看原始表。没有匹配也不能判断目的地址是否可达。
 
 - 单接口 IP 查询报 E4002 时，请先检查完整 IP 接口摘要，核实接口类型和每一段编号。有些物理口不会出现在 IP 摘要中。

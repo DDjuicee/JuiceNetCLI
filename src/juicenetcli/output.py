@@ -279,6 +279,15 @@ def brief(rows: Sequence[Row], syntax: Vendor) -> str:
     return "\n".join(lines)
 
 
+def select_brief(table: str, selection: tuple[str, str], zh: bool) -> str:
+    """Apply a literal match to the fully checked, operator-facing rows. Keep the header."""
+    action, needle = selection
+    header, *rows = table.split("\n")
+    kept = [row for row in rows if (needle in " ".join(row.split())) == (action == "include")]
+    label = "本地筛选" if zh else "local filter"
+    return "\n".join([f"[{label} · {action} · {len(kept)}/{len(rows)}]", header, *kept])
+
+
 def configuration(state: State, driver: Driver) -> str:
     lines = [driver.hostname(state.hostname)]
     for vid, name in sorted(state.vlans.items()):

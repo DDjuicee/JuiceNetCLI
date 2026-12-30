@@ -12,8 +12,8 @@ from .drivers import Driver
 from .ensp_windows import client_pid
 from .errors import Error, clean
 from .model import Vendor
-from .output import brief, review_inventory
-from .parser import QUERIES, parse_console_query
+from .output import brief, review_inventory, select_brief
+from .parser import QUERIES, parse_console_query, split_brief_filter
 from .ssh import checked_output, identify
 from .terminal import is_console
 from .topology import console_target
@@ -131,7 +131,7 @@ def _identity(sock: socket.socket, prompt: bytes, model: str) -> tuple[str, str,
 def _run(sock: socket.socket, model: str, queries, zh: bool) -> None:
     prompt = _open_prompt(sock)
     identity = None
-    for syntax, key in queries:
+    for syntax, key, selection in queries:
         if identity is None or key == "version":
             observed = _identity(sock, prompt, model)
             if identity and observed != identity:
@@ -148,17 +148,20 @@ def _run(sock: socket.socket, model: str, queries, zh: bool) -> None:
             output = brief(inventory.rows, syntax)
             if clean(output) != output:
                 raise Error("E4002", "eNSP · interface fields")
+            if selection:
+                output = select_brief(output, selection, zh)
         label = "eNSP 实时只读" if zh else "eNSP live read-only"
         source, target = QUERIES[syntax][key], _DRIVER.query(key)
         print(f"[{label}] {source}  →  {target}" if source != target else f"[{label}] {target}")
         print(output, flush=True)
 
 
-def _query(line: str, syntax: Vendor | None) -> tuple[Vendor, str]:
-    query = parse_console_query(line, allow_short=True)
-    if not query or (syntax is not None and query[0] != syntax):
+def _query(line: str, syntax: Vendor | None) -> tuple[Vendor, str, tuple[str, str] | None]:
+    base, selection = split_brief_filter(line)
+    query = parse_console_query(base, allow_short=True)
+    if not query or (syntax is not None and query[0] != syntax) or (selection and query[1] != "brief"):
         raise Error("E1003", "eNSP · show/display version | show/display ip interface brief")
-    return query
+    return *query, selection
 
 
 def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool):
@@ -185,6 +188,7 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool):
                 verb = "sh" if vendor == "cisco" else "dis"
                 print(f'{QUERIES[vendor]["version"]} ({verb} ver)')
                 print(f'{QUERIES[vendor]["brief"]} ({verb} ip int br)')
+            print("接口摘要本地筛选" if zh else "Local interface filter", " | include down  /  | exclude unassigned")
             continue
         try:
             query = _query(line, syntax)

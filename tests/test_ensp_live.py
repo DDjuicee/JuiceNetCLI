@@ -215,6 +215,47 @@ class LiveConsoleTests(unittest.TestCase):
                 self.assertIn("E1003", output)
         self.assertIn("E1003", self.cli("display version", extra=("--syntax", "cisco"), status=1, open_peer=False))
 
+    def test_local_include_selects_cisco_rows_after_formatting_without_extra_wire_text(self):
+        peer = Peer(initial=PROMPT, fragment=True)
+        out = self.cli("sh ip int br | include *down", peer=peer, extra=("--lang", "en"))
+        self.assertEqual(peer.sent, [VERSION, BRIEF])
+        self.assertIn("include · 1/2", out)
+        self.assertIn("IP-Address", out)
+        self.assertIn("Vlanif10", out)
+        self.assertNotIn("192.0.2.10/24", out)
+        self.assertNotIn("NULL0", out)
+
+    def test_local_exclude_in_vrp_and_empty_selection_keep_the_header(self):
+        peer = Peer(initial=PROMPT)
+        out = self.cli(peer=peer, stdin="dis ip int br|EXC unassigned\nsh ip int br | inc /24\n:exit\n")
+        self.assertEqual(peer.sent, [VERSION, BRIEF, BRIEF])
+        self.assertIn("exclude · 1/2", out)
+        self.assertIn("IP Address/Mask", out)
+        self.assertIn("192.0.2.10/24", out)
+        self.assertIn("include · 0/2", out)
+        self.assertIn("IP-Address", out)
+        self.assertEqual(out.count("Vlanif10"), 1)
+        self.assertNotIn("NULL0", out)
+
+    def test_filter_cannot_hide_a_broken_row_or_drop_a_bad_footer(self):
+        peer = Peer(initial=PROMPT, brief=reply("brief").replace(b"192.0.2.10/24", b"wrong"))
+        out = self.cli("sh ip int br | inc NULL0", peer=peer, status=1)
+        self.assertEqual(peer.sent, [VERSION, BRIEF])
+        self.assertIn("E4002", out)
+        self.assertNotIn("NULL0", out)
+
+    def test_invalid_filter_is_rejected_before_connect_and_never_disclosed(self):
+        for bad in ("sh ver | inc VRP", "show ip int br | begin Ethernet", "dis ip int br | include",
+                    "dis ip int br | inc x | exc y", "sh ip int br | exc x; show version",
+                    "sh ip int br | inc private-value\nexit", "sh ip int br | inc x" + " " * 1024,
+                    "sh ip int br | inc \u200bx", "sh ip int br | include password private-value"):
+            with self.subTest(bad=bad):
+                out = self.cli("sh ver", bad, open_peer=False, status=1)
+                self.assertIn("E1003", out)
+        out = self.cli(tty=True, stdin="?\nquit\n", open_peer=False)
+        self.assertIn("include", out)
+        self.assertIn("exclude", out)
+
     def test_no_connection_without_an_unambiguous_local_console_declaration(self):
         for body, node in (
             (PROJECT, "Other"), (PROJECT, "PC"), (PROJECT, ""), ("<topo/>", "Edge7"),

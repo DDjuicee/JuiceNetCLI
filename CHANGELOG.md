@@ -1,5 +1,10 @@
 # JuiceNetCLI 变更记录
 
+## 0.48.0 · 在接口摘要中直接筛选需要的行
+
+- 在 SSH、本机 eNSP 或内置模拟器输入 `sh ip int br | include down` 或 `dis ip int br | exclude unassigned`。可缩写为 `inc`、`exc`，程序保留表头并显示选中行数。
+- 在本地对按输入语法排好的接口行做区分大小写的文字匹配。先检查整张表，再筛选。实际设备只收到完整的接口摘要查询。
+
 ## 0.47.0 · 直接从终端执行跨厂商 SSH 查询
 
 - 使用 `jncli connect HOST --target huawei -c "sh ip int br"` 查询华为接口。把目标换成 `cisco` 就能输入 `dis ip int br`。重复 `-c` 可按顺序查询，不进入交互终端。

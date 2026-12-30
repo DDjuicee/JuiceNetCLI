@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.47.0 兼容性矩阵
+# JuiceNetCLI 0.48.0 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -33,6 +33,8 @@
 | 不存在的接口 | 不存在的接口 | inventory lookup | L5 / 禁止 | 完整清单确认不存在 | 拒绝通过 | 未测 | 不完整清单返回 UNKNOWN |
 
 ## 证据和限制
+
+- `show ip interface brief | include down` 与 `display ip interface brief | exclude unassigned` 支持本地筛选。固定为区分大小写的字面子串，保留表头，不实现设备正则表达式或任意管道。适用于 SSH、eNSP 实时入口和内置模拟器。
 
 - `connect --target … -c …` 双向支持上表中的六类 SSH 查询，多次指定 `-c` 按顺序执行。未通过整批语法检查时不连接。需要 Cisco 的特权视图时先写 `-c enable`，仍使用原有设备权限。
 

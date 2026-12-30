@@ -40,7 +40,11 @@ jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "show version" -c "show 
 
 交互输入、标准输入和 `-c` 都接受上述写法。程序会显示完整命令。输入 `?` 可查看当前语法的例子。每个词都从头缩写，最短分别为 `sh` 或 `dis`、`ve`、`ip`、`int`、`b`。例如 `show ip int b` 可用，`sh v`、`dis v` 和 `sh ip int` 会被拒绝。允许大小写与空格、制表符变化。离线 `ensp-query` 和保存的控制台记录仍需使用完整命令。
 
-标准输入按行处理，命令有误时报告行号并停止。管道、配置命令、特权操作和任意命令透传均不支持。外部真实设备请使用 [OpenSSH 只读入口](../README.md)，操作 Cisco 设备时用 `--target cisco` 即可默认输入华为命令。
+## 在本地筛选接口
+
+输入 `sh ip int br | inc down` 查看 down 行，或 `dis ip int br | exclude unassigned` 隐藏没有地址的行。只给节点发送原有 IP 接口摘要查询。整张表校验通过后，程序按已显示的接口行做区分大小写的字面查找，保留表头和选中行数。Cisco 栏目省略掩码，用掩码筛选时请使用华为输入。命令行写法见[筛选说明](../README.md#按接口名或状态筛选)。
+
+标准输入按行处理，命令有误时报告行号并停止。除这一项本地筛选外，不支持其他管道、配置命令、特权操作或任意命令透传。外部真实设备请使用 [OpenSSH 只读入口](../README.md)，操作 Cisco 设备时用 `--target cisco` 即可默认输入华为命令。
 
 ## 连接失败时
 

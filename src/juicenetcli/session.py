@@ -13,7 +13,7 @@ from .drivers import Driver
 from .errors import Error, clean
 from .executor import Device, check_pending, check_rollback, execute, rollback, verify
 from .model import SYNTAX, Context, Intent, Plan, State
-from .output import brief, simulated
+from .output import brief, select_brief, simulated
 from .parser import offers, parse
 from .planner import commands, dependent_routes, diff, plan_change
 from .views import navigate
@@ -254,7 +254,7 @@ class Session:
                 self.ctx = next_ctx
             return ""
         if op.action == "query":
-            return self.query(op.resource)
+            return self.query(op.resource, op.extensions[0] if op.extensions else None)
         if not self.device.simulation:
             self.ssh_preview = self.raw = ""
             self.event("preview." + op.resource)
@@ -317,7 +317,7 @@ class Session:
             raise
         return info(plan, self.driver) + "\n" + self.tr("SIM · 已回读验证", "SIM · verified by readback")
 
-    def query(self, key: str) -> str:
+    def query(self, key: str, selection: tuple[str, str] | None = None) -> str:
         cmd = self.driver.query(key)
         self.raw = ""
         if key == "config":
@@ -332,14 +332,15 @@ class Session:
                 label += self.tr(" · 实际状态，查看预演请用 :preview", " · actual state, see :preview for candidate")
         else:
             try:
-                self.raw = clean(self.device.read(key))
+                text = self.device.read(key, require_header=True) if selection else self.device.read(key)
+                self.raw = clean(text)
             finally:
                 if (key == "brief" and self.ctx.view == "interface" and
                         self.ctx.target not in self.device.snapshot().ports):
                     self.ctx = Context(self.ctx.syntax, "global")
             output, label = self.raw, self.tr("原生输出，未转换", "native output, untranslated")
             if key == "brief":
-                if self.strict_queries and self.device.inventory_warning:
+                if (self.strict_queries or selection) and self.device.inventory_warning:
                     raise Error("E4002", self.device.inventory_warning,
                                 hints=(self.tr("请检查接口摘要的列和完整性",
                                                "Check the interface summary for missing fields"),))
@@ -348,6 +349,8 @@ class Session:
                     label = self.tr("已解析行，缺失字段为 ?，:raw 查看原文", "parsed rows, ? unknown, :raw for original")
                 if self.device.inventory_warning:
                     label += " · " + self.device.inventory_warning
+        if selection:
+            output = select_brief(output, selection, self.lang == "zh")
         return f"[{label}] {cmd}\n{output}"
 
     def undo_last(self, *, preview: bool) -> str:

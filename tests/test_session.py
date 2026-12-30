@@ -10,6 +10,36 @@ def run(session, *lines):
 
 
 class SessionTests(unittest.TestCase):
+    def test_filter_is_local_literal_case_sensitive_and_does_not_modify_state(self):
+        session = Session(Simulator("huawei"), "cisco")
+        self.addCleanup(session.journal.close)
+        initial = session.device.snapshot()
+        all_rows = session.run("sh ip int br")
+        first = all_rows.splitlines()[2].split()[0]
+        result = session.run("sh ip int br | INC " + first)
+        self.assertIn("include · 1/4", result)
+        self.assertIn(first, result)
+        self.assertIn("include · 0/4", session.run("sh ip int br | inc " + first.upper()))
+        self.assertIn("include · 0/4", session.run("sh ip int br | inc .*"))
+        self.assertIn("exclude · 3/4", session.run("sh ip int br | exc " + first))
+        self.assertEqual(session.run("sh ip int br"), all_rows)
+        self.assertEqual(session.device.snapshot(), initial)
+
+    def test_filtered_do_query_retains_view_and_suggests_filter_keywords(self):
+        session = Session(Simulator("cisco"), "cisco")
+        self.addCleanup(session.journal.close)
+        run(session, "en", "conf t", "int Gi0/1")
+        before = session.ctx
+        self.assertEqual(session.complete("do sh ip int br | "), ["exclude", "include"])
+        self.assertEqual(session.complete("do sh ip int br | in"), ["include"])
+        self.assertEqual(session.complete("do sh ver | "), [])
+        self.assertIn("include · 3/4", session.run("do sh ip int br | include unassigned"))
+        self.assertIn("192.0.2.2", session.run("do sh ip int br | exclude unassigned"))
+        self.assertEqual(session.ctx, before)
+        with self.assertRaisesRegex(Error, "E1003"):
+            session.run("shutdown | inc down")
+        self.assertEqual(session.ctx, before)
+
     def test_unknown_interface_invalidates_readback_but_not_recovery(self):
         for vendor, syntax, setup, back, missing in (
                 ("huawei", "cisco", ("en", "conf t"), "exit", "GE0/0/99"),

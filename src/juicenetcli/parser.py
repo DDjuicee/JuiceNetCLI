@@ -19,9 +19,25 @@ QUERIES = {
 }
 
 
+_FILTERS = {"inc": "include", "include": "include", "exc": "exclude", "exclude": "exclude"}
+
+
+def split_brief_filter(line: str) -> tuple[str, tuple[str, str] | None]:
+    """Split one literal local row selector. The device command is never built from this text."""
+    base, pipe, tail = line.partition("|")
+    if not pipe:
+        return line, None
+    parts = tail.split()
+    if (not re.fullmatch(r"[\t -~]{1,1024}", line) or clean(line) != line or len(parts) < 2
+            or parts[0].lower() not in _FILTERS
+            or any(not re.fullmatch(r"[-A-Za-z0-9./:_!*^()+@]+", word) for word in parts[1:])):
+        raise Error("E1003", "include / exclude <text>", span=(len(base), len(line)))
+    return base.rstrip(), (_FILTERS[parts[0].lower()], " ".join(parts[1:]))
+
+
 def parse_console_query(line: str, *, allow_short: bool = False) -> tuple[Vendor, str] | None:
     """Accept two ASCII user-view queries. Only the live console opts into short forms."""
-    if not re.fullmatch(r"[\t -~]{1,1024}", line):
+    if "|" in line or not re.fullmatch(r"[\t -~]{1,1024}", line):
         return None
     command = " ".join(line.lower().split())
     syntax: Vendor = "cisco" if command.startswith("sh") else "huawei"
@@ -117,6 +133,15 @@ DANGER = {"reload", "reboot", "format", "erase", "delete", "reset", "install", "
 
 def offers(ctx: Context, prefix: str, profile: Profile, ports: list[str]) -> list[str]:
     """Only suggest valid continuations, never dispatch a suggestion."""
+    if "|" in prefix:
+        base, _, tail = prefix.partition("|")
+        try:
+            op = parse(base, ctx)
+        except Error:
+            return []
+        if op.action != "query" or op.resource != "brief":
+            return []
+        return [keyword for keyword in ("exclude", "include") if keyword.startswith(tail.lstrip().lower())]
     tokens = prefix.lower().split()
     if not tokens or prefix[-1:].isspace():
         tokens.append("")
@@ -208,6 +233,12 @@ def _prefix(mask: str, cisco: bool) -> int:
 def parse(line: str, ctx: Context) -> Intent:
     if "[redacted]" in clean(line):
         raise Error("E7002", "sensitive input", hints=("?",))
+    if "|" in line:
+        base, selection = split_brief_filter(line)
+        op = parse(base, ctx)
+        if op.action != "query" or op.resource != "brief" or not selection:
+            raise Error("E1003", "IP interface brief only", span=(line.index("|"), len(line)))
+        return replace(op, source=line, extensions=(selection,))
     bad = re.search(r"[\x00-\x08\x0a-\x1f\x7f;|]", line)
     if bad or len(line) > 1024:
         raise Error("E1003", "single command, ≤ 1024", span=bad.span() if bad else (1024, len(line)))

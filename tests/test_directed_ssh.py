@@ -225,6 +225,69 @@ class DirectedSSHTests(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_one_shot_local_filter_does_not_change_ssh_command_or_export_other_rows(self):
+        cases = (
+            ("huawei", "sh ip int br | inc EXAMPLE-VPN", "display ip interface brief", "Vlanif10", "GE0/0/1"),
+            ("cisco", "dis ip int br|include administratively down", "show ip interface brief",
+             "GigabitEthernet0/1", "Vlan10"),
+        )
+        for vendor, line, native, included, excluded in cases:
+            with self.subTest(vendor=vendor):
+                log, out, err = self.batch(vendor, line)
+                self.assertEqual(log, [QUERIES[vendor]["version"], native])
+                self.assertIn("include · 1/2", out)
+                self.assertIn(included, out)
+                self.assertNotIn(excluded, out)
+                self.assertEqual(err, "")
+
+    def test_filter_operates_on_the_current_rendering_without_pruning_inventory_or_raw(self):
+        t = DirectedTransport("huawei")
+        s = Session(Remote(t, target="huawei"), "cisco")
+        self.addCleanup(s.journal.close)
+        out = s.run("show ip interface brief | exclude unassigned")
+        self.assertIn("exclude · 1/2", out)
+        self.assertNotIn("GE0/0/1", out)
+        self.assertEqual(set(s.device.snapshot().ports), {"GE0/0/1", "Vlanif10"})
+        self.assertIn("GE0/0/1", s.run(":raw"))
+        self.assertIn("198.51.100.1/24", s.run(":raw"))
+        self.assertIn("include · 0/2", s.run("sh ip int br | inc /24"))
+        s.run(":syntax huawei")
+        self.assertIn("include · 1/2", s.run("dis ip int br | inc /24"))
+        self.assertEqual(t.commands, ["display version"] + ["display ip interface brief"] * 3)
+
+    def test_interactive_filters_cannot_turn_an_incomplete_ssh_table_into_a_success(self):
+        class Partial(DirectedTransport):
+            def query(self, command):
+                output = super().query(command)
+                if command == "show ip interface brief":
+                    output = output.replace("192.0.2.1", "invalid")
+                return output
+        t = Partial("cisco")
+        s = Session(Remote(t, target="cisco"), "huawei", strict_queries=False)
+        self.addCleanup(s.journal.close)
+        with self.assertRaisesRegex(Error, "E4002"):
+            s.run("dis ip int br | include down")
+        self.assertEqual(s.profile.support("brief"), Support.UNKNOWN)
+        self.assertEqual(t.commands, ["show version", "show ip interface brief"])
+
+    def test_filter_on_configuration_or_any_other_request_never_reaches_ssh(self):
+        with patch("juicenetcli.ssh.OpenSSH") as ssh:
+            for line in ("sh run | inc hostname", "sh int | exc down", "sh ver | include IOS",
+                         "sh ip int br | include up | exclude down", "sh ip int br | redirect name"):
+                with self.subTest(command=line):
+                    log, _, err = self.batch("huawei", "en", line, status=1)
+                    self.assertEqual(log, [])
+                    self.assertIn("-c 2", err)
+            ssh.assert_not_called()
+
+    def test_filter_requires_a_header_even_if_individual_rows_look_valid(self):
+        for vendor, line in (("cisco", "dis ip int br | inc up"), ("huawei", "sh ip int br | exc unassigned")):
+            body = sample(vendor, "brief").split("\n", 1)[1]
+            log, out, err = self.batch(vendor, line, replies={2: body}, status=1)
+            self.assertEqual(len(log), 2)
+            self.assertEqual(out, "")
+            self.assertIn("E4002", err)
+
     def test_huawei_target_starts_in_cisco_and_only_receives_requested_vrp_commands(self):
         log, out, err = self.cli("huawei", "show ip interface brief\nshow vlan\nshow interfaces\n"
                                 "show ip route\nshow version\n:exit\n")

@@ -421,7 +421,7 @@ class Remote:
         # A failed probe must not publish half of a new snapshot to the old session.
         return Remote(self.transport, expected=self._identity, target=self._target)
 
-    def read(self, key: str) -> str:
+    def read(self, key: str, *, require_header: bool = False) -> str:
         # Only the first read of a prevalidated batch can consume its opening probe.
         opening, self._opening_version = self._opening_version, None
         if not self.connected:
@@ -455,7 +455,7 @@ class Remote:
                 self._expire()
             raise
         if key == "brief":
-            inventory = review_inventory(text, self.profile.vendor)
+            inventory = review_inventory(text, self.profile.vendor, require_header=require_header)
             self.brief_rows, skipped = inventory.rows, len(inventory.rejected)
             self.state.ports = {row.name: Port(0) for row in self.brief_rows}
             if problem := inventory.count_error:

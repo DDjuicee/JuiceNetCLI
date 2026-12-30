@@ -4,11 +4,25 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.53.0 · Python 3.11+
+DDjuice · JuiceNet · 0.54.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.53.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.53.0/JuiceNetCLI-v0.53.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.54.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.54.0/JuiceNetCLI-v0.54.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
+
+**直接连接**　安装 Python 3.11+ 后完整解压 ZIP，双击 `JuiceNetCLI.cmd`。已安装命令行工具时，在交互终端运行 `jncli` 即可。
+
+| 选项 | 选择目标 | 接下来输入 |
+| --- | --- | --- |
+| `E` | Windows 本机华为 eNSP | 已启动节点的工程路径、画布节点名，然后输入 `sh ver` 或 `sh ip int br` |
+| `H` | SSH 连接华为 | 确认连接后用 Cisco 命令，如 `sh ip int br` |
+| `C` | SSH 连接 Cisco | 确认连接后用华为命令，如 `dis ip int br` |
+| `L` | 离线工具 | 可直接在首页输入原菜单编号 1–15 |
+| `0` 或回车 | 退出 | 默认不连接 |
+
+SSH 依次询问主机、账号、端口和 `known_hosts` 文件。请预先核对主机密钥，配置只读账号与公钥认证。核实方向、地址和端口后输入 `CONNECT` 或“连接”，按回车则取消。不要输入密码。会话中用 `:exit` 退出。若只想在内存中保留 SSH 连接登记，运行 `jncli open --ephemeral`。
+
+**直接指定目标**　脚本和一次性查询可用下列入口。
 
 | 目标 | 在安装后的终端中连接 | 操作命令 |
 | --- | --- | --- |
@@ -20,9 +34,9 @@ DDjuice · JuiceNet · 0.53.0 · Python 3.11+
 
 一次查询后退出时，SSH 和 eNSP 连接命令都可以追加 `-c "sh ip int br"`（Cisco 输入）或 `-c "dis ip int br"`（华为输入）。详见[授权设备的只读 SSH](#从命令行查询后退出)和[接口筛选](#按接口名或状态筛选)。
 
-真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。双击 `JuiceNetCLI.cmd` 可打开离线菜单，实际连接请使用上表的命令行入口。
+真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。`jncli start` 直接进入离线菜单。启动菜单的输入或输出重定向时也只提供离线工具。
 
-**当前范围**　0.53.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.54.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -52,29 +66,33 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.53.0)下载 `juicenetcli-0.53.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.54.0)下载 `juicenetcli-0.54.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.53.0
-.\.venv-0.53.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.53.0-py3-none-any.whl
-.\.venv-0.53.0\Scripts\jncli.exe --version
-.\.venv-0.53.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.53.0\Scripts\jncli.exe start
+python -m venv .venv-0.54.0
+.\.venv-0.54.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.54.0-py3-none-any.whl
+.\.venv-0.54.0\Scripts\jncli.exe --version
+.\.venv-0.54.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.54.0\Scripts\jncli.exe open
+# 只使用离线工具时，上一行改用下面的命令
+# .\.venv-0.54.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.53.0
-.venv-0.53.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.53.0-py3-none-any.whl
-.venv-0.53.0/bin/jncli --version
-.venv-0.53.0/bin/jncli doctor --require-metadata
-.venv-0.53.0/bin/jncli start
+python3 -m venv .venv-0.54.0
+.venv-0.54.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.54.0-py3-none-any.whl
+.venv-0.54.0/bin/jncli --version
+.venv-0.54.0/bin/jncli doctor --require-metadata
+.venv-0.54.0/bin/jncli open
+# 只使用离线工具时，上一行改用下面的命令
+# .venv-0.54.0/bin/jncli start
 ```
 
-按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `start` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
+按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `open` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
 
 下文的 `jncli` 和 `juicenetcli` 指向同一程序。未激活虚拟环境时，Windows 可以直接用 `.\.venv\Scripts\jncli.exe`。Windows 默认使用内置控制台，支持问号帮助、Tab、历史和 Ctrl+Z。其他平台优先使用已安装的 prompt_toolkit，否则使用基础终端。在最简输入模式下可输入 `?` 后回车。
 
@@ -97,7 +115,7 @@ jncli ensp-topology "lab.topo"
 
 若显示 Cloud，请在 eNSP 中核实外部绑定。文件中的有线连接无法确定哪些接口会出现在 IP 摘要中。详见[离线检查 eNSP 工程](docs/replay.md#离线检查-ensp-工程)。
 
-**节点正在运行时**，请在安装后的终端使用 `jncli ensp-connect`。只需一次查询时可以追加 `-c "show ip interface brief"`。下方的菜单 15、`ensp-check` 与 `ensp-query` 面向已经保存的文件。
+**节点正在运行时**，选择 `E`，或在安装后的终端使用 `jncli ensp-connect`。只需一次查询时可以追加 `-c "show ip interface brief"`。下方的菜单 15、`ensp-check` 与 `ensp-query` 面向已经保存的文件。
 
 **已有华为 eNSP 实验记录时，选菜单 15。** 双击解压后的 `JuiceNetCLI.cmd`，输入 `15`，再选 `1` 核对普通摘要或 `2` 核对分页摘要。粘贴存放脱敏文件的本机文件夹路径，保留资源管理器添加的双引号也可以。交互时直接按回车可取消。
 
@@ -129,7 +147,7 @@ jncli ensp-query examples/vrp-console "display ip interface brief" --show-values
 
 **想看执行到一半出错怎么办，选择菜单 10。** 模拟端口原来允许 VLAN 10、20、30 通过。程序先预演改成 10、40，再让第二条变更故意失败。你会看到系统撤销先前加上的 40，并核对端口和整个模拟器是否回到原状。演示不需要输入设备命令。命令行也可运行 `jncli recovery-demo`，英文版加 `--lang en`。
 
-**第一次自己输入命令时，建议从菜单 7 开始。** 选择 7 可用思科命令练习操作华为，选择 8 则方向相反。每步只做一件事，不知道该输入什么就键入 `?` 再按回车。程序会给出本步示例，接受无歧义的缩写。答错时不会发出命令，输入 `:exit` 可放弃本次练习。
+**需要离线模拟一次完整变更时，可选菜单 7 或 8。** 选择 7 可用思科命令练习操作华为，选择 8 则方向相反。每步只做一件事，不知道该输入什么就键入 `?` 再按回车。程序会给出本步示例，接受无歧义的缩写。答错时不会发出命令，输入 `:exit` 可放弃本次练习。
 
 练习中会创建 VLAN 10，把第一个端口加入该组，回读检查，然后预览并执行两次撤销。每次改变状态都会展示模拟设备实际收到的命令。完整状态恢复后才显示通过。练习全程使用临时模拟器和内存审计，不会连接设备。
 
@@ -142,7 +160,7 @@ jncli practice --vendor huawei
 jncli practice --vendor cisco --lang en
 ```
 
-安装后，直接在交互终端运行 `jncli` 即可打开中文菜单。也可以用 `jncli start` 打开菜单，或用 `jncli start --lang en` 切换到英文。选 1 或 2 看演示，选 3 至 5 自己练习，选 **6** 做离线自检，选 7 或 8 做分步练习，选 **9** 检查安装。退出后不保存练习进度。
+在交互终端用 `jncli open --lang en` 打开英文连接菜单。用 `jncli start` 或 `jncli start --lang en` 进入中英文离线菜单。选 1 或 2 看演示，选 3 至 5 自己练习，选 **6** 做离线自检，选 7 或 8 做分步练习，选 **9** 检查安装。退出后不保存练习进度。
 
 **更新后不确定用的是哪一版**，双击 `JuiceNetCLI.cmd` 并输入 `9`。先看运行版本，再看当前 Python 能找到的 JuiceNetCLI 安装记录。直接解压运行时没有安装记录很常见。若同时看到几个不同的版本，请先把下载包完整解压到新文件夹再打开。通过 pip 安装的用户可按上文步骤新建独立虚拟环境，安装需要的 wheel。检查不会卸载或改写任何版本。
 

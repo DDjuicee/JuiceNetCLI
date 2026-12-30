@@ -53,6 +53,10 @@ def arguments() -> argparse.ArgumentParser:
     sub = root.add_subparsers(dest="action", required=True)
     menu = sub.add_parser("start", help="Open offline demos, practice and Huawei eNSP file checks")
     menu.add_argument("--lang", choices=("zh", "en"), default="zh")
+    opening = sub.add_parser("open", allow_abbrev=False,
+                             help="Choose a read-only eNSP or SSH destination in an interactive terminal")
+    opening.add_argument("--lang", choices=("zh", "en"), default="zh")
+    opening.add_argument("--ephemeral", action="store_true", help="Keep SSH audit in memory only")
     check = sub.add_parser("check", help="Run offline checks for this simulator installation")
     check.add_argument("--lang", choices=("zh", "en"), default="zh")
     check.add_argument("--json", action="store_true", help="Print a machine-readable summary")
@@ -176,7 +180,7 @@ def arguments() -> argparse.ArgumentParser:
                           help="One JSON object for -c version and IP summary queries. Includes addresses")
         item.add_argument("--expect-file", type=Path, action=_SinglePath,
                           help="Compare every full IP summary with a trusted local JSON reference. Requires --json")
-    for item in (menu, sim, ssh):
+    for item in (menu, opening, sim, ssh):
         terminal = item.add_mutually_exclusive_group()
         terminal.add_argument("--basic-terminal", action="store_true",
                               help="Use built-in terminal input (default on Windows)")
@@ -211,7 +215,26 @@ def main() -> int:
         if hasattr(stream, "reconfigure") and not is_console(stream):
             stream.reconfigure(encoding="utf-8")
     parser = arguments()
-    args = parser.parse_args(["start"] if len(sys.argv) == 1 and is_console(sys.stdin) else None)
+    args = parser.parse_args(["open"] if len(sys.argv) == 1 and is_console(sys.stdin) else None)
+    initial = ""
+    if args.action == "open":
+        if is_console(sys.stdin) and is_console(sys.stdout):
+            from .launch import choose
+
+            try:
+                launch = choose(args.lang, basic=args.basic_terminal, ephemeral=args.ephemeral)
+            except KeyboardInterrupt:
+                return 130
+            except (OSError, UnicodeError):
+                print(Error("E1005").d.render(args.lang, "brief"), file=sys.stderr)
+                return 1
+            if launch is None:
+                return 0
+            initial = launch.initial
+            args = parser.parse_args((["--no-banner"] if args.no_banner else []) + list(launch.argv))
+        else:
+            # The ZIP launcher also serves legacy menu scripts. Redirects are offline-only.
+            args.action = "start"
     # Apply implicit choices only after rejecting repeated explicit selections.
     if args.action in ("practice", "demo", "capabilities") and args.vendor is None:
         args.vendor = "huawei"
@@ -355,7 +378,8 @@ def main() -> int:
             if args.action == "demo":
                 return run_demo(args.vendor, lang, log, simple=args.simple)
             if args.action == "start":
-                return start(lang, log, basic=args.basic_terminal, file_input=_regular_file(sys.stdin))
+                return start(lang, log, basic=args.basic_terminal, file_input=_regular_file(sys.stdin),
+                             initial=initial)
             stream = stack.enter_context(args.file.open(encoding="utf-8-sig")) if args.file else sys.stdin
             if not args.no_banner and not commands:
                 print(BRAND + "\n")

@@ -21,7 +21,7 @@ class PackageTests(unittest.TestCase):
         guide = body.split("## 2")[0]
         folder = f".venv-{__version__}"
         for name in (rf".\{folder}\Scripts\jncli.exe", f"{folder}/bin/jncli"):
-            for args in ("--version", "doctor --require-metadata", "start"):
+            for args in ("--version", "doctor --require-metadata", "open", "start"):
                 self.assertIn(f"{name} {args}", guide)
         self.assertNotIn(".venv-offline", guide)
 

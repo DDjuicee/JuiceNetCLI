@@ -121,7 +121,7 @@ def _ensp_menu(ask: Callable[[str], str], lang: str, *, scripted: bool, line_off
     return run_ensp(Path(value), paged=layout == "2", lang=lang)
 
 
-def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool = False) -> int:
+def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool = False, initial: str = "") -> int:
     consumed = 0
     # A pipe has strict script semantics, but only a regular file has a finite tail.
     scripted = file_input or not is_console(sys.stdin)
@@ -177,7 +177,8 @@ def start(lang: str, journal: Journal, *, basic: bool = False, file_input: bool 
     while True:
         try:
             prompt = f"\n请输入编号，回车选择 {default} > " if zh else f"\nChoose an option [{default}] > "
-            choice = ask(prompt).strip().casefold() or default
+            choice = initial or ask(prompt).strip().casefold() or default
+            initial = ""
         except EOFError:
             if scripted and not selected:
                 raise Error("E1003", hints=("脚本中没有菜单选择" if zh else "No menu selection in script",))

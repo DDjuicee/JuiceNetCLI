@@ -52,16 +52,26 @@ class Transport(Protocol):
     def query(self, command: str) -> str: ...
 
 
+def validate_host(host: str) -> None:
+    if ":" in host:
+        try:
+            IPv6Address(host)
+        except ValueError as exc:
+            raise Error("E1003", "IPv6") from exc
+    if not re.fullmatch(r"[A-Za-z0-9:][A-Za-z0-9.:-]{0,252}", host):
+        raise Error("E1003", "SSH host")
+
+
+def validate_user(user: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127}", user):
+        raise Error("E1003", "SSH user")
+
+
 class OpenSSH:
     def __init__(self, host: str, port: int = 22, user: str | None = None,
                  timeout: int = 10, known_hosts: Path | None = None):
-        if ":" in host:
-            try:
-                IPv6Address(host)
-            except ValueError as exc:
-                raise Error("E1003", "IPv6") from exc
-        if (not re.fullmatch(r"[A-Za-z0-9:][A-Za-z0-9.:-]{0,252}", host) or
-                not 1 <= port <= 65535 or not 1 <= timeout <= 120):
+        validate_host(host)
+        if not 1 <= port <= 65535 or not 1 <= timeout <= 120:
             raise Error("E1003", "host / port 1–65535 / timeout 1–120")
         self.host, self.timeout = host, timeout
         self.destination = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
@@ -75,8 +85,7 @@ class OpenSSH:
                 raise Error("E1003", "known_hosts")
             args += ["-o", f'UserKnownHostsFile="{path}"']
         if user:
-            if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127}", user):
-                raise Error("E1003", "SSH user")
+            validate_user(user)
             args += ["-l", user]
         self.args = [*args, host]
 

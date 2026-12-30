@@ -27,7 +27,7 @@ class _Inputs:
         return value
 
 
-def inspect_suite(directory: Path) -> dict:
+def inspect_suite(directory: Path, *, explain: bool = False) -> dict:
     inputs = _Inputs()
     cases = []
     for vendor in VENDORS:
@@ -36,7 +36,7 @@ def inspect_suite(directory: Path) -> dict:
                 report = replay.inspect_captures(
                     vendor, directory / f"{vendor}-version.txt", directory / f"{vendor}-{layout}.txt",
                     directory / f"{vendor}-config.txt", directory / f"{vendor}-expect.json",
-                    paged_brief=layout == "paged", reader=inputs.read,
+                    paged_brief=layout == "paged", reader=inputs.read, explain=explain,
                 )
                 comparison = report.get("comparison") or {}
                 if report["ok"] and not (comparison.get("ok") and comparison.get("config_matches")):
@@ -49,7 +49,7 @@ def inspect_suite(directory: Path) -> dict:
             "passed": passed, "total": len(cases), "cases": cases}
 
 
-def _describe(item: dict, zh: bool) -> str:
+def _describe(item: dict, zh: bool, *, explain: bool = False) -> str:
     vendor, layout = item["case"].split("-")
     name = "Cisco IOS" if vendor == "cisco" else "Huawei VRP"
     label = ("分页" if layout == "paged" else "普通") if zh else layout
@@ -75,11 +75,37 @@ def _describe(item: dict, zh: bool) -> str:
             fields.append("型号或版本不同" if zh else "identity mismatch")
         if pos := diff.get("first_config_difference"):
             fields.append(f"配置投影第 {pos} 行" if zh else f"config projection line {pos}")
+        if pos := diff.get("observed_config_line"):
+            fields.append(f"配置原文第 {pos} 行" if zh else f"config source line {pos}")
+        if explain:
+            return "\n".join([" · ".join(fields), *_locations(diff, zh)])
     return " · ".join(fields)
 
 
-def run_suite(directory: Path, *, lang: str, as_json: bool) -> int:
-    result = inspect_suite(directory)
+def _locations(comparison: dict, zh: bool) -> list[str]:
+    details = []
+    labels = {"address": "地址", "physical": "物理状态", "protocol": "协议状态", "vpn": "VPN",
+              "missing": "缺少接口", "unexpected": "多出接口"}
+    for difference in comparison.get("differences", []):
+        parts = []
+        if index := difference.get("expected_index"):
+            parts.append(f"清单第 {index} 项" if zh else f"reference item {index}")
+        if page := difference.get("observed_page"):
+            parts.append(f"第 {page} 页" if zh else f"page {page}")
+        if line := difference.get("observed_line"):
+            parts.append(f"摘要第 {line} 行" if zh else f"brief line {line}")
+        parts.append("、".join(f"{labels[field]} ({field})" for field in difference["fields"])
+                     if zh else ", ".join(difference["fields"]))
+        details.append("  " + " · ".join(parts))
+    total = sum(comparison.get(key, 0) for key in ("missing", "changed", "unexpected"))
+    if total > len(details):
+        details.append(f"  仅列出前 {len(details)} 项，共 {total} 项接口差异。" if zh else
+                       f"  Showing the first {len(details)} of {total} interface differences.")
+    return details
+
+
+def run_suite(directory: Path, *, lang: str, as_json: bool, explain: bool = False) -> int:
+    result = inspect_suite(directory, explain=explain)
     if as_json:
         print(json.dumps(result, sort_keys=True))
     else:
@@ -87,5 +113,5 @@ def run_suite(directory: Path, *, lang: str, as_json: bool) -> int:
         title = "离线回放 · 未连接设备" if zh else "Offline replay · No device connection"
         print(f"{title} · {result['passed']}/{result['total']}")
         for item in result["cases"]:
-            print(_describe(item, zh))
+            print(_describe(item, zh, explain=explain))
     return 0 if result["ok"] else 1

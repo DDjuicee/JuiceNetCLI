@@ -1,4 +1,4 @@
-# JuiceNetCLI 0.35.0 兼容性矩阵
+# JuiceNetCLI 0.36.0 兼容性矩阵
 
 下表使用双向记法。左列是 Cisco IOS 输入、右列是 Huawei VRP 目标命令，反向阅读时输入和目标交换。单向行另有标记。目标版本仅为 JN-SIM-4 的 IOS-SIM/1 和 VRP-SIM/1。两种原生输入也复用该模型。所有“通过”均指内置模拟器测试，**没有已认证的物理型号、系统版本或真实转发结果**。
 
@@ -38,6 +38,7 @@
 
 - `replay --paged-brief` 已用两组合成样本验证离线分页。支持 Cisco IOS 和 Huawei VRP 的 IP 接口摘要，要求提供独立清单。未验证实机分页交互。SSH 遇到翻页提示时丢弃本次结果。
 - `replay --vrp-console` 用两份独立的华为用户视图回显检查查询命令和提示符，要求完整 IP 接口表头。合成测试覆盖输入错配、分页和清单差异。此模式没有控制台连接能力，不核验真实设备身份。
+- `replay --explain` 和 `replay-suite --explain` 对照 IOS、VRP 的独立清单，按脱敏原文件的换行记录接口及配置差异位置。合成回放覆盖图例、提示符、横幅、跨页和清单排序不同的情况。
 - VRP 接口统计已用合成回放和模拟传输测试。程序核对 Physical 和 Protocol 的四项计数，保留 `*down`、`up(s)` 等状态原文。计数无法证明接口身份。格式参考[华为 AR 诊断示例](https://info.support.huawei.com/network/ptmngsys/Web/tsrev_ar/cn/content/ar/27_edesk_gre_tunnel_cannot_configuration/edesk_gre_tunnel_cannot_configuration_edesk004.html)。
 
 - `start` 与 `demo --simple` 在两个模拟目标上运行，覆盖网络分组创建、端口归属、回读与完整撤销。简明模式只使用模拟器。

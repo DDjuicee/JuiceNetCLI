@@ -152,7 +152,7 @@ def _check_page_layout(raw: str, vendor: Vendor, breaks: list[int]) -> None:
 
 
 def review_inventory(raw: str, vendor: Vendor, *, page_breaks: list[int] | None = None,
-                     require_header: bool = False) -> Inventory:
+                     require_header: bool = False, source_lines: list[int] | None = None) -> Inventory:
     """Check individual rows before trusting any counters for the complete table."""
     rows: list[Row] = []
     counts = []
@@ -208,6 +208,8 @@ def review_inventory(raw: str, vendor: Vendor, *, page_breaks: list[int] | None 
             inferred_vpn = has_vpn
         seen.add(row.name.casefold())
         rows.append(row)
+        if source_lines is not None:
+            source_lines.append(number)
     result = Inventory(rows, rejected)
     if counts and not rejected:
         result.count_error = _count_error(counts, rows, header_seen)

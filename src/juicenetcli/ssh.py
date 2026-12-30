@@ -268,7 +268,7 @@ _LIST_TAIL = re.compile(r"(?:[0-9, -]|to)+")
 _GLOBAL = re.compile(r"^(?:(?:no |undo )?ip route(?:-static)?|(?:undo )?vlan batch)(?: |$)")
 
 
-def config_lines(text: str) -> list[str]:
+def config_lines(text: str, *, source_lines: list[int] | None = None) -> list[str]:
     """Only show a narrow projection. Drop free-form values, banners and secret bodies."""
     result = []
     in_port = False
@@ -290,6 +290,8 @@ def config_lines(text: str) -> list[str]:
             elif not in_port:
                 raise CaptureError("missing_interface", number)
             result.append(line[:len(line) - len(line.lstrip())] + command)
+            if source_lines is not None:
+                source_lines.append(number)
         elif _SCOPE.match(command):
             raise CaptureError("invalid_config_line", number)
     return result

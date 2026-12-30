@@ -50,7 +50,7 @@ class ReplayTests(unittest.TestCase):
                 self.assertEqual(out.getvalue(), "")
 
     def check(self, vendor="cisco", *, version=None, brief=None, config=None, expect=None, error=None,
-              paged=False, console=False):
+              paged=False, console=False, explain=False):
         argv = ["jncli", "replay", "--vendor", vendor,
                 "--version-file", str(version or SAMPLES / f"{vendor}-version.txt"),
                 "--brief-file", str(brief or SAMPLES / f"{vendor}-brief.txt")]
@@ -62,6 +62,8 @@ class ReplayTests(unittest.TestCase):
             argv.append("--paged-brief")
         if console:
             argv.append("--vrp-console")
+        if explain:
+            argv.append("--explain")
         out, err = io.StringIO(), io.StringIO()
         with (
             patch("sys.argv", argv),
@@ -707,6 +709,81 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual((diff["missing"], diff["unexpected"], diff["changed"]), (1, 1, 0))
         self.assertEqual(diff["differences"], [{"expected_index": 1, "fields": ["missing"]},
                                               {"observed_index": 1, "fields": ["unexpected"]}])
+
+    def test_explain_tracks_original_paged_console_lines_even_when_reference_order_differs(self):
+        raw = (CONSOLE / "huawei-brief.txt").read_text("utf8")
+        header = raw.splitlines()[8]
+        raw = raw.replace("Vlanif10", f"---- More ----\n\n{header}\nVlanif10")
+        raw = raw.replace("192.0.2.10/24", "192.0.2.10/25").replace("NULL0", "NULL9")
+        self.path.write_bytes(("\n" + raw.replace("\n", "\r\n")).encode("utf-8-sig"))
+        opts = {"version": CONSOLE / "huawei-version.txt", "brief": self.path,
+                "expect": CONSOLE / "huawei-expect.json", "console": True, "paged": True}
+        report = self.check("huawei", explain=True, error="E6001", **opts)
+        self.assertEqual(report["comparison"]["differences"], [
+            {"expected_index": 1, "observed_index": 2, "fields": ["address"],
+             "observed_line": 15, "observed_page": 2},
+            {"expected_index": 2, "fields": ["missing"]},
+            {"observed_index": 1, "fields": ["unexpected"], "observed_line": 11, "observed_page": 1},
+        ])
+        self.assertNotIn("failed_page", report)
+        old = self.check("huawei", error="E6001", **opts)
+        self.assertNotIn("observed_line", old["comparison"]["differences"][0])
+
+    def test_explain_maps_the_first_config_difference_past_banners_and_unprojected_rows(self):
+        expected = self.expected()
+        expected["interfaces"][1]["physical"] = "down"
+        expected["config"][-1] = "ip address 192.0.2.1 25"
+        config = self.path.with_name("fragment.txt")
+        source = (SAMPLES / "cisco-config.txt").read_text("utf8")
+        source = source.replace(" ip address", " description private-value\n\n ip address")
+        config.write_bytes(source.replace("\n", "\r").encode("utf8"))
+        ref = self.path.with_name("ref.json")
+        ref.write_text(json.dumps(expected), encoding="utf8")
+        result = self.check(config=config, expect=ref, explain=True, error="E6001")
+        diff = result["comparison"]
+        self.assertEqual((diff["first_config_difference"], diff["observed_config_line"]), (3, 8))
+        self.assertEqual(diff["differences"], [
+            {"expected_index": 2, "observed_index": 2, "fields": ["physical"], "observed_line": 3}])
+        config.write_text(source.split(" ip address")[0], encoding="utf8")
+        diff = self.check(config=config, expect=ref, explain=True, error="E6001")["comparison"]
+        self.assertEqual(diff["first_config_difference"], 3)
+        self.assertNotIn("observed_config_line", diff)
+
+    def test_explain_limits_detail_without_losing_line_numbers_or_extra_port_count(self):
+        raw = (SAMPLES / "cisco-brief.txt").read_text("utf8").rstrip()
+        lines = [f"Gi0/1/{i} unassigned YES unset down down" for i in range(25)]
+        brief = self.path.with_name("brief.txt")
+        brief.write_bytes(("\r" + raw.replace("\n", "\r") + "\r\r" + "\r\r".join(lines)).encode("utf8"))
+        expected = self.expected()
+        diff = self.compare(expected, brief=brief, error="E6001", explain=True)["comparison"]
+        self.assertEqual((diff["unexpected"], len(diff["differences"])), (25, 20))
+        self.assertEqual([d["observed_line"] for d in diff["differences"]], list(range(6, 46, 2)))
+
+    def test_explain_keeps_rejected_rows_out_of_comparison_and_never_guesses_after_redaction(self):
+        brief = self.path.with_name("brief.txt")
+        brief.write_text("Gi0/1 unassigned YES unset down\n", encoding="utf8")
+        result = self.compare(self.expected(), brief=brief, error="E4002", explain=True)
+        self.assertEqual(result["rejected_lines"], [1])
+        self.assertNotIn("comparison", result)
+        config = self.path.with_name("config.txt")
+        source = (SAMPLES / "cisco-config.txt").read_text("utf8")
+        config.write_text("-----BEGIN TEST KEY-----\nprivate-value\n-----END TEST KEY-----\n" + source,
+                          encoding="utf8")
+        report = self.check(config=config, expect=SAMPLES / "cisco-expect.json", explain=True, error="E4002")
+        self.assertEqual(report["stage"], "config")
+        self.assertNotIn("comparison", report)
+
+    def test_explain_requires_an_independent_reference_before_opening_files(self):
+        args = ["jncli", "replay", "--vendor", "huawei", "--version-file", "private-value",
+                "--brief-file", "private-capture", "--explain"]
+        err = io.StringIO()
+        with (patch("sys.argv", args), patch("juicenetcli.replay.inspect_captures") as inspect,
+              redirect_stderr(err), self.assertRaises(SystemExit) as caught):
+            main()
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("--explain requires --expect-file", err.getvalue())
+        self.assertNotIn("private-", err.getvalue())
+        inspect.assert_not_called()
 
     def test_silent_omission_in_capture(self):
         brief = self.path.with_name("partial.txt")

@@ -112,3 +112,39 @@ class SuiteTests(unittest.TestCase):
             report = json.loads(self.cli("--json", status=1))
             self.assertEqual(report["passed"], 0)
             self.assertTrue(all(row["error_code"] == "E9000" for row in report["cases"]))
+
+    def test_explain_reports_case_specific_lines_without_rereading_any_capture(self):
+        path = self.folder / "huawei-expect.json"
+        expected = json.loads(path.read_text("utf8"))
+        expected["interfaces"][1]["vpn"] = "private-value"
+        expected["config"][-1] = "ip address 198.51.100.1 25"
+        path.write_text(json.dumps(expected), encoding="utf8")
+        with patch("juicenetcli.replay._read_text", wraps=replay._read_text) as read:
+            report = json.loads(self.cli("--explain", "--json", status=1))
+        self.assertEqual(read.call_count, 10)
+        plain, paged = [item["comparison"] for item in report["cases"][2:]]
+        self.assertEqual(plain["differences"][0]["observed_line"], 3)
+        self.assertEqual(paged["differences"][0]["observed_line"], 5)
+        self.assertEqual(paged["differences"][0]["observed_page"], 2)
+        self.assertEqual(paged["observed_config_line"], 4)
+        text = self.cli("--explain", status=1)
+        self.assertIn("摘要第 5 行", text)
+        self.assertIn("第 2 页", text)
+        self.assertIn("配置原文第 4 行", text)
+        self.assertIn("VPN (vpn)", text)
+        en = self.cli("--explain", "--lang", "en", status=1)
+        self.assertIn("brief line 5", en)
+        self.assertIn("config source line 4", en)
+        self.assertNotIn("摘要第", self.cli(status=1))
+
+    def test_explain_shows_that_the_details_have_a_limit_and_does_not_invent_missing_lines(self):
+        path = self.folder / "cisco-expect.json"
+        expected = json.loads(path.read_text("utf8"))
+        expected["interfaces"].extend({**expected["interfaces"][0], "name": f"Gi0/3/{index}"}
+                                      for index in range(21))
+        path.write_text(json.dumps(expected), encoding="utf8")
+        text = self.cli("--explain", status=1)
+        self.assertIn("清单第 3 项 · 缺少接口 (missing)", text)
+        self.assertIn("仅列出前 20 项，共 21 项接口差异", text)
+        self.assertNotIn("摘要第", text)
+        self.assertIn("Showing the first 20 of 21", self.cli("--explain", "--lang", "en", status=1))

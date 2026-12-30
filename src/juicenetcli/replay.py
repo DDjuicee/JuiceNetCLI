@@ -27,8 +27,29 @@ def _read_text(path: Path) -> str:
         raise Error("E1005") from exc
 
 
+def _check_positions(raw: str, text: str) -> None:
+    # CR, CRLF and LF all count as one break. Redaction may collapse a multi-line block.
+    if text.count("\n") != raw.count("\n") + raw.count("\r") - raw.count("\r\n"):
+        raise Error("E4002")
+
+
+def _explain(comparison: dict, row_lines: list[int], config_positions: list[int],
+             breaks: list[int] | None) -> None:
+    """Only attach positions to differences backed by a line in the capture."""
+    for diff in comparison["differences"]:
+        if position := diff.get("observed_index"):
+            line = row_lines[position - 1]
+            diff["observed_line"] = line
+            if breaks is not None:
+                diff["observed_page"] = 1 + bisect_left(breaks, line)
+    first = comparison["first_config_difference"]
+    if first and first <= len(config_positions):
+        comparison["observed_config_line"] = config_positions[first - 1]
+
+
 def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | None = None,
                      expect: Path | None = None, *, paged_brief: bool = False, vrp_console: bool = False,
+                     explain: bool = False,
                      reader: Callable[[Path], str] = _read_text) -> dict:
     """Describe parsing evidence only. No file names, addresses, hostnames or device text."""
     commands = QUERIES[vendor]
@@ -42,7 +63,7 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
     try:
         if vrp_console and (vendor != "huawei" or config is not None):
             raise Error("E1003")
-        if paged_brief and expect is None:
+        if (paged_brief or explain) and expect is None:
             raise Error("E1003")
         expected = parse_expected(reader(expect), vendor, config is not None) if expect else None
         stage = "version"
@@ -65,9 +86,11 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
             raw, _ = vrp_console_body(raw, commands["brief"], prompt)
             result["console_prompts_matched"] = True
         text = checked_output(commands["brief"], raw)
-        if (paged_brief or vrp_console) and text.count("\n") != raw.count("\n"):
-            raise Error("E4002")
-        inventory = review_inventory(text, vendor, page_breaks=breaks, require_header=vrp_console)
+        if paged_brief or vrp_console or explain:
+            _check_positions(raw, text)
+        row_lines, config_positions = [], []
+        inventory = review_inventory(text, vendor, page_breaks=breaks, require_header=vrp_console,
+                                     source_lines=row_lines if explain else None)
         rows, rejected = inventory.rows, inventory.rejected
         result.update(interfaces=len(rows), skipped=len(rejected), rejected_lines=rejected[:20])
         if inventory.count_error:
@@ -80,7 +103,11 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
         projection = None
         if config is not None:
             stage = "config"
-            lines = config_lines(checked_output(commands["config"], reader(config)))
+            raw = reader(config)
+            text = checked_output(commands["config"], raw)
+            if explain:
+                _check_positions(raw, text)
+            lines = config_lines(text, source_lines=config_positions if explain else None)
             projection = [line.strip() for line in lines]
             result["hostname_unique"] = unique_hostname("\n".join(projection), vendor) is not None
             if not result["hostname_unique"]:
@@ -88,6 +115,8 @@ def inspect_captures(vendor: Vendor, version: Path, brief: Path, config: Path | 
         if expected is not None:
             stage = "compare"
             result["comparison"] = compare(expected, profile, rows, projection)
+            if explain:
+                _explain(result["comparison"], row_lines, config_positions, breaks)
             if not result["comparison"]["ok"]:
                 raise Error("E6001")
     except Error as exc:

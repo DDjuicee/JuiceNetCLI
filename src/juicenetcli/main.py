@@ -109,6 +109,7 @@ def arguments() -> argparse.ArgumentParser:
     suite = sub.add_parser("replay-suite", help="Check both vendors' plain and paged captures offline")
     suite.add_argument("directory", type=Path, help="Directory with the ten sanitized replay files")
     suite.add_argument("--json", action="store_true", help="Print a machine-readable offline report")
+    suite.add_argument("--explain", action="store_true", help="Locate reference differences in the captures")
     suite.add_argument("--lang", choices=("zh", "en"), default="zh")
     replay = sub.add_parser("replay", help="Check sanitized UTF-8 outputs offline and print JSON")
     replay.add_argument("--vendor", choices=("cisco", "huawei"), action=_SingleOption, required=True,
@@ -121,6 +122,8 @@ def arguments() -> argparse.ArgumentParser:
                         help="Check a saved multi-page interface summary (requires --expect-file)")
     replay.add_argument("--vrp-console", action="store_true",
                         help="Require matching Huawei user prompts around version and IP brief output")
+    replay.add_argument("--explain", action="store_true",
+                        help="Locate differences in the original captures (requires --expect-file)")
     sim = sub.add_parser("simulate", help="Stateful in-memory lab")
     sim.add_argument("--vendor", choices=("cisco", "huawei"), action=_SingleOption, required=True)
     sim.add_argument("--trunk", action="store_true", help="Preconfigure trunk port 2 and VLANs 10,20,30,40")
@@ -189,8 +192,11 @@ def main() -> int:
 
         if args.vrp_console and (args.vendor != "huawei" or args.config_file is not None):
             parser.error("--vrp-console requires --vendor huawei and cannot use --config-file")
+        if args.explain and args.expect_file is None:
+            parser.error("--explain requires --expect-file for replay")
         report = inspect_captures(args.vendor, args.version_file, args.brief_file, args.config_file,
-                                  args.expect_file, paged_brief=args.paged_brief, vrp_console=args.vrp_console)
+                                  args.expect_file, paged_brief=args.paged_brief, vrp_console=args.vrp_console,
+                                  explain=args.explain)
         print(json.dumps(report, sort_keys=True))
         return 0 if report["ok"] else 1
     lang = getattr(args, "lang", "zh")
@@ -205,7 +211,7 @@ def main() -> int:
         if args.action == "replay-suite":
             from .suite import run_suite
 
-            return run_suite(args.directory, lang=lang, as_json=args.json)
+            return run_suite(args.directory, lang=lang, as_json=args.json, explain=args.explain)
         if args.action == "preflight-demo":
             from .preflight import preflight_demo
 

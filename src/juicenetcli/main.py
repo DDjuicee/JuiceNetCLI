@@ -165,6 +165,14 @@ def arguments() -> argparse.ArgumentParser:
     sim.add_argument("--fault", choices=FAULTS)
     sim.add_argument("--read-only", action="store_true")
     sim.add_argument("--manual", action="store_true", help="Confirm every change")
+    translate = sub.add_parser("translate", allow_abbrev=False,
+                               help="Preview a read-only batch offline, including full device queries")
+    translate.add_argument("--target", choices=("huawei", "cisco", "ensp"), action=_SingleOption, required=True,
+                           help="SSH target vendor or the local Huawei eNSP console grammar")
+    translate.add_argument("-c", "--command", action="append", required=True, help="Repeat for each input command")
+    translate.add_argument("--syntax", choices=("cisco", "huawei", "native"), action=_SingleOption)
+    translate.add_argument("--lang", choices=("zh", "en"), default="zh")
+    translate.add_argument("--json", action="store_true", help="Command sequence and local action names only")
     ssh = sub.add_parser("connect", help="Authorized OpenSSH read-only connection")
     ssh.add_argument("host")
     ssh.add_argument("--target", choices=("huawei", "cisco"), action=_SingleOption,
@@ -243,7 +251,7 @@ def main() -> int:
     # Apply implicit choices only after rejecting repeated explicit selections.
     if args.action in ("practice", "demo", "capabilities") and args.vendor is None:
         args.vendor = "huawei"
-    if args.action == "connect" and args.target and args.syntax is None:
+    if args.action in ("connect", "translate") and args.target in ("huawei", "cisco") and args.syntax is None:
         args.syntax = "cisco" if args.target == "huawei" else "huawei"
     if args.action in ("simulate", "connect", "preflight") and args.syntax is None:
         args.syntax = "native"
@@ -291,7 +299,13 @@ def main() -> int:
                 parser.error(flag + " requires --command")
             live_report = LiveReport("ssh" if args.action == "connect" else "ensp", args.expect_file,
                                      verify_only=args.verify_only, stats_only=args.stats_only, lang=lang)
+    if args.action == "translate" and args.target == "ensp" and args.syntax == "native":
+        parser.error("--target ensp accepts --syntax cisco or huawei, or omit --syntax to allow both")
     try:
+        if args.action == "translate":
+            from .translation import translate_batch
+
+            return translate_batch(args.target, args.syntax, args.command, lang=lang, as_json=args.json)
         if commands:
             from .ssh import validate_queries
             syntax = args.target if args.syntax == "native" else args.syntax

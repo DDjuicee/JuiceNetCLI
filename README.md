@@ -4,11 +4,13 @@
 
 打破厂商边界，统一网络操作。
 
-DDjuice · JuiceNet · 0.73.0 · Python 3.11+
+DDjuice · JuiceNet · 0.74.0 · Python 3.11+
 
-[下载 JuiceNetCLI-v0.73.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.73.0/JuiceNetCLI-v0.73.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
+[下载 JuiceNetCLI-v0.74.0.zip](https://github.com/DDjuicee/JuiceNetCLI/releases/download/v0.74.0/JuiceNetCLI-v0.74.0.zip) · [查看所有版本](https://github.com/DDjuicee/JuiceNetCLI/releases) · [回到旧版](docs/versions.md)
 
 **用你熟悉的命令操作另一家设备。** 熟悉 Cisco IOS，就对华为设备输入 `show ip interface brief`。熟悉华为 VRP，就对 Cisco 设备输入 `display ip interface brief`。JuiceNetCLI 解析命令意图，生成目标厂商命令，并把设备返回的接口记录按输入语法排版。
+
+[跨厂商操作速查](docs/operator.md) · [连接前检查翻译](#连接前检查翻译) · [只取接口计数](#只取接口计数) · [对比接口变化](#对比两次-ip-接口查询)
 
 **直接连接**　安装 Python 3.11+ 后完整解压 ZIP，双击 `JuiceNetCLI.cmd`。已安装命令行工具时，在交互终端运行 `jncli` 即可。
 
@@ -36,7 +38,7 @@ SSH 依次询问主机、账号、端口和 `known_hosts` 文件。请预先核�
 
 真实设备连接、eNSP 控制台和内置模拟器各有不同的执行范围。内置模拟器支持双向配置、预演、回读和回滚。`jncli start` 直接进入离线菜单。启动菜单的输入或输出重定向时也只提供离线工具。
 
-**当前范围**　0.73.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
+**当前范围**　0.74.0 为 Alpha。本机 eNSP 支持两类实时查询。真实设备仅支持 OpenSSH 只读查询和有限预览，尚无实机验收记录。请勿直接把生成命令粘贴到生产设备。仓库已公开，作者尚未选择开源许可证，GitHub 版本为预览版，未发布到 PyPI。
 
 [兼容矩阵](docs/compatibility.md) · [验收记录](docs/verification.md) · [安全边界](SECURITY.md) · [架构](docs/architecture.md) · [诊断](docs/error-codes.md) · [路线图](docs/roadmap.md) · [贡献](CONTRIBUTING.md)
 
@@ -66,30 +68,30 @@ jncli --version
 
 ### 不联网安装
 
-安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.73.0)下载 `juicenetcli-0.73.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
+安装源码时 pip 需要 setuptools 构建环境。已有 Python 3.11 或更高版本及 pip 时，可从[本版发布页](https://github.com/DDjuicee/JuiceNetCLI/releases/tag/v0.74.0)下载 `juicenetcli-0.74.0-py3-none-any.whl` 和 `SHA256SUMS.txt`。先核对同名文件的 SHA-256，方法见[版本恢复说明](docs/versions.md)。核心没有第三方运行时依赖，使用 wheel 无需下载构建工具。示例脚本另见同一页的单版 ZIP。
 
 在下载目录中打开 Windows PowerShell，可用以下命令新建独立环境、安装并自检。
 
 ```powershell
-python -m venv .venv-0.73.0
-.\.venv-0.73.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.73.0-py3-none-any.whl
-.\.venv-0.73.0\Scripts\jncli.exe --version
-.\.venv-0.73.0\Scripts\jncli.exe doctor --require-metadata
-.\.venv-0.73.0\Scripts\jncli.exe open
+python -m venv .venv-0.74.0
+.\.venv-0.74.0\Scripts\python.exe -m pip install --no-index --no-deps .\juicenetcli-0.74.0-py3-none-any.whl
+.\.venv-0.74.0\Scripts\jncli.exe --version
+.\.venv-0.74.0\Scripts\jncli.exe doctor --require-metadata
+.\.venv-0.74.0\Scripts\jncli.exe open
 # 只使用离线工具时，上一行改用下面的命令
-# .\.venv-0.73.0\Scripts\jncli.exe start
+# .\.venv-0.74.0\Scripts\jncli.exe start
 ```
 
 macOS 或 Linux 上，在下载目录中使用独立的 Python 环境。
 
 ```sh
-python3 -m venv .venv-0.73.0
-.venv-0.73.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.73.0-py3-none-any.whl
-.venv-0.73.0/bin/jncli --version
-.venv-0.73.0/bin/jncli doctor --require-metadata
-.venv-0.73.0/bin/jncli open
+python3 -m venv .venv-0.74.0
+.venv-0.74.0/bin/python -m pip install --no-index --no-deps ./juicenetcli-0.74.0-py3-none-any.whl
+.venv-0.74.0/bin/jncli --version
+.venv-0.74.0/bin/jncli doctor --require-metadata
+.venv-0.74.0/bin/jncli open
 # 只使用离线工具时，上一行改用下面的命令
-# .venv-0.73.0/bin/jncli start
+# .venv-0.74.0/bin/jncli start
 ```
 
 按版本保留这些目录，可以随时打开旧版。只装 wheel 时请沿用上面对应目录的程序路径，替换最后的 `open` 来运行其他命令。双击启动器和示例文件需要另外解压 ZIP。
@@ -646,6 +648,22 @@ jncli connect ios.example.net -u operator --target cisco -c "dis ip int Vlanif 1
 只向设备发送原有的 IP 摘要命令，检查整张表后在本地匹配唯一一行。`Vlan10` 可匹配 `Vlanif10`，不会选中 `Vlanif100`。`Gi0/1` 与 `GE0/0/1` 的编号不同。接口不存在或无法唯一匹配时报告 E4002，不退回整表。SSH 和模拟器的 `:raw` 只显示选中的数据行。
 
 可以用 `--json`，此时 `filter` 为 `interface`，`total` 仍是完整记录数。`--expect-file`、`--verify-only` 和 `:changes` 均针对完整的 IP 摘要。不能再加 `| include` 或 `| exclude`。
+
+### 连接前检查翻译
+
+`jncli translate` 可在本机检查一次只读批量操作。指定目标，按顺序输入 `-c`，无需地址、账号或工程。所有命令都能解析才会展示预计的查询序列。`--target ensp` 只接受本机 eNSP 支持的查询。`--target huawei` 和 `--target cisco` 使用 SSH 的批量查询规则。
+
+```text
+jncli translate --target huawei -c "sh ip int br | inc down"
+jncli translate --target cisco -c "dis ip int br" -c "dis ip rou 192.0.2.30"
+jncli translate --target ensp -c "sh ver" -c "dis ip int br" --json
+```
+
+第一行会列出 `display version`、`display ip interface brief`，同时标记包含筛选在本机执行。版本核验占第一个设备查询。第一条读取本身查版本时复用这次查询。`enable` 与 `disable` 只改变本地视图。
+
+输出 `--json` 时，`commands` 是固定设备查询，`steps` 每项对应一条输入。`command_index` 和 `native_index` 均从 1 开始，纯本地操作的 `native_index` 为 `null`。`local` 列出本地操作类型，不包含参数值。`reads_config` 标明是否会读取完整配置。失败时 `ok=false`，两个数组均为空，`error` 给出错误码与出错序号。
+
+翻译只覆盖普通只读批量输入的语法与操作顺序。真实连接遇到身份不符、权限不足或回显无法核验会提前结束。请勿将输出用作配置脚本。
 
 ### 按接口名或状态筛选
 

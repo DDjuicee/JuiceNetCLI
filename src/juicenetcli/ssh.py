@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Iterator
 from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv6Address
 from pathlib import Path
@@ -379,11 +380,10 @@ def _same_device(text: str, original: Identity) -> Profile:
     return current
 
 
-def validate_queries(commands: list[str], syntax: Vendor, report: LiveReport | None = None) -> bool:
-    """Check the complete -c sequence locally and report whether it reads an interface table."""
+def query_intents(commands: list[str], syntax: Vendor, report: LiveReport | None = None) -> Iterator[Intent]:
+    """Parse a batch for local use. Callers must exhaust the iterator before output or I/O."""
     ctx = Context(syntax)
     seen_read = False
-    has_brief = False
     for index, command in enumerate(commands, 1):
         if report is not None:
             report.index = index
@@ -395,7 +395,6 @@ def validate_queries(commands: list[str], syntax: Vendor, report: LiveReport | N
                 raise Error("E1003")
             if intent.action == "query" and intent.resource in QUERIES[syntax]:
                 seen_read = True
-                has_brief |= intent.resource == "brief"
             elif syntax == "cisco" and intent.resource in ("enable", "disable"):
                 # These are local user/privileged view changes, never remote operations.
                 ctx = Context(syntax, "priv" if intent.resource == "enable" else "user")
@@ -405,8 +404,16 @@ def validate_queries(commands: list[str], syntax: Vendor, report: LiveReport | N
             # Never echo an unrecognised argument or its close matches.
             raise Error(exc.d.error_code, f"-c {index} · {syntax} · read-only",
                         required=exc.d.required_view) from None
+        yield intent
     if not seen_read:
         raise Error("E1003", f"-c {len(commands)} · missing query")
+
+
+def validate_queries(commands: list[str], syntax: Vendor, report: LiveReport | None = None) -> bool:
+    """Check the complete -c sequence locally and report whether it reads an interface table."""
+    has_brief = False
+    for intent in query_intents(commands, syntax, report):
+        has_brief |= intent.resource == "brief"
     return has_brief
 
 

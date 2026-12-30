@@ -266,6 +266,14 @@ def _input_queries(syntax: Vendor | None, zh: bool, file_input: bool, changes: I
         yield query
 
 
+def console_queries(commands: list[str], syntax: Vendor | None, report: LiveReport | None = None):
+    """Share the exact console grammar with offline batch previews."""
+    for index, line in enumerate(commands, 1):
+        if report is not None:
+            report.index = index
+        yield _query(line, syntax)
+
+
 def run_console(project: Path, node: str, commands: list[str] | None, *,
                 syntax: Vendor | None, lang: str, file_input: bool = False,
                 report: LiveReport | None = None) -> int:
@@ -273,12 +281,7 @@ def run_console(project: Path, node: str, commands: list[str] | None, *,
     zh = lang == "zh"
     if report is not None and not commands:
         raise Error("E1003", "eNSP · empty input")
-    queries = []
-    if commands:
-        for index, line in enumerate(commands, 1):
-            if report is not None:
-                report.index = index
-            queries.append(_query(line, syntax))
+    queries = list(console_queries(commands, syntax, report)) if commands else []
     if report is not None:
         report.connect("huawei", any(key == "brief" for _, key, _ in queries))
     model, port = console_target(project, node)

@@ -37,6 +37,8 @@ Plan 绑定 before、risk、level 和目标作用域。步骤顺序就是依赖�
 
 ## 目标厂商与操作者语法
 
+`translation` 消费 SSH 的 `query_intents` 和本机 eNSP 的 `console_queries`，两者均与实际批量路径共用。全部命令验证后才能展示结果或启动连接。仅目标厂商的固定查询可进入设备序列。首个读取为版本时复用身份探测，视图变更不消耗探测。
+
 `InterfaceChanges` 在最近完整快照上复用 `ip_statistics`。模拟器只区分启用、管理关闭，并注明链路状态未知。读取统计不会更新比较基准或访问传输层。
 
 `LiveReport` 的计数模式在全表校验和本地选择完成后通过 `ip_statistics` 汇总行，仅缓存统计数字和命令序号供最后输出。物理管理关闭计入 down，协议状态独立统计。

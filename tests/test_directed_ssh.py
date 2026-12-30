@@ -2363,6 +2363,142 @@ class DirectedSSHTests(unittest.TestCase):
             self.assertNotIn("Protocol", stats)
             self.assertNotIn("物理", stats)
 
+    def translate(self, target, *commands, options=(), status=0, structured=True):
+        argv = ["jncli", "translate", "--target", target, *options]
+        if structured:
+            argv.append("--json")
+        for command in commands:
+            argv.extend(("-c", command))
+        out, err = io.StringIO(), io.StringIO()
+        with (patch("sys.argv", argv), patch("sys.stdin", None), patch("socket.socket") as sock,
+              patch("juicenetcli.ssh.OpenSSH") as ssh, patch("subprocess.Popen") as proc,
+              patch("juicenetcli.main.Journal") as journal, patch("juicenetcli.ensp_live.console_target") as topo,
+              redirect_stdout(out), redirect_stderr(err)):
+            self.assertEqual(main(), status, out.getvalue() + err.getvalue())
+        for stub in (sock, ssh, proc, journal, topo):
+            stub.assert_not_called()
+        for value in ("PRIVATE", "192.0.2.7", "Gi0/0/1", "Traceback"):
+            self.assertNotIn(value, out.getvalue() + err.getvalue())
+        if not structured:
+            self.assertFalse(out.getvalue() if status else err.getvalue())
+            return err.getvalue() if status else out.getvalue()
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(len(out.getvalue().splitlines()), 1)
+        result = json.loads(out.getvalue())
+        self.assertEqual(result["version"], __version__)
+        self.assertEqual(result["schema_version"], 1)
+        self.assertIs(result["ok"], status == 0)
+        self.assertIs(result["offline"], True)
+        self.assertEqual(result["transport"], "ensp" if target == "ensp" else "ssh")
+        self.assertEqual(result["vendor"], "huawei" if target == "ensp" else target)
+        return result
+
+    def test_translate_predicted_reads_equal_intercepted_ssh_in_both_directions(self):
+        for vendor, commands in (
+            ("huawei", ["en", "sh ver", "sh ip int br | inc PRIVATE", "sh ver", "sh run", "disable", "sh ver"]),
+            ("huawei", ["sh ip int Gi0/0/1 br", "sh ver", "sh ver"]),
+            ("cisco", ["dis ip int br", "dis ver", "dis cur", "dis ip int Vlanif10"]),
+            ("cisco", ["dis ver", "dis ver", "dis ip int br | exc unassigned"]),
+        ):
+            with self.subTest(vendor=vendor, commands=commands):
+                doc = self.translate(vendor, *commands)
+                log, _, _ = self.batch(vendor, *commands)
+                self.assertEqual(doc["commands"], log)
+                self.assertEqual(doc["reads_config"], QUERIES[vendor]["config"] in log)
+                self.assertEqual(len(doc["steps"]), len(commands))
+                for i, step in enumerate(doc["steps"], 1):
+                    self.assertEqual(step["command_index"], i)
+                    self.assertEqual(step["syntax"], "cisco" if vendor == "huawei" else "huawei")
+                    if commands[i - 1] in ("en", "disable"):
+                        self.assertIsNone(step["native_index"])
+                    else:
+                        self.assertIn(step["native_index"], range(1, len(log) + 1))
+
+    def test_translate_distinguishes_local_scope_filters_and_full_device_reads(self):
+        doc = self.translate("huawei", "en", "sh ver", "sh ip int Gi0/0/1 br", "sh int stat | inc down",
+                             "sh vl br | exc PRIVATE", "sh vlan id 10", "sh ip ro 192.0.2.7", "sh run int Gi0/0/1")
+        self.assertEqual(doc["commands"], ["display version", "display ip interface brief", "display interface",
+                                           "display vlan", "display vlan", "display ip routing-table",
+                                           "display current-configuration"])
+        self.assertTrue(doc["reads_config"])
+        self.assertEqual([s["native_index"] for s in doc["steps"]], [None, 1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual([s["local"] for s in doc["steps"]], [
+            ["enable"], [], ["interface"], ["port_status", "include"], ["vlan_brief", "exclude"],
+            ["vlan_id"], ["longest_prefix"], ["interface"]])
+        text = self.translate("huawei", "en", "sh run int Gi0/0/1", structured=False)
+        for token in ("离线", "完整配置", "display current-configuration", "display version", "-c 1", "-c 2"):
+            self.assertIn(token, text)
+        reverse = self.translate("cisco", "dis int GE0/1", "dis cur int GE0/1", options=("--lang", "en"),
+                                 structured=False)
+        for token in ("Offline", "full configuration", "show interfaces", "show running-config", "show version"):
+            self.assertIn(token, reverse)
+
+    def test_translate_ensp_uses_console_grammar_and_reuses_only_an_initial_version(self):
+        doc = self.translate("ensp", "sh ver", "dis ip int br | inc PRIVATE", "sh ip int Vlan1 br", "dis ver")
+        self.assertEqual(doc["commands"], ["display version", "display ip interface brief",
+                                           "display ip interface brief", "display version"])
+        self.assertEqual([s["syntax"] for s in doc["steps"]], ["cisco", "huawei", "cisco", "huawei"])
+        self.assertEqual([s["local"] for s in doc["steps"]], [[], ["include"], ["interface"], []])
+        doc = self.translate("ensp", "sh ip int br", "sh ver")
+        self.assertEqual(doc["commands"], ["display version", "display ip interface brief", "display version"])
+        self.assertEqual([s["native_index"] for s in doc["steps"]], [2, 3])
+        self.assertFalse(doc["reads_config"])
+        native = self.translate("cisco", "sh ip int br", options=("--syntax", "native"))
+        self.assertEqual(native["commands"], ["show version", "show ip interface brief"])
+
+    def test_translate_rejects_entire_request_without_echoing_input_or_contacting_any_target(self):
+        for target, inputs, options in (
+            ("ensp", ("sh ver", "sh int"), ()), ("ensp", ("dis ver", "sh ip int br"), ("--syntax", "huawei")),
+            ("huawei", ("en",), ()), ("huawei", ("sh ver", "conf t"), ()),
+            ("cisco", ("dis ver", "sys"), ()), ("huawei", ("sh ver", "sh run"), ()),
+            ("huawei", ("sh ip int br", "sh ver; PRIVATE"), ()), ("cisco", ("dis ver", ":raw"), ()),
+            ("ensp", ("sh ver", "dis ip int br | inc PRIVATE; x"), ()),
+        ):
+            with self.subTest(target=target, inputs=inputs):
+                doc = self.translate(target, *inputs, options=options, status=1)
+                self.assertEqual(doc["commands"], [])
+                self.assertEqual(doc["steps"], [])
+                self.assertFalse(doc["reads_config"])
+                self.assertEqual(doc["error"]["command_index"], len(inputs))
+                self.assertRegex(doc["error"]["code"], "^E[0-9]{4}$")
+        text = self.translate("cisco", "dis ver", "dis PRIVATE", structured=False, status=1)
+        self.assertIn("-c 2", text)
+        self.assertNotIn("show version", text)
+
+    def test_translate_needs_a_single_destination_and_unambiguous_batch_syntax(self):
+        for options in ([], ["--target", "ensp"], ["-c", "sh ver"],
+                        ["--target", "ensp", "-c", "dis ver", "--syntax", "native"],
+                        ["--target", "cisco", "-c", "dis ver", "--target", "huawei"],
+                        ["--target", "cisco", "-c", "dis ver", "--syntax", "huawei", "--syntax", "native"]):
+            with (patch("sys.argv", ["jncli", "translate", *options]), patch("socket.socket") as sock,
+                  patch("juicenetcli.main.Journal") as journal, patch("subprocess.Popen") as proc,
+                  redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as status):
+                main()
+            self.assertEqual(status.exception.code, 2)
+            sock.assert_not_called()
+            journal.assert_not_called()
+            proc.assert_not_called()
+
+    def test_translate_operator_reference_examples_are_read_only_and_parseable(self):
+        import shlex
+
+        reference = Path(__file__).parents[1] / "docs" / "operator.md"
+        seen = set()
+        for line in reference.read_text("utf8").splitlines():
+            if not line.startswith("jncli translate --target "):
+                continue
+            argv = shlex.split(line)
+            target, args = argv[3], argv[4:]
+            if args[-1] == "--json":
+                args.pop()
+            self.assertTrue(args and len(args) % 2 == 0)
+            self.assertEqual(set(args[::2]), {"-c"})
+            doc = self.translate(target, *args[1::2])
+            self.assertEqual(doc["commands"][0], QUERIES[doc["vendor"]]["version"])
+            self.assertLessEqual(set(doc["commands"]), set(QUERIES[doc["vendor"]].values()))
+            seen.add(target)
+        self.assertEqual(seen, {"huawei", "cisco", "ensp"})
+
     def test_unrequested_inventory_and_configuration_stay_unknown_until_explicit_reads(self):
         for vendor in ("cisco", "huawei"):
             transport = DirectedTransport(vendor)

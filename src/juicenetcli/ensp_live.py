@@ -214,14 +214,16 @@ def run_console(project: Path, node: str, commands: list[str] | None, *,
                 report: LiveReport | None = None) -> int:
     """No caller-selected host, port, shell, device configuration or login sequence."""
     zh = lang == "zh"
+    if report is not None and not commands:
+        raise Error("E1003", "eNSP · empty input")
+    queries = []
     if commands:
-        queries = []
         for index, line in enumerate(commands, 1):
             if report is not None:
                 report.index = index
             queries.append(_query(line, syntax))
     if report is not None:
-        report.connect()
+        report.connect("huawei", any(key == "brief" for _, key, _ in queries))
     model, port = console_target(project, node)
     if not commands:
         stream = _input_queries(syntax, zh, file_input)

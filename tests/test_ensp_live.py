@@ -12,7 +12,7 @@ from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
-from juicenetcli import ensp_windows
+from juicenetcli import ensp_windows, replay
 from juicenetcli.errors import Error
 from juicenetcli.main import main
 from juicenetcli.parser import parse_console_query
@@ -100,7 +100,7 @@ class LiveConsoleTests(unittest.TestCase):
             patch("juicenetcli.ensp_live.client_pid", side_effect=owners) as owner,
             patch("socket.socket", return_value=peer) as dial,
             patch("subprocess.Popen") as child, patch("juicenetcli.main.Journal") as journal,
-            patch("juicenetcli.ssh.OpenSSH") as ssh, patch("juicenetcli.replay._read_text") as disk,
+            patch("juicenetcli.ssh.OpenSSH") as ssh, patch("juicenetcli.replay._read_text", wraps=replay._read_text) as disk,
             patch("juicenetcli.simulator.Simulator.execute") as writes,
             redirect_stdout(out), redirect_stderr(err),
         ):
@@ -112,7 +112,11 @@ class LiveConsoleTests(unittest.TestCase):
             self.assertEqual([call.args for call in owner.call_args_list], [(PORT,), (PORT, 51601)][:expected_peers])
         else:
             dial.assert_not_called()
-        for mock in (child, journal, ssh, disk, writes):
+        if "--expect-file" not in args:
+            disk.assert_not_called()
+        elif disk.called:
+            disk.assert_called_once_with(Path(args[args.index("--expect-file") + 1]))
+        for mock in (child, journal, ssh, writes):
             mock.assert_not_called()
         self.assertEqual(self.project.read_bytes(), before)
         self.assertFalse((self.root / "audit").exists())
@@ -120,6 +124,93 @@ class LiveConsoleTests(unittest.TestCase):
         for value in ("private-folder", "private-value", "EXAMPLE-SW", str(self.root), "Traceback"):
             self.assertNotIn(value, output)
         return output
+
+    def expected_file(self, **updates):
+        reference = self.root / "private-value.json"
+        data = json.loads((SAMPLE / "huawei-expect.json").read_bytes())
+        data.update(vrp_software_version="5.130")
+        data.update(updates)
+        reference.write_text(json.dumps(data), encoding="utf8")
+        return ("--json", "--expect-file", str(reference))
+
+    def test_live_reference_for_both_syntaxes_is_checked_before_filtering_without_more_commands(self):
+        peer = Peer(initial=PROMPT)
+        out = self.cli("sh ip int br | inc down", "dis ip int br | inc absent", peer=peer, extra=self.expected_file())
+        doc = json.loads(out)
+        self.assertEqual(peer.sent, [VERSION, BRIEF, BRIEF])
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["verification"], {"ok": True, "interfaces": 2, "checks": 2,
+                                                "vrp_software_version_checked": True})
+        self.assertEqual(len(doc["results"][0]["interfaces"]), 1)
+        self.assertEqual(doc["results"][1]["interfaces"], [])
+        self.assertNotIn("NULL0", out)
+
+    def test_live_reference_does_not_claim_unrequested_software_evidence(self):
+        peer = Peer(initial=PROMPT)
+        extra = ("--json", "--expect-file", str(SAMPLE / "huawei-expect.json"))
+        doc = json.loads(self.cli("sh ip int br", peer=peer, extra=extra))
+        self.assertFalse(doc["verification"]["vrp_software_version_checked"])
+        self.assertEqual(doc["device"]["vrp_software_version"], "5.130")
+        self.assertEqual(peer.sent, [VERSION, BRIEF])
+
+    def test_live_reference_enforces_utf8_and_the_raw_byte_limit_before_opening_console(self):
+        for data in (b"\xff\xfe", b" " * (2 * 1024 * 1024 + 1)):
+            extra = self.expected_file()
+            Path(extra[-1]).write_bytes(data)
+            doc = json.loads(self.cli("sh ip int br", status=1, open_peer=False, extra=extra))
+            self.assertEqual(doc["error"], {"stage": "input", "code": "E1005", "command_index": None})
+
+    def test_live_reference_for_unrelated_software_or_chassis_stops_after_the_probe(self):
+        for field, value in (("vrp_software_version", "5.13"), ("model", "PRIVATE-3"),
+                             ("os_version", "VRP V200R000C00")):
+            with self.subTest(field=field):
+                peer = Peer(initial=PROMPT)
+                out = self.cli("sh ip int br", peer=peer, status=1, extra=self.expected_file(**{field: value}))
+                doc = json.loads(out)
+                self.assertEqual(doc["error"], {"code": "E6001", "stage": "query", "command_index": 1})
+                self.assertEqual(peer.sent, [VERSION])
+                self.assertIsNone(doc["device"])
+                self.assertEqual(doc["results"], [])
+                self.assertEqual(doc["verification"]["device_fields"], [field])
+                self.assertNotIn(value, out)
+                self.assertNotIn("S5700", out)
+
+    def test_live_reference_finds_change_in_filtered_out_interface_and_hides_every_value(self):
+        peer = Peer(initial=PROMPT, brief=reply("brief").replace(b"up(s)", b"up"))
+        out = self.cli("sh ver", "sh ip int br | inc Vlanif10", "sh ver", peer=peer,
+                       status=1, extra=self.expected_file())
+        doc = json.loads(out)
+        self.assertEqual(peer.sent, [VERSION, BRIEF])
+        self.assertEqual(doc["error"], {"code": "E6001", "stage": "query", "command_index": 2})
+        self.assertEqual(doc["verification"]["changed"], 1)
+        self.assertEqual(doc["verification"]["differences"][0]["fields"], ["protocol"])
+        self.assertNotIn("S5700", out)
+        self.assertNotIn("Vlanif", out)
+        self.assertNotIn("NULL0", out)
+        self.assertFalse(doc["results"])
+
+    def test_live_reference_requires_full_inventory_and_will_not_ignore_extra_promises(self):
+        for args, commands in (({}, ["sh ver"]), ({"config": []}, ["dis ip int br"]),
+                               ({"interfaces": []}, ["sh ip int br"]),
+                               ({"version_page_lines": [1, 2]}, ["sh ip int br"])):
+            with self.subTest(extra=args, commands=commands):
+                doc = json.loads(self.cli(*commands, status=1, open_peer=False, extra=self.expected_file(**args)))
+                self.assertEqual(doc["error"]["stage"], "input")
+                self.assertEqual(doc["error"]["code"], "E1003")
+                self.assertEqual(doc["results"], [])
+
+    def test_live_reference_never_opens_a_network_share_or_follows_an_indirect_file(self):
+        for value in ("//share.invalid/PRIVATE.json", r"\\share.invalid\PRIVATE.json"):
+            with patch("pathlib.Path.is_symlink", side_effect=AssertionError("network path accessed")):
+                doc = json.loads(self.cli("sh ip int br", extra=("--json", "--expect-file", value),
+                                          status=1, open_peer=False))
+            self.assertEqual(doc["error"]["code"], "E1005")
+            self.assertEqual(doc["error"]["stage"], "input")
+        extra = self.expected_file()
+        with patch("pathlib.Path.is_symlink", return_value=True):
+            doc = json.loads(self.cli("sh ip int br", extra=extra, status=1, open_peer=False))
+        self.assertEqual(doc["error"]["code"], "E1005")
+        self.assertEqual(doc["error"]["stage"], "input")
 
     def test_cisco_commands_are_translated_on_the_wire_and_return_live_values(self):
         peer = Peer(fragment=True)

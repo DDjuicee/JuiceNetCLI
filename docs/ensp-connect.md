@@ -48,6 +48,14 @@ jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "sh ip int br" --json
 
 `device` 包含华为型号、VRP 系统版本和独立的软件版本号。`results[0].interfaces` 是第一条命令查到的接口数组。输出包含设备实际地址等信息。程序在整批查询成功后才输出清单，字段和退出码见 [JSON 用法](../README.md#给巡检脚本返回-json)。
 
+## 检查是否符合独立记录
+
+```powershell
+jncli ensp-connect "D:\Lab\Branch.topo" --node Edge7 -c "sh ip int br" --json --expect-file .\huawei-expect.json
+```
+
+使用与该节点对应的[独立清单](../README.md#实时核对独立清单)。程序先对照型号、系统版本和清单指定的软件数字，再对照每一条接口记录。仍然只发版本和 IP 摘要两条查询。即使加了 `| inc down`，其他接口也要符合记录才能通过。差异报告中的序号按筛选前的完整表计算。
+
 ## 在本地筛选接口
 
 输入 `sh ip int br | inc down` 查看 down 行，或 `dis ip int br | exclude unassigned` 隐藏没有地址的行。只给节点发送原有 IP 接口摘要查询。整张表校验通过后，程序按已显示的接口行做区分大小写的字面查找，保留表头和选中行数。Cisco 栏目省略掩码，用掩码筛选时请使用华为输入。命令行写法见[筛选说明](../README.md#按接口名或状态筛选)。

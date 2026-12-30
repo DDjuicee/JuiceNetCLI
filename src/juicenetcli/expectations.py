@@ -1,5 +1,6 @@
 """Compare offline captures to an independent, explicitly scoped reference."""
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import zip_longest
 
@@ -140,9 +141,8 @@ def parse_expected(raw: str, vendor: Vendor, with_config: bool, *, vrp_console: 
     return Expected(data["model"], data["os_version"], rows, config, pages, software)
 
 
-def compare(expected: Expected, profile: Profile, rows: list[Row], config: list[str] | None) -> dict:
-    """Report only fixed field names, counts and one-based positions. Never emit capture values."""
-    device_fields = [k for k in ("model", "os_version") if getattr(expected, k) != getattr(profile, k)]
+def compare_interfaces(expected: Expected, rows: Sequence[Row]) -> dict:
+    """Compare complete tables by name. Never publish the reference or device values."""
     observed = {row.name.casefold(): (i, row) for i, row in enumerate(rows, 1)}
     missing = changed = 0
     differences = []
@@ -163,7 +163,16 @@ def compare(expected: Expected, profile: Profile, rows: list[Row], config: list[
         if len(differences) == MAX_DETAILS:
             break
         differences.append({"observed_index": position, "fields": ["unexpected"]})
+    return {
+        "ok": not (missing or changed or observed), "expected_interfaces": len(expected.interfaces),
+        "missing": missing, "unexpected": len(observed), "changed": changed, "differences": differences,
+    }
 
+
+def compare(expected: Expected, profile: Profile, rows: list[Row], config: list[str] | None) -> dict:
+    """Report only fixed field names, counts and one-based positions. Never emit capture values."""
+    device_fields = [k for k in ("model", "os_version") if getattr(expected, k) != getattr(profile, k)]
+    table = compare_interfaces(expected, rows)
     config_matches = None
     first = None
     if expected.config is not None:
@@ -171,8 +180,6 @@ def compare(expected: Expected, profile: Profile, rows: list[Row], config: list[
         first = next((i for i, (a, b) in enumerate(pairs, 1) if a != b), None)
         config_matches = first is None
     return {
-        "ok": not (device_fields or missing or changed or observed or first),
-        "device_fields": device_fields, "expected_interfaces": len(expected.interfaces),
-        "missing": missing, "unexpected": len(observed), "changed": changed, "differences": differences,
+        **table, "ok": table["ok"] and not (device_fields or first), "device_fields": device_fields,
         "config_matches": config_matches, "first_config_difference": first,
     }

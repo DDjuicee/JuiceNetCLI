@@ -12,7 +12,7 @@ from .capture import (
     vrp_console_body,
 )
 from .errors import Error
-from .expectations import ExpectationError, compare, parse_expected
+from .expectations import ExpectationError, Expected, compare, parse_expected
 from .model import Vendor
 from .output import Row, review_inventory
 from .parser import QUERIES
@@ -41,6 +41,19 @@ def _read_text(path: Path) -> str:
         return data.decode("utf-8-sig")
     except (OSError, UnicodeError) as exc:
         raise Error("E1005") from exc
+
+
+def read_live_reference(path: Path, vendor: Vendor) -> Expected:
+    """Share the offline schema and size limit without allowing unchecked page or config promises."""
+    try:
+        if str(path).replace("\\", "/").startswith("//") or path.is_symlink():
+            raise Error("E1005")
+    except OSError as exc:
+        raise Error("E1005") from exc
+    expected = parse_expected(_read_text(path), vendor, with_config=False, vrp_console=vendor == "huawei")
+    if expected.version_page_lines is not None:
+        raise Error("E1003")
+    return expected
 
 
 def _check_positions(raw: str, text: str) -> None:

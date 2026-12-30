@@ -415,6 +415,94 @@ class DirectedSSHTests(unittest.TestCase):
             self.assertFalse(session.offline)
             self.assertEqual(session.profile.vrp_software_version, "5.130")
 
+    def reference_path(self, vendor, *, update=None):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name) / "private-value.json"
+        doc = json.loads((FIXTURES / f"{vendor}-expect.json").read_bytes())
+        doc.pop("config")
+        if vendor == "huawei":
+            doc["vrp_software_version"] = "5.0"
+        if update:
+            update(doc)
+        path.write_text(json.dumps(doc), encoding="utf-8-sig")
+        return path
+
+    def test_live_reference_checks_all_rows_even_if_everything_is_excluded(self):
+        for target, command in (("huawei", "sh ip int br"), ("cisco", "dis ip int br")):
+            path = self.reference_path(target, update=lambda doc: doc["interfaces"].reverse())
+            calls, doc = self.inventory_json(target, command + " | inc PRIVATE", command + " | inc down",
+                                              options=("--expect-file", str(path)))
+            self.assertEqual(calls, [QUERIES[target]["version"], QUERIES[target]["brief"], QUERIES[target]["brief"]])
+            self.assertEqual(doc["verification"], {"ok": True, "checks": 2, "interfaces": 2,
+                                                    "vrp_software_version_checked": target == "huawei"})
+            self.assertEqual(doc["results"][0]["interfaces"], [])
+            self.assertEqual(len(doc["results"][1]["interfaces"]), 1)
+
+    def test_live_reference_rejects_bad_input_before_ssh_or_journal(self):
+        for problem in ("wrong_vendor", "config", "pages", "bad_json", "empty", "missing", "no_inventory"):
+            with (self.subTest(problem=problem), patch("juicenetcli.main.Journal") as log,
+                  patch("juicenetcli.ssh.OpenSSH") as ssh):
+                path = self.reference_path("huawei" if problem == "wrong_vendor" else "cisco")
+                ref = json.loads(path.read_bytes())
+                if problem == "config":
+                    ref["config"] = []
+                if problem == "pages":
+                    ref["version_page_lines"] = [3]
+                if problem == "empty":
+                    ref["interfaces"] = []
+                path.write_text("private-value" if problem == "bad_json" else json.dumps(ref), encoding="utf8")
+                args = ("--expect-file", str(path.parent / "missing") if problem == "missing" else str(path))
+                query = "dis ver" if problem == "no_inventory" else "dis ip int br"
+                _, result = self.inventory_json("cisco", query, status=1, options=args)
+                self.assertEqual(result["error"]["stage"], "input")
+                self.assertEqual(result["error"]["code"], "E1005" if problem == "missing" else "E1003")
+                self.assertFalse(result["results"])
+                ssh.assert_not_called()
+                log.assert_not_called()
+
+    def test_live_reference_stops_at_identity_drift_without_asking_for_interfaces(self):
+        path = self.reference_path("huawei", update=lambda doc: doc.update(vrp_software_version="5.00"))
+        calls, result = self.inventory_json("huawei", "sh ip int br", status=1, options=("--expect-file", str(path)))
+        self.assertEqual(calls, ["display version"])
+        self.assertEqual(result["error"], {"stage": "connect", "code": "E6001", "command_index": None})
+        self.assertEqual(result["verification"]["device_fields"], ["vrp_software_version"])
+        self.assertFalse(result["verification"]["ok"])
+        self.assertIsNone(result["device"])
+        self.assertNotIn("5.00", json.dumps(result))
+
+    def test_live_reference_drift_on_later_hidden_row_discards_prior_results_and_values(self):
+        path = self.reference_path("huawei")
+        changed = sample("huawei", "brief").replace("198.51.100.1/24", "198.51.100.10/24")
+        calls, result = self.inventory_json("huawei", "sh ip int br", "sh ip int br | inc down", "sh ver",
+                                             replies={3: changed}, status=1, options=("--expect-file", str(path)))
+        self.assertEqual(calls, ["display version", "display ip interface brief", "display ip interface brief"])
+        self.assertEqual(result["error"], {"stage": "query", "command_index": 2, "code": "E6001"})
+        self.assertEqual(result["results"], [])
+        self.assertIsNone(result["device"])
+        self.assertEqual(result["verification"]["changed"], 1)
+        self.assertEqual(result["verification"]["differences"],
+                         [{"expected_index": 2, "observed_index": 2, "fields": ["address"]}])
+        for value in ("198.51.100", "EXAMPLE-VPN", "Vlanif", "S5700"):
+            self.assertNotIn(value, json.dumps(result))
+
+    def test_live_reference_argument_usage_must_not_fall_back_to_interactive_input(self):
+        path = "private-value.json"
+        for args in (["connect", "edge.example.invalid", "--target", "huawei"],
+                     ["ensp-connect", "missing.topo", "--node", "Unknown"]):
+            for options in (["-c", "sh ip int br", "--expect-file", path],
+                            ["--json", "-c", "sh ip int br", "--expect-file", path, "--expect-file", path]):
+                with (patch("sys.argv", ["jncli", *args, *options]), patch("juicenetcli.ssh.OpenSSH") as ssh,
+                      patch("juicenetcli.main.Journal") as journal, patch("socket.socket") as sock,
+                      redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as status):
+                    main()
+                self.assertEqual(status.exception.code, 2)
+                self.assertIn("--expect-file", err.getvalue())
+                self.assertNotIn("private-value", err.getvalue())
+                ssh.assert_not_called()
+                journal.assert_not_called()
+                sock.assert_not_called()
+
     def inventory_json(self, target, *commands, options=(), **kwargs):
         log, out, err = self.batch(target, *commands, options=("--json", *options), **kwargs)
         self.assertEqual(err, "")

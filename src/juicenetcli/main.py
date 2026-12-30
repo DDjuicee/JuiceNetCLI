@@ -174,6 +174,8 @@ def arguments() -> argparse.ArgumentParser:
     for item in (ssh, live):
         item.add_argument("--json", action="store_true",
                           help="One JSON object for -c version and IP summary queries. Includes addresses")
+        item.add_argument("--expect-file", type=Path, action=_SinglePath,
+                          help="Compare every full IP summary with a trusted local JSON reference. Requires --json")
     for item in (menu, sim, ssh):
         terminal = item.add_mutually_exclusive_group()
         terminal.add_argument("--basic-terminal", action="store_true",
@@ -250,16 +252,20 @@ def main() -> int:
     if commands and args.file:
         parser.error("--command cannot be combined with --file")
     live_report = None
-    if args.action in ("connect", "ensp-connect") and args.json:
-        if not args.command:
-            parser.error("--json requires --command")
-        live_report = LiveReport("ssh" if args.action == "connect" else "ensp")
+    if args.action in ("connect", "ensp-connect"):
+        if args.expect_file and not args.json:
+            parser.error("--expect-file requires --json")
+        if args.json:
+            if not args.command:
+                parser.error("--json requires --command")
+            live_report = LiveReport("ssh" if args.action == "connect" else "ensp", args.expect_file)
     try:
         if commands:
             from .ssh import validate_queries
-            validate_queries(commands, args.target if args.syntax == "native" else args.syntax, live_report)
+            syntax = args.target if args.syntax == "native" else args.syntax
+            has_brief = validate_queries(commands, syntax, live_report)
             if live_report is not None:
-                live_report.connect()
+                live_report.connect(args.target, has_brief)
         if (not commands and args.action in ("simulate", "connect", "start", "practice", "ensp-connect")
                 and not getattr(args, "file", None)
                 and hasattr(sys.stdin, "reconfigure") and not is_console(sys.stdin)):

@@ -5,7 +5,7 @@ import re
 import subprocess
 from ipaddress import IPv4Interface, IPv6Address
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from .capture import VRP_BANNER, CaptureError, check_terminal, normalize, pager_prompt, ssh_vrp_number
 from .drivers import Driver
@@ -13,7 +13,9 @@ from .errors import Error, clean
 from .model import Context, Intent, Port, Profile, State, Support, Vendor
 from .output import Row, review_inventory
 from .parser import QUERIES, interface_key, parse, vlan_set
-from .query_report import LiveReport
+
+if TYPE_CHECKING:
+    from .query_report import LiveReport
 
 ALLOWED = frozenset(q for group in QUERIES.values() for q in group.values())
 CONFIG_QUERIES = frozenset(group["config"] for group in QUERIES.values())
@@ -364,10 +366,11 @@ def _same_device(text: str, original: Identity) -> Profile:
     return current
 
 
-def validate_queries(commands: list[str], syntax: Vendor, report: LiveReport | None = None) -> None:
-    """Check the complete -c sequence locally, before audit setup or an SSH probe."""
+def validate_queries(commands: list[str], syntax: Vendor, report: LiveReport | None = None) -> bool:
+    """Check the complete -c sequence locally and report whether it reads an interface table."""
     ctx = Context(syntax)
     seen_read = False
+    has_brief = False
     for index, command in enumerate(commands, 1):
         if report is not None:
             report.index = index
@@ -379,6 +382,7 @@ def validate_queries(commands: list[str], syntax: Vendor, report: LiveReport | N
                 raise Error("E1003")
             if intent.action == "query" and intent.resource in QUERIES[syntax]:
                 seen_read = True
+                has_brief |= intent.resource == "brief"
             elif syntax == "cisco" and intent.resource in ("enable", "disable"):
                 # These are local user/privileged view changes, never remote operations.
                 ctx = Context(syntax, "priv" if intent.resource == "enable" else "user")
@@ -390,6 +394,7 @@ def validate_queries(commands: list[str], syntax: Vendor, report: LiveReport | N
                         required=exc.d.required_view) from None
     if not seen_read:
         raise Error("E1003", f"-c {len(commands)} · missing query")
+    return has_brief
 
 
 class Remote:
